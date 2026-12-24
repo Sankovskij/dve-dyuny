@@ -21,6 +21,9 @@ const LOOK = {
   prom:   { sky: 0x8f8877, hemi: [0xeae2d0, 0x6a6052, 1.85], sun: [0xf6dcb8, 1.7], lit: .3, lamp: 1.1, lift: 0, water: 0x5e6450 },
   river:  { sky: 0x97a5ac, hemi: [0xe6eef2, 0x6a7060, 2.0], sun: [0xf8ead2, 1.9], lit: .22, lamp: 1, lift: 0, water: 0x4d6a76 },
 };
+const ROAD_EDGE = 2.15; // от середины дороги до воды и перил
+// клетка дороги у самой воды: часть её за краем полотна, там тоже берег
+const bankCell = ({ N, grid, surf }, x, y) => { if (surf[y * N + x] !== 9) return false; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (grid[(y + j) * N + x + i] === 2) return true; return false; };
 const ST = { stun: 0xffe23a, slow: 0x58c8ff, weak: 0xb060ff, charm: 0xff3a6a };
 
 // Цвет газона вперемешку с голой землёй; координаты в половинах клетки
@@ -117,13 +120,17 @@ export class Renderer {
     const nz = noise2(seed + 3), R = rng(seed + 9), c = new THREE.Color();
     const at = (x, y) => x < 0 || y < 0 || x >= N || y >= N ? 1 : grid[y * N + x], sf = (x, y) => x < 0 || y < 0 || x >= N || y >= N ? 0 : surf[y * N + x], wet = (x, y) => at(x, y) === 2 || sf(x, y) === 10 || sf(x, y) === 12;
 
+    // На мостах край воды идёт ровно вдоль дороги, а не по клеткам: near — расстояние до середины ближайшей дороги, считаем в половинах клетки
+    const M = N * 2 + 1, near = new Float32Array(M * M).fill(9);
+    if (kind === 'river') for (const r of map.roads) for (const [x, y] of r) for (let j = Math.max(0, Math.ceil(y * 2) - 8); j <= Math.min(M - 1, y * 2 + 8); j++) for (let i = Math.max(0, Math.ceil(x * 2) - 8); i <= Math.min(M - 1, x * 2 + 8); i++) near[j * M + i] = Math.min(near[j * M + i], Math.hypot(i / 2 - x, j / 2 - y));
+    const shore = (x, y) => kind === 'river' && bankCell(map, x, y), low = (x, y) => wet(x, y) || shore(x, y);
     // Земля: плоскость с нарисованной картинкой, впадины только под прудом.
-    const M = N * 2 + 1, geo = new THREE.PlaneGeometry(N, N, M - 1, M - 1); geo.rotateX(-Math.PI / 2); geo.translate(N / 2, 0, N / 2);
+    const geo = new THREE.PlaneGeometry(N, N, M - 1, M - 1); geo.rotateX(-Math.PI / 2); geo.translate(N / 2, 0, N / 2);
     const gp = geo.attributes.position;
     for (let i = 0; i < gp.count; i++) {
       const x = gp.getX(i), y = gp.getZ(i), cx = Math.min(N - 1, Math.floor(x)), cy = Math.min(N - 1, Math.floor(y));
-      if (!wet(cx, cy)) continue;
-      let d = 2; for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) if (!wet(cx + a, cy + b)) d = Math.min(d, Math.hypot(Math.max(cx + a - x, x - cx - a - 1, 0), Math.max(cy + b - y, y - cy - b - 1, 0)));
+      if (!low(cx, cy)) continue;
+      let d = Math.min(2, Math.max(0, near[Math.round(y * 2) * M + Math.round(x * 2)] - ROAD_EDGE)); for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) if (!low(cx + a, cy + b)) d = Math.min(d, Math.hypot(Math.max(cx + a - x, x - cx - a - 1, 0), Math.max(cy + b - y, y - cy - b - 1, 0)));
       gp.setY(i, -Math.min(1, d * 1.2) * .8);
     }
     geo.computeVertexNormals();
@@ -166,7 +173,18 @@ export class Renderer {
     const along = (x, y) => { let n = 0; for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) if (sf(x + i, y + j) === 10) n += (at(x + i, y + j - 1) === 2) + (at(x + i, y + j + 1) === 2) - (at(x + i - 1, y + j) === 2) - (at(x + i + 1, y + j) === 2); return n > 0; }; // мост идёт вдоль x
     if (kind === 'river') for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) {
       if (sf(x, y) === 10) put('deck', x + .5, y + .5, along(x, y) ? Math.PI / 2 : 0, 1);
-      if (at(x, y) === 3) for (const [i, j] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) if (at(x + i, y + j) === 2) put('railing', x + .5 + i * .46, y + .5 + j * .46, i ? Math.PI / 2 : 0, 1);
+      if (sf(x, y) === 10) for (const [i, j] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) if (at(x + i, y + j) === 2) put('railing', x + .5 + i * .46, y + .5 + j * .46, i ? Math.PI / 2 : 0, 1);
+    }
+    if (kind === 'river') for (const r of map.roads) for (const s of [-1, 1]) { // перила мостов: по одной секции на клетку вдоль края дороги
+      const side = w => r.map(([x, y], i) => { const a = r[Math.max(0, i - 1)], b = r[Math.min(r.length - 1, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [x - (b[1] - a[1]) / L * w * s, y + (b[0] - a[0]) / L * w * s]; });
+      const edge = side(ROAD_EDGE + .05), out = [2.8, 3.3].map(side), over = edge.map((p, i) => out.some(o => at(o[i][0] | 0, o[i][1] | 0) === 2));
+      let p = null; // конец прошлой секции
+      edge.forEach((q, i) => {
+        if (!over[i] && !over[i - 1] && !over[i + 1] || map.roads.some(o => o !== r && o.some(c => Math.hypot(c[0] - q[0], c[1] - q[1]) < 2))) { p = null; return; }
+        if (!p) { p = q; return; }
+        const dx = q[0] - p[0], dy = q[1] - p[1]; if (Math.hypot(dx, dy) < .95) return;
+        put('railing', (p[0] + q[0]) / 2, (p[1] + q[1]) / 2, -Math.atan2(dy, dx), 1); p = q;
+      });
     }
     // дома за границей карты, чтобы посёлок не обрывался
     const outer = [];
@@ -310,7 +328,8 @@ export class Renderer {
     if (q.card >= 0) this.onCard?.(q.x1, q.y1, CARDS[q.card], '#' + c.toString(16).padStart(6, '0'));
   }
   // Рисуем землю: вытоптанная трава, тропинки, асфальт с заплатками, стоянки, плитка, лужи и мусор
-  paint({ N, grid, surf, roads, tracks, tram, rails, kind }, nz, R) {
+  paint(map, nz, R) {
+    const { N, grid, surf, roads, tracks, tram, rails, kind } = map;
     const snow = kind === 'winter';
     const S = Math.round(25.6 * N), K = S / N, cv = document.createElement('canvas'); cv.width = cv.height = S; const g = cv.getContext('2d');
     const sf = (x, y) => x < 0 || y < 0 || x >= N || y >= N ? -1 : surf[y * N + x];
@@ -334,7 +353,7 @@ export class Renderer {
     cells(11, (x, y, X, Y) => { g.fillStyle = x >> 1 & 1 ? '#4f6a42' : '#58744a'; g.fillRect(X - .5, Y - .5, K + 1, K + 1); });
     cells(11, (x, y) => { for (let i = 0; i < 5; i++) blob(x + R(), y + R(), .06, i % 2 ? '#64804f' : '#4a603e'); });
     for (const l of rails || []) { line(l, 2.6, '#6b645c'); line(l, 2.1, '#7d766c'); line(l, 1.7, '#4a3a2f', [.24, .36]); if (snow) line(l, 2.6, 'rgb(232 238 244 / .35)'); }
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (grid[y * N + x] === 2 || surf[y * N + x] === 10 || surf[y * N + x] === 12) blob(x + .5, y + .5, .95, '#6b6355');
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (grid[y * N + x] === 2 || surf[y * N + x] === 10 || surf[y * N + x] === 12 || kind === 'river' && bankCell(map, x, y)) blob(x + .5, y + .5, .95, '#6b6355');
     const ring = tram && [...tram.pts, ...tram.pts.slice(0, 2)];
     if (ring) { line(ring, 2.3, 'rgb(92 84 76 / .7)'); line(ring, 1.8, '#6e675f'); line(ring, 1.35, '#4a3c32', [.2, .3]); } // насыпь и шпалы
     // асфальт: сначала бордюры, потом полотно

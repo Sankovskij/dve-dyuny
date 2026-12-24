@@ -19,6 +19,8 @@ const spot = (s, type, o, near) => {
 const hire = (s, n) => { for (const o of [0, 1]) for (let i = 0; i < n; i++) { const b = mine(s, o, 'base')[0], u = s.spawn(`${s.facs[o]}_worker`, b); s.orderGather(u, b.rally.f); } };
 const only = process.argv[2], part = p => !only || only === p; // map, kinds, game, local, police или fight, без аргумента — всё
 if (part('map')) {
+  // руки и ноги у людей прикреплены к анимации
+  for (const k in DEF) if (DEF[k].kind === 'unit' && k !== 'ded') { const l = MODELS[k]().attributes.aLimb; assert(l && l.array.some(v => v > 0), 'ноги и руки двигаются: ' + k); }
   // каждая модель собирается, и у каждого предмета карты она есть
   for (const k in MODELS) assert(!MODELS[k]().attributes.position.array.some(Number.isNaN), 'модель ' + k);
   for (let seed = 1; seed <= 100; seed++) for (const p of genMap(seed).props) assert(MODELS[p[0]], 'нет модели ' + p[0]);
@@ -225,7 +227,7 @@ for (const k of ['builder', 'cop']) {
   for (const u of [...s.all('unit')]) s.remove(u); assert.deepEqual(n(), {});
   run(s, w.granny + 2); assert.deepEqual(n(), { granny: all.granny }); run(s, w.builder - w.granny); assert.deepEqual(n(), { granny: all.granny, builder: all.builder });
   run(s, w.cop - w.builder + 5); assert.deepEqual(n(), all, 'вернулись все, и лишних нет');
-  const from = [...s.all('unit')].filter(u => u.type === 'cop').map(u => [u, u.x, u.y]); run(s, 40); assert(from.every(([u, x, y]) => Math.hypot(u.x - x, u.y - y) > 2), 'новый патруль ходит');
+  const from = [...s.all('unit')].filter(u => u.type === 'cop').map(u => [u, u.x, u.y, 0]); for (let i = 0; i < 40; i++) { run(s, 1); for (const q of from) q[3] = Math.max(q[3], Math.hypot(q[0].x - q[1], q[0].y - q[2])); } assert(from.every(q => q[3] > 2), 'новый патруль ходит: ' + from.map(q => q[3].toFixed(1))); // самое дальнее место: через 40 секунд он мог как раз вернуться
   const g = [...s.all('unit')].find(u => u.type === 'granny'), spot = g.post.spots[0]; for (const u of [...s.all('unit')]) if (u !== g && u.o === 3) { s.remove(u); } s.remove(g); s.lost = s.lost.filter(l => l.u === g);
   const v = s.addUnit('gop_melee', 0, ...s.path.nearestFree(...spot)); run(s, w.granny + 20); assert(!s.ents.has(g.post.us[0].id), 'при игроке не появляется');
   s.remove(v); run(s, 3); assert(s.ents.has(g.post.us[0].id), 'ушёл — появилась');

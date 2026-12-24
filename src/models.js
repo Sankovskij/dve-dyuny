@@ -21,7 +21,8 @@ function build(parts) {
   }
   const g = new THREE.BufferGeometry(), f = (a, n) => new THREE.Float32BufferAttribute(a, n);
   g.setAttribute('position', f(P, 3)); g.setAttribute('normal', f(Nn, 3)); g.setAttribute('color', f(C, 3));
-  g.setAttribute('aTG', f(T, 3)); // цвет владельца, свечение, номер мигающего окна g.setAttribute('aLimb', f(L, 3));
+  g.setAttribute('aTG', f(T, 3)); // цвет владельца, свечение, номер мигающего окна
+  g.setAttribute('aLimb', f(L, 3));
   return g;
 }
 const box = (x, y, z) => new THREE.BoxGeometry(x, y, z);
