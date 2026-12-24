@@ -57,6 +57,10 @@ h1{font-size:clamp(52px,6.6vw,80px);line-height:.88;margin:0 0 14px;font-weight:
 #toasts div{background:var(--bg);border-radius:6px;padding:8px 16px;font-size:18px;text-align:center}
 #over{position:fixed;inset:0;pointer-events:none;overflow:hidden}#over>*{position:absolute;left:0;top:0}
 .float{font-size:22px;font-weight:800;color:#ffe27a;text-shadow:0 2px 0 #35191a,0 0 4px #35191a}
+.word{transform-origin:50% 100%;padding-bottom:15px;filter:drop-shadow(0 2px 0 #0005)}
+.word b{display:block;position:relative;white-space:nowrap;background:#fff;color:#1c1416;border:3px solid #1c1416;border-radius:50%/50%;padding:9px 20px 10px;font-size:19px;line-height:1;font-weight:800;text-transform:uppercase}
+.word b::before,.word b::after{content:"";position:absolute;left:50%;top:100%;border:solid transparent}
+.word b::before{margin:-2px 0 0 -10px;border-width:17px 14px 0 4px;border-top-color:#1c1416}.word b::after{margin:-4px 0 0 -6px;border-width:12px 9px 0 3px;border-top-color:#fff}
 .bar{width:64px;height:9px;background:#240e10;border-radius:3px;padding:2px}.bar i{display:block;height:5px;background:var(--hot);border-radius:2px}.bar.train i{background:var(--glow)}
 #box{position:fixed;border:2px solid #8dff7a;background:#8dff7a22;pointer-events:none}
 .modal{position:fixed;inset:0;z-index:6;display:grid;place-items:center;background:#240e10b0;padding:20px;pointer-events:auto}
@@ -105,6 +109,7 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:7px 18px;margin:0}dt{font-wei
     <dt>T, потом щелчок</dt><dd>идти в атаку и бить всех по пути</dd>
     <dt>Q, E, R, X</dt><dd>кнопки внизу справа</dd>
     <dt>Дошик</dt><dd>один на карте. Подойдите к нему любым человеком первым и получите 200. Новый появится через 3 минуты в другом месте. На миникарте это оранжевая точка</dd>
+    <dt>Местные</dt><dd>белые точки на миникарте, нападают на обоих игроков. Полиция ходит по дорогам, рабочие стерегут стройки, бабки — огороды у дач. От своего места далеко не отходят, так что можно убежать</dd>
     <dt>F</dt><dd>следующий рабочий без дела</dd>
     <dt>Пробел</dt><dd>вернуться на базу</dd>
     <dt>Shift + 1–9</dt><dd>запомнить отряд, потом 1–9 — выбрать его</dd>

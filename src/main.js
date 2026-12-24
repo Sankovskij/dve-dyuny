@@ -3,7 +3,7 @@ import { UI } from './ui.js';
 import { View } from './view.js';
 import { Sim } from './sim.js';
 import { genMap } from './map.js';
-import { BONUS, DEF, FACS, FACTIONS, TICK, canPlace } from './defs.js';
+import { BONUS, CURSES, DEF, FACS, FACTIONS, TICK, canPlace } from './defs.js';
 import { HostLink, GuestLink, cleanCode } from './net.js';
 
 const $ = s => document.querySelector(s);
@@ -37,6 +37,7 @@ class Game {
     this.me = me; this.mode = mode; this.sel = []; this.groups = {}; this.place = null; this.aim = false; this.ended = false; $('#over2').hidden = true;
     this.r.onCard = (x, y, name, c) => this.ui.float(x, y, name, c);
     this.r.onBonus = (x, y, o) => { if (o === this.me) this.ui.float(x, y, `Дошик +${BONUS.give}`, '#ffb04a'); };
+    this.r.onWord = (id, i) => this.ui.bubble(id, CURSES[i]);
     this.ui.setMap(this.map); $('#lobby').hidden = true; $('#hud').hidden = false; $('#wait').hidden = true;
     this.next = performance.now(); this.home(); this.r.dist = 32;
     $('#side').textContent = me ? 'Вы за красных' : 'Вы за синих'; $('#side').dataset.o = me;
@@ -108,13 +109,14 @@ class Game {
 
   // --- выделение и приказы ---
   select(l) { this.sel = l; this.place = null; this.aim = false; }
+  foe(t) { return !!t && t.o !== this.me && t.o !== 2; } // соперник или местные
   own(kind) { return this.sel.filter(e => e.o === this.me && (!kind || e.kind === kind)); }
   orderAt(x, y, t) {
     const us = this.own('unit'), ids = us.map(e => e.id), b = this.own('building');
     if (us.length) {
       const ws = us.some(e => e.role === 'worker');
       if (ws && t?.s && (t.o === this.me || t.type === 'dump')) this.r.flash(t.id, t.kind === 'building' && t.prog < 100 ? 0x5ff0ff : 0xffe27a);
-      if (t && t.o === 1 - this.me) { this.send({ c: 'attack', ids, t: t.id }); this.r.mark(t.s ? t.x + t.s / 2 : t.x, t.s ? t.y + t.s / 2 : t.y, 0xff4a3a); }
+      if (this.foe(t)) { this.send({ c: 'attack', ids, t: t.id }); this.r.mark(t.s ? t.x + t.s / 2 : t.x, t.s ? t.y + t.s / 2 : t.y, 0xff4a3a); }
       else if (ws && t && (t.type === 'dump' || t.role === 'eco' && t.o === this.me && t.prog >= 100)) { this.send({ c: 'gather', ids, t: t.id }); this.r.mark(t.x + t.s / 2, t.y + t.s / 2, 0xffe27a); }
       else if (ws && t?.kind === 'building' && t.o === this.me && t.prog < 100) { this.send({ c: 'help', ids, t: t.id }); this.r.mark(t.x + t.s / 2, t.y + t.s / 2, 0xffe27a); }
       else if (t?.role === 'base' && t.o === this.me && us.some(e => e.carry)) { this.send({ c: 'return', ids }); this.r.mark(t.x + 1.5, t.y + 1.5, 0xffe27a); }
@@ -161,7 +163,7 @@ class Game {
       if (this.aim) {
         const g = this.r.ground(e.clientX, e.clientY), t = this.r.pick(e.clientX, e.clientY, this.view.list), ids = this.own('unit').map(u => u.id);
         if (!e.shiftKey) this.aim = false;
-        if (t && t.o === 1 - this.me) { this.send({ c: 'attack', ids, t: t.id }); this.r.mark(g.x, g.z, 0xff4a3a); }
+        if (this.foe(t)) { this.send({ c: 'attack', ids, t: t.id }); this.r.mark(g.x, g.z, 0xff4a3a); }
         else if (g) { this.send({ c: 'amove', ids, x: g.x, y: g.z }); this.r.mark(g.x, g.z, 0xff4a3a); }
         return;
       }

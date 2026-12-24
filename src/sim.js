@@ -1,5 +1,5 @@
 // Симуляция. Работает только у создателя сессии; оба игрока видят её через снимки.
-import { DEF, TI, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, CARRY, AGGRO, RUSH, BONUS, FACTIONS, FX, buildable, canPlace, solid } from './defs.js';
+import { DEF, TI, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, CARRY, AGGRO, RUSH, BONUS, FACTIONS, FX, LOCAL, NPC, CURSES, buildable, canPlace, solid } from './defs.js';
 import { Pather } from './path.js';
 
 const DT = TICK / 1000;
@@ -18,6 +18,7 @@ export class Sim {
       const d = this.nearestFood({ x: b.cx, y: b.cy, o }, 14); // новички сами идут на домашнюю свалку
       if (d) b.rally = { x: d.cx, y: d.cy, f: d.id };
     });
+    for (const p of map.posts || []) this.addPost(p);
   }
 
   // --- сущности ---
@@ -38,7 +39,10 @@ export class Sim {
     const t = b.rally || { x: this.N / 2, y: this.N / 2 }, a = Math.atan2(t.y - b.cy, t.x - b.cx) + (Math.random() - .5) * .9;
     const r = b.s * .5 + 1;
     const [x, y] = this.path.nearestFree(b.cx + Math.cos(a) * r * 1.15, b.cy + Math.sin(a) * r * 1.15);
-    const u = { id: this.nextId++, type, role: DEF[type].role, hp: DEF[type].hp, kind: 'unit', o: b.o, x, y, a: Math.PI / 2, next: 0, seq: 0, hits: 0, stun: 0, slow: 0, weak: 0, charm: 0, rush: false, carry: 0, st: 0, ord: null, path: null, stuck: 0, lx: x, ly: y };
+    return this.addUnit(type, b.o, x, y);
+  }
+  addUnit(type, o, x, y) {
+    const u = { id: this.nextId++, type, role: DEF[type].role, hp: DEF[type].hp, kind: 'unit', o, x, y, a: Math.PI / 2, next: 0, seq: 0, hits: 0, stun: 0, slow: 0, weak: 0, charm: 0, rush: false, carry: 0, st: 0, ord: null, path: null, stuck: 0, lx: x, ly: y };
     this.ents.set(u.id, u);
     return u;
   }
@@ -98,7 +102,7 @@ export class Sim {
       case 'amove': if (px !== null && py !== null) this.moveGroup(units, px, py, 'amove'); break;
       case 'attack': {
         const t = this.ents.get(c.t);
-        if (t && t.o === 1 - o) for (const u of units) { u.ord = { k: 'attack', t: t.id }; u.path = null; }
+        if (t && t.o !== o && t.o !== 2) for (const u of units) { u.ord = { k: 'attack', t: t.id }; u.path = null; }
         break;
       }
       case 'stop': for (const u of units) { u.ord = null; u.path = null; } break;
@@ -183,12 +187,16 @@ export class Sim {
   }
 
   // --- шаг ---
-  goPoint(u, x, y) { u.path = this.path.find(u.x, u.y, x | 0, y | 0, x | 0, y | 0, 0, [x, y]); u.stuck = 0; }
+  goPoint(u, x, y) {
+    u.path = this.path.find(u.x, u.y, x | 0, y | 0, x | 0, y | 0, 0, [x, y]); u.stuck = 0;
+    const z = !u.charmed && u.post?.zone; // рабочий не обходит препятствия снаружи стройки, лучше постоит
+    if (z && u.path.some(([a, b]) => a < z[0] || b < z[1] || a > z[0] + z[2] || b > z[1] + z[3])) u.path = [];
+  }
   goPlace(u, b) { u.path = this.path.find(u.x, u.y, b.x, b.y, b.x + b.s - 1, b.y + b.s - 1, 1); u.stuck = 0; }
   distPlace(u, b) { return Math.hypot(Math.max(b.x - u.x, u.x - b.x - b.s, 0), Math.max(b.y - u.y, u.y - b.y - b.s, 0)); }
   face(u, x, y) { u.a = Math.atan2(y - u.y, x - u.x); }
 
-  speed(u) { return DEF[u.type].speed * (u.slow > this.tick ? .6 : 1) * (u.rush ? 1.25 : 1); }
+  speed(u) { return DEF[u.type].speed * (u.slow > this.tick ? .6 : 1) * (u.rush ? 1.25 : 1) * (this.strolls(u) ? .5 : 1); }
   walk(u) { // true — путь закончен
     if (!u.path.length) return true;
     let left = this.speed(u) * DT;
@@ -218,6 +226,7 @@ export class Sim {
       return;
     }
     if (u.repath) { u.repath = false; u.path = null; }
+    if (u.post && !u.charmed && this.stepLocal(u)) return;
     if (!u.ord) {
       // без приказа бойцы сами встречают врага, рабочие — только если их одурманили
       if ((u.role !== 'worker' || u.charmed) && this.tick % 5 === u.id % 5) {
@@ -360,12 +369,68 @@ export class Sim {
     }
     for (const e of l) {
       if (!this.path.free(e.x, e.y)) [e.x, e.y] = this.path.nearestFree(e.x, e.y); // сверху построили здание
-      for (const u of this.all('unit')) if (!u.ghost && !u.charmed && Math.hypot(u.x - e.x, u.y - e.y) < .9) {
+      for (const u of this.all('unit')) if (u.o < 2 && !u.ghost && !u.charmed && Math.hypot(u.x - e.x, u.y - e.y) < .9) {
         this.food[u.o] += BONUS.give; this.remove(e);
         this.say(u.o, `Дошик ваш: +${BONUS.give}. Новый появится через ${BONUS.every / 60} минуты`); this.say(1 - u.o, `Соперник забрал дошик. Новый появится через ${BONUS.every / 60} минуты`);
         this.fx.push([this.tick, 'b', +e.x.toFixed(1), +e.y.toFixed(1), u.o]); break;
       }
     }
+  }
+  // --- местные: патрули, рабочие на стройках, бабки в огородах ---
+  addPost(p) {
+    const post = { ...p, us: [] };
+    for (let i = 0; i < p.n; i++) {
+      const [x, y] = p.route ? this.path.nearestFree(p.route[0][0] + i * .6, p.route[0][1]) : p.spots[Math.random() * p.spots.length | 0];
+      const u = this.addUnit(p.k, LOCAL, x, y);
+      Object.assign(u, { post, side: i % 2 ? .5 : -.5, leg: 0, wait: 0, calm: 0, shout: Math.random() * 200 | 0 }); post.us.push(u);
+    }
+  }
+  strolls(u) { return !!u.post && !u.charmed && u.ord?.k !== 'attack'; }
+  // Можно ли гнаться за целью: у каждого свой участок, а у стартовых баз местные никого не трогают (если их самих не били)
+  within(u, t, hit) {
+    const p = u.post, L = DEF[u.type].leash;
+    if (t.s) return false;
+    if (!hit && this.map.starts.some(([x, y]) => Math.hypot(x + 1.5 - t.x, y + 1.5 - t.y) < NPC.home)) return false;
+    if (p.route) return p.route.some(([x, y]) => Math.hypot(x - t.x, y - t.y) < L);
+    if (p.zone) { const [x, y, w, h] = p.zone; return t.x > x - L && t.y > y - L && t.x < x + w + L && t.y < y + h + L; }
+    return Math.hypot(p.at[0] - t.x, p.at[1] - t.y) < L;
+  }
+  engage(u, t, hit = false) {
+    if (u.ord?.k !== 'attack') u.from = [u.x, u.y];
+    u.ord = { k: 'attack', t: t.id, auto: true, hx: u.x, hy: u.y, hit }; u.path = null;
+    u.shout = Math.min(u.shout, this.tick + Math.random() * 10);
+  }
+  // Ударили одного — поднимаются напарники, а у бабок и соседки
+  provoke(t, by) {
+    for (const u of this.all('unit')) if (u.post && !u.charmed && u.ord?.k !== 'attack' && this.hostile(u, by) && (u.post === t.post || u.type === 'granny' && t.type === 'granny' && Math.hypot(u.x - t.x, u.y - t.y) < 8) && this.within(u, by, true)) this.engage(u, by, true);
+  }
+  // true — в этом шаге больше делать нечего
+  stepLocal(u) {
+    const p = u.post, d = DEF[u.type], now = this.tick, any = l => l[Math.random() * l.length | 0];
+    if (u.type === 'granny' && now >= u.shout) {
+      u.shout = now + (u.ord?.k === 'attack' ? 35 + Math.random() * 35 : 120 + Math.random() * 240);
+      this.fx.push([now, 'w', u.id, Math.random() * CURSES.length | 0]);
+    }
+    if (u.ord?.k === 'attack') {
+      const t = this.ents.get(u.ord.t);
+      if (Math.hypot(u.x - u.from[0], u.y - u.from[1]) > d.chase) u.calm = now + 80; // устал гнаться
+      else if (this.hostile(u, t) && this.within(u, t, u.ord.hit)) return false;
+      u.ord = null; u.path = null; u.wind = null;
+    }
+    if (now >= u.calm && now % 5 === u.id % 5) { const t = this.acquire(u, d.sight); if (t) { this.engage(u, t); return false; } }
+    if (u.ord) return false;
+    if (p.route) { // туда и обратно по дороге, вдвоём
+      const mate = p.us.find(m => m !== u && this.ents.has(m.id) && this.strolls(m));
+      if (mate && u.leg > mate.leg && u.wait++ < 100) return true;
+      u.wait = 0; u.leg++;
+      const r = p.route, n = r.length - 1, at = k => (k %= 2 * n, k > n ? 2 * n - k : k), i = at(u.leg), a = r[Math.max(0, i - 1)], b = r[Math.min(n, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      let x = r[i][0] - (b[1] - a[1]) / L * u.side, y = r[i][1] + (b[0] - a[0]) / L * u.side; if (!this.path.free(x, y)) [x, y] = this.path.nearestFree(...r[i]);
+      u.ord = { k: 'move', x, y }; return false;
+    }
+    if (u.busy > now) { if (p.zone) { u.st = 3; this.face(u, ...p.at); } return true; } // рабочий копает, бабка стоит
+    const [x, y] = any(p.spots); u.busy = now + 100 + Math.random() * 140 | 0;
+    if (p.us.some(m => m !== u && Math.hypot(m.x - x, m.y - y) < 1.5)) return true;
+    u.ord = { k: 'move', x, y }; return false;
   }
   // --- бой ---
   hostile(u, t) { return !!t && t.hp > 0 && t.o !== 2 && (u.charmed ? t.o === u.o && t !== u : t.o !== u.o); }
@@ -373,7 +438,7 @@ export class Sim {
   acquire(u, r) {
     let best = null, bd = r;
     for (const t of this.ents.values()) {
-      if (!this.hostile(u, t) || t.charmed || u.charmed && t.s) continue;
+      if (!this.hostile(u, t) || t.charmed || u.charmed && t.s || u.post && !u.charmed && !this.within(u, t)) continue;
       const d = this.gap(u, t) + (t.s ? 3 : t.role === 'worker' ? 1 : 0); // сначала бойцы, потом рабочие, потом дома
       if (d < bd) { bd = d; best = t; }
     }
@@ -435,7 +500,7 @@ export class Sim {
     if (p.ghost) return;
     if (p.card === 0) { // Башня: урон всем вокруг
       const x = t && !t.s ? t.x : p.x, y = t && !t.s ? t.y : p.y;
-      for (const e of [...this.ents.values()]) if (e.o === 1 - p.u.o && (e === t || Math.hypot((e.s ? e.cx : e.x) - x, (e.s ? e.cy : e.y) - y) < 1.9)) this.hurt(e, p.dmg, p.u);
+      for (const e of [...this.ents.values()]) if (e.o !== p.u.o && e.o !== 2 && (e === t || Math.hypot((e.s ? e.cx : e.x) - x, (e.s ? e.cy : e.y) - y) < 1.9)) this.hurt(e, p.dmg, p.u);
       return;
     }
     if (!t || t.hp <= 0) return;
@@ -449,9 +514,10 @@ export class Sim {
   hurt(t, dmg, by) {
     if (t.hp <= 0 || !dmg) return;
     t.hp -= t.ghost ? dmg * 2 : dmg;
-    if (by.o !== t.o && this.tick - this.alarm[t.o] > 300) this.say(t.o, 'На вас напали!', t.s ? t.cx : t.x, t.s ? t.cy : t.y);
-    if (by.o !== t.o) this.alarm[t.o] = this.tick;
+    if (t.o < 2 && by.o !== t.o && this.tick - this.alarm[t.o] > 300) this.say(t.o, 'На вас напали!', t.s ? t.cx : t.x, t.s ? t.cy : t.y);
+    if (t.o < 2 && by.o !== t.o) this.alarm[t.o] = this.tick;
     if (t.hp <= 0) { this.remove(t); return; }
+    if (t.post) { this.provoke(t, by); return; }
     if (!t.s && !t.ord && !t.charmed && this.hostile(t, by)) t.ord = { k: 'attack', t: by.id, auto: true, hx: t.x, hy: t.y };
   }
   // Гопники: четверо бойцов рядом — и все бегут быстрее
@@ -465,6 +531,7 @@ export class Sim {
       const a = us[i], b = us[j];
       // занятые делом стоят на местах, рабочие на маршруте друг друга не задерживают
       if (a.st === 2 || a.st === 3 || b.st === 2 || b.st === 3 || a.ord?.k === 'gather' || b.ord?.k === 'gather') continue;
+      if (a.post && a.post === b.post && this.strolls(a) && this.strolls(b)) continue; // на медленном шаге толчок сильнее ходьбы: напарники застряли бы
       const R = rad(a) + rad(b);
       let dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
       if (d >= R) continue;
@@ -484,7 +551,7 @@ export class Sim {
     this.separate(); this.stepBonus();
     if (this.over < 0) for (const o of [0, 1]) if (!this.count('building', o)) this.over = 1 - o; // без зданий — проигрыш
   }
-  mask(u) { const t = this.tick; return (u.stun > t ? FX.stun : 0) | (u.slow > t ? FX.slow : 0) | (u.weak > t ? FX.weak : 0) | (u.charm > t ? FX.charm : 0) | (u.rush ? FX.rush : 0) | (u.ghost ? FX.ghost : 0); }
+  mask(u) { const t = this.tick; return (u.stun > t ? FX.stun : 0) | (u.slow > t ? FX.slow : 0) | (u.weak > t ? FX.weak : 0) | (u.charm > t ? FX.charm : 0) | (u.rush ? FX.rush : 0) | (u.ghost ? FX.ghost : 0) | (this.strolls(u) ? FX.stroll : 0); }
 
   // Куда юнит идёт по делу: номер здания или свалки, со знаком минус — на стройку
   target(u) {

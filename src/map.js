@@ -1,6 +1,6 @@
 // Генератор посёлка. Каждый seed даёт свою карту: дороги, дворы, свалки и углы игроков.
 // Карта симметрична поворотом на 180° вокруг центра, чтобы игроки были в равных условиях.
-import { solid, DUMP } from './defs.js';
+import { solid, DUMP, NPC } from './defs.js';
 
 export function rng(seed) {
   let a = seed >>> 0;
@@ -56,6 +56,7 @@ const near = (l, x, y) => { let b = 1e9; for (const p of l) b = Math.min(b, Math
 //   surf   — покрытие, только для вида: 0 трава, 1 асфальт, 2 дорожка, 3 грядка, 4 песок, 5 и 6 стоянка (разметка | и —), 7 плитка, 8 раскопанная земля, 9 дорога
 //   roads, tracks — кривые дорог и тропинок [[x, y], …], только для вида
 //   props  — предметы [тип, x, y, ширина, высота, поворот в четвертях оборота]
+//   posts  — места местных (полиция, рабочие, бабки), нужны только симуляции: по сети не идут
 //   res    — свалки [x, y, запас], первые две — домашние; starts — углы стартовых зданий
 export function genMap(seed) {
   for (let att = 0; ; att++) { const m = attempt(seed + att * 7919); if (m) return m; }
@@ -66,6 +67,7 @@ function attempt(seed) {
   const grid = new Uint8Array(N * N), surf = new Uint8Array(N * N);
   const keep = new Uint8Array(N * N); // здесь нельзя ставить предметы
   const used = new Uint8Array(N * N); // здесь уже есть двор, стоянка и т. п.
+  const posts = [], sites = [], gardens = []; // стройки [x, y, ширина, высота, куда смотреть] и огороды [x, y]
   const props = [], res = [], roads = [], tracks = [];
   const int = (a, b) => a + Math.floor(R() * (b - a + 1)), rnd = (a, b) => a + R() * (b - a), pick = a => a[int(0, a.length - 1)];
   const inside = (x, y) => x >= 0 && y >= 0 && x < N && y < N;
@@ -195,7 +197,7 @@ function attempt(seed) {
       for (let q = 0; q < k; q++) {
         const x = x0 + q * 7;
         for (let i = 0; i < 6; i++) add('fence', x + i, y); for (let j = 1; j < 6; j++) if (j !== 5) add('fence', x, y + j, 1, 1, 1);
-        add('dacha', x + 1, y + 1, 3, 3); area(surf, x + 2, y + 4, 1, 3, 2, lawn); area(surf, x + 4, y + 1, 2, 3, 3, lawn);
+        add('dacha', x + 1, y + 1, 3, 3); gardens.push([x, y]); area(surf, x + 2, y + 4, 1, 3, 2, lawn); area(surf, x + 4, y + 1, 2, 3, 3, lawn);
         if (R() < .5) tree(x + 5, y + 5); if (R() < .4) add('swan', x + 1, y + 5, 1, 1, 0, P); else if (R() < .5) add('car', x + 3, y + 5, 2, 1);
       }
     }); },
@@ -211,6 +213,7 @@ function attempt(seed) {
       for (let j = 1; j < h - 1; j++) { if (j < hole || j > hole + 1) add('wall', x, y + j, 1, 1, 1); add('wall', x + w - 1, y + j, 1, 1, 1); }
       area(surf, x + 1, y + 1, w - 2, h - 2, 8, lawn);
       add('digger', x + 2, y + 2, 3, 2); add('pipes', x + w - 4, y + 2, 2, 2); add('car', x + w - 4, y + h - 3, 2, 1);
+      sites.push([x + 1, y + 1, w - 2, h - 2, [x + 3.5, y + 3]]);
     }); },
     park: () => place(14, 12, (x, y) => {
       const px = x + 7, py = y + 5;
@@ -227,6 +230,7 @@ function attempt(seed) {
     trench: () => place(8, 4, (x, y) => {
       area(surf, x, y, 8, 4, 8, lawn); add('trench', x + 1, y + 1, 4, 2); add('digger', x + 5, y + 1, 3, 2);
       add('barrier', x, y + 1, 1, 2, 1); add('cone', x + 2, y + 3, 1, 1, 0, P); add('cone', x + 4, y, 1, 1, 0, P);
+      sites.push([x - 1, y - 1, 10, 6, [x + 3, y + 2]]);
     }, true),
     parking: () => { const w = int(6, 10); return place(w, 4, (x, y) => parking(x, y, w), true); },
     lenin: () => place(6, 6, (x, y) => {
@@ -237,7 +241,7 @@ function attempt(seed) {
   if (!square && !LOTS.lenin()) return null;
   // обязательное в каждой карте, потом случайная добавка, пока есть место
   if (!LOTS.court() | !LOTS.parking() | !LOTS.trench() | !LOTS.block()) return null;
-  if (!(LOTS.site() | LOTS.dachas())) return null; // без заборов нельзя
+  if (!LOTS.site() | !LOTS.dachas()) return null; // здесь живут местные, и без заборов нельзя
   LOTS.pipe(); LOTS.garages();
   for (let k = 0; k < 16; k++) LOTS[pick(['court', 'block', 'block', 'dachas', 'dachas', 'garages', 'park', 'pipe', 'parking', 'site'])]();
 
@@ -274,6 +278,31 @@ function attempt(seed) {
   const starts = [S, [N - 3 - S[0], N - 3 - S[1]]], seen = new Uint8Array(N * N), q = [(S[1] + 1) * N + S[0] + 1]; seen[q[0]] = 1;
   while (q.length) { const c = q.pop(); for (const d of [1, -1, N, -N]) if (!solid(grid[c + d]) && !seen[c + d]) { seen[c + d] = 1; q.push(c + d); } }
   if (!seen[(starts[1][1] + 1) * N + starts[1][0] + 1] || !res.every(r => seen[(r[1] + 2) * N + r[0] + 2])) return null;
+
+  // --- местные: всё парами, чтобы игрокам было поровну ---
+  const can = (x, y) => inside(x, y) && !!seen[Math.floor(y) * N + Math.floor(x)], back = l => l.map(([x, y]) => [N - x, N - y]);
+  const cells = (x, y, w, h) => { const l = []; for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) if (can(i, j)) l.push([i + .5, j + .5]); return l; };
+  // маршрут патруля — самый длинный кусок дороги вдали от обеих баз, точки через 2 клетки
+  let route = [];
+  for (const r of [roads[0].slice(0, roads[0].length / 2 - (sr + 3) * 2 | 0), ...roads.slice(1).filter((_, i) => i % 2 === 0)]) {
+    let run = [];
+    for (let i = 0; i < r.length; i += 4) {
+      const [x, y] = r[i], good = Math.min(x, y, N - x, N - y) > 4 && away(x, y) > NPC.home + 5;
+      if (!good) run = []; else if (can(x, y)) run.push(r[i]);
+      if (run.length > route.length) route = run.slice(0, 18);
+    }
+  }
+  if (route.length < 6) return null;
+  for (let k = 0; k < NPC.patrols; k++) posts.push({ k: 'cop', n: NPC.patrol, route: k % 2 ? back(route) : route });
+  for (const [x, y, w, h, at] of sites) {
+    const spots = cells(x, y, w, h); if (spots.length < 4) continue;
+    posts.push({ k: 'builder', n: NPC.crew, zone: [x, y, w, h], spots, at }, { k: 'builder', n: NPC.crew, zone: [N - x - w, N - y - h, w, h], spots: back(spots), at: [N - at[0], N - at[1]] });
+  }
+  for (const [x, y] of gardens) {
+    const spots = cells(x + 1, y + 1, 6, 6); if (!spots.length) continue;
+    const at = [x + 5, y + 2.5];
+    posts.push({ k: 'granny', n: 1, spots, at }, { k: 'granny', n: 1, spots: back(spots), at: back([at])[0] });
+  }
   const short = l => l.map(p => p.map(n => +n.toFixed(2)));
-  return { N, seed, grid, surf, props, res, starts, roads: roads.map(short), tracks: tracks.map(short) };
+  return { N, seed, grid, surf, props, posts, res, starts, roads: roads.map(short), tracks: tracks.map(short) };
 }

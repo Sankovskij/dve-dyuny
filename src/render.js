@@ -4,12 +4,18 @@ import { pose } from './poses.js';
 import { DEF, TYPES, FACS, FX, CARDS } from './defs.js';
 import { noise2, rng } from './map.js';
 
-export const TEAM_CSS = ['#3f8cff', '#e8324a', '#8fae4e'];
+export const TEAM_CSS = ['#3f8cff', '#e8324a', '#8fae4e', '#f4f1ea']; // последний — местные
 const TEAM = TEAM_CSS.map(c => new THREE.Color(c));
 export const UNIT_SCALE = 1.22;
 const CARD_COL = [0xff8a2c, 0xe8f0e0, 0xff2c4a, 0x6fb4ff].map(c => new THREE.Color(c));
 const SKY = 0x8d9296; // пасмурное небо и дымка
 const ST = { stun: 0xffe23a, slow: 0x58c8ff, weak: 0xb060ff, charm: 0xff3a6a };
+
+// Цвет газона вперемешку с голой землёй; координаты в половинах клетки
+const grass = (nz, x, y) => {
+  const k = nz(x / 11, y / 11), q = nz(x / 2.3 + 70, y / 2.3), dirt = Math.max(0, Math.min(1, (k * .65 + q * .35 - .42) * 4));
+  return `hsl(${64 - dirt * 30} ${8 - dirt}% ${35 + q * 6 + dirt * 4}%)`;
+};
 
 export class Renderer {
   constructor(canvas) {
@@ -47,7 +53,7 @@ export class Renderer {
       sun.position.set(4, 7, 6);
       b.add(0, 0, 0, u ? .5 : .45, 1, TEAM[o], u ? pose(t, 0, 1.2, 0, 0, -1) : null); b.end(); sc.add(b.obj);
       const c = new THREE.PerspectiveCamera(28, 1, .1, 60);
-      const [k, y] = { worker: [2.9, .6], melee: [3.1, .64], ranged: [3.2, .7], base: [8.6, 1.05], eco: [9.2, 1.35], army: [11, 1.2], dump: [8.6, .35], carry: [1.35, 0], bonus: [3, .3] }[role];
+      const [k, y] = { worker: [2.9, .6], melee: [3.1, .64], ranged: [3.2, .7], local: [3.1, .68], base: [8.6, 1.05], eco: [9.2, 1.35], army: [11, 1.2], dump: [8.6, .35], carry: [1.35, 0], bonus: [3, .3] }[role];
       c.position.set(0, y + k * (u ? .25 : .5), k * (u ? .97 : .86)); c.lookAt(0, y, 0);
       r.render(sc, c);
       const url = this.canvas.toDataURL();
@@ -82,9 +88,15 @@ export class Renderer {
     this.tex?.dispose();
     const tex = this.tex = new THREE.CanvasTexture(this.paint(map, nz, R)); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
     const ground = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: tex })); ground.receiveShadow = true; sc.add(ground);
-    const sh = new THREE.Shape([[-200, -200], [280, -200], [280, 280], [-200, 280]].map(p => new THREE.Vector2(...p)));
-    sh.holes.push(new THREE.Path([[.05, .05], [.05, N - .05], [N - .05, N - .05], [N - .05, .05]].map(p => new THREE.Vector2(...p))));
-    const out = new THREE.Mesh(new THREE.ShapeGeometry(sh), new THREE.MeshLambertMaterial({ color: 0x66655a, side: THREE.DoubleSide })); out.rotation.x = Math.PI / 2; sc.add(out);
+    // Земля за забором: та же трава, что внутри, и на ней лежат тени
+    const X = 60, W = N + X * 2; this.texOut?.dispose();
+    const to = this.texOut = new THREE.CanvasTexture(this.paintOut(map, nz, rng(seed + 21), X)); to.colorSpace = THREE.SRGBColorSpace; to.anisotropy = 8; to.wrapS = to.wrapT = THREE.MirroredRepeatWrapping;
+    const om = new THREE.MeshLambertMaterial({ map: to }), F = 200;
+    for (const [x, y, w, h] of [[-F, -F, N + F * 2, F], [-F, N, N + F * 2, F], [-F, 0, F, N], [N, 0, F, N]]) {
+      const g = new THREE.PlaneGeometry(w, h); g.rotateX(-Math.PI / 2); g.translate(x + w / 2, 0, y + h / 2);
+      const p = g.attributes.position, uv = g.attributes.uv; for (let k = 0; k < p.count; k++) uv.setXY(k, (p.getX(k) + X) / W, 1 - (p.getZ(k) + X) / W);
+      const m = new THREE.Mesh(g, om); m.receiveShadow = true; sc.add(m);
+    }
     this.water = new THREE.Mesh(new THREE.PlaneGeometry(N - 2, N - 2), new THREE.MeshLambertMaterial({ color: 0x56676c, emissive: 0x0e1416, transparent: true, opacity: .85 }));
     this.water.rotation.x = -Math.PI / 2; this.water.position.set(N / 2, -.2, N / 2); sc.add(this.water);
 
@@ -115,6 +127,7 @@ export class Renderer {
       if (sf(Math.min(N - 1, Math.max(0, px | 0)), Math.min(N - 1, Math.max(0, py | 0))) === 9 || outer.some(q => Math.abs(q[0] - px) < 5.6 && Math.abs(q[1] - py) < 2.2)) continue;
       const t = pick(['birch', 'poplar', 'bare', 'bare', 'apple']); put(t, px, py, R() * 6.3, .95 + R() * .6, LEAF[t] && pick(LEAF[t]));
     }
+    for (let i = 0; i < 2600; i++) { const x = -14 + R() * (N + 28), y = -14 + R() * (N + 28); if (Math.max(-x, -y, x - N, y - N) > .4) put('tuft', x, y, R() * 6, .8 + R() * .9); }
     for (let i = 0; i < 5200; i++) {
       const x = 1 + R() * (N - 2), y = 1 + R() * (N - 2);
       if (at(x | 0, y | 0) || sf(x | 0, y | 0)) continue;
@@ -179,6 +192,7 @@ export class Renderer {
   effect(f, ents) {
     if (f[1] === 'h') this.puff(f[2], .9, f[3], 5, 1.4, 0xfff2b0);
     else if (f[1] === 'm') this.puff(f[2], .8, f[3], 16, 1.6, 0x6fb4ff);
+    else if (f[1] === 'w') this.onWord?.(f[2], f[3]);
     else if (f[1] === 'b') { this.puff(f[2], .5, f[3], 22, 1.8, 0xffd24a); this.onBonus?.(f[2], f[3], f[4]); }
     else if (f[1] === 's') {
       const [, , ti, from, to, x, y, n, card] = f, a = ents.get(from), type = TYPES[ti];
@@ -203,8 +217,7 @@ export class Renderer {
     // газон вперемешку с голой землёй: рисуем мелко и растягиваем, чтобы не было квадратов
     const M = N * 2, lo = document.createElement('canvas'); lo.width = lo.height = M; const lg = lo.getContext('2d');
     for (let y = 0; y < M; y++) for (let x = 0; x < M; x++) {
-      const k = nz(x / 11, y / 11), q = nz(x / 2.3 + 70, y / 2.3), dirt = Math.max(0, Math.min(1, (k * .65 + q * .35 - .42) * 4));
-      lg.fillStyle = `hsl(${64 - dirt * 30} ${8 - dirt}% ${35 + q * 6 + dirt * 4}%)`; lg.fillRect(x, y, 1, 1);
+      lg.fillStyle = grass(nz, x, y); lg.fillRect(x, y, 1, 1);
     }
     g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(lo, 0, 0, S, S);
     for (const t of tracks) { line(t, 1.5, 'rgb(112 102 90 / .45)'); line(t, .9, 'rgb(126 116 102 / .7)'); }
@@ -248,6 +261,22 @@ export class Renderer {
       g.restore();
     }
     return cv;
+  }
+  // Земля за забором: X — на сколько клеток она нарисована вокруг карты, дальше картинка повторяется в тумане
+  paintOut({ N, roads }, nz, R, X) {
+    const S = 2048, W = N + X * 2, K = S / W, cv = document.createElement('canvas'); cv.width = cv.height = S; const g = cv.getContext('2d');
+    const M = W * 2, lo = document.createElement('canvas'); lo.width = lo.height = M; const lg = lo.getContext('2d');
+    for (let y = 0; y < M; y++) for (let x = 0; x < M; x++) { lg.fillStyle = grass(nz, x - X * 2, y - X * 2); lg.fillRect(x, y, 1, 1); }
+    g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(lo, 0, 0, S, S);
+    // дороги продолжаются за воротами
+    g.lineCap = 'butt';
+    for (const [w, c] of [[4.7, 'rgb(98 91 82 / .6)'], [4.2, '#94928d'], [3.8, '#5a5b5f']]) for (const r of roads) for (const [p, q] of [[r[0], r[3]], [r.at(-1), r.at(-4)]]) {
+      if (Math.min(p[0], p[1], N - p[0], N - p[1]) > 0) continue; // этот конец внутри посёлка
+      const L = Math.hypot(p[0] - q[0], p[1] - q[1]) || 1, dx = (p[0] - q[0]) / L, dy = (p[1] - q[1]) / L;
+      g.strokeStyle = c; g.lineWidth = w * K; g.beginPath(); g.moveTo((q[0] - dx * 4 + X) * K, (q[1] - dy * 4 + X) * K); g.lineTo((p[0] + dx * X + X) * K, (p[1] + dy * X + X) * K); g.stroke();
+    }
+    for (let i = 0; i < 2600; i++) { g.fillStyle = ['#5d5349', '#55593f', '#777262'][i % 3]; g.globalAlpha = .35; g.beginPath(); g.arc(R() * S, R() * S, (.08 + R() * .3) * K, 0, 7); g.fill(); }
+    g.globalAlpha = 1; return cv;
   }
   mark(x, z, color) {
     const m = this.marks.find(q => !q.visible) || this.marks[0];
@@ -319,7 +348,7 @@ export class Renderer {
         ring(e.x, e.y, .95 + Math.sin(t * 4) * .1, 0xffd24a);
       } else if (e.kind === 'unit') {
         let p = this.phase.get(e.id); if (!p) this.phase.set(e.id, p = { ph: Math.random() * 6, w: 0, k: 0, a: e.a, i: Math.random() * 3, s: 9, q: e.seq });
-        const stun = e.fx & FX.stun, sp = DEF[e.type].speed * (e.fx & FX.slow ? .6 : 1) * (e.fx & FX.rush ? 1.25 : 1);
+        const stun = e.fx & FX.stun, sp = DEF[e.type].speed * (e.fx & FX.slow ? .6 : 1) * (e.fx & FX.rush ? 1.25 : 1) * (e.fx & FX.stroll ? .5 : 1);
         if (p.q !== e.seq) { p.q = e.seq; p.s = 0; }
         p.s += dt / .55; p.i = e.st || p.s < 1 ? 0 : p.i + dt;
         p.w += ((e.st === 1 ? 1 : 0) - p.w) * Math.min(1, dt * 12); p.k += ((e.st === 2 || e.st === 3 ? 1 : 0) - p.k) * Math.min(1, dt * 10);

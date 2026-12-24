@@ -1,4 +1,4 @@
-import { DEF, FACTIONS, FX, buildable, UNIT_CAP, QUEUE_MAX } from './defs.js';
+import { DEF, FACTIONS, FX, LOCAL, buildable, UNIT_CAP, QUEUE_MAX } from './defs.js';
 import { TEAM_CSS } from './render.js';
 
 const $ = s => document.querySelector(s);
@@ -8,7 +8,7 @@ export const KEYS = ['KeyQ', 'KeyE', 'KeyR'], KN = ['Q', 'E', 'R'];
 // Панели внизу и вверху экрана. Все действия уходят наружу через g.act(...)
 export class UI {
   constructor(g) {
-    this.g = g; this.key = ''; this.floats = []; this.bars = [];
+    this.g = g; this.key = ''; this.floats = []; this.bars = []; this.words = new Map();
     this.mm = $('#mini'); this.mc = this.mm.getContext('2d');
     const at = e => { const r = this.mm.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * g.map.N, (e.clientY - r.top) / r.height * g.map.N]; };
     this.mm.addEventListener('pointerdown', e => {
@@ -58,8 +58,19 @@ export class UI {
     if (this.floats.length > 40) return;
     const e = el('span', 'float', text); if (color) e.style.color = color; $('#over').append(e); this.floats.push({ e, x, y, t: 0 });
   }
+  // Облачко с руганью над головой, ходит за человеком. У каждого не больше одного.
+  bubble(id, text) {
+    const old = this.words.get(id); old?.e.remove();
+    const e = el('span', 'word'); e.append(el('b', '', text)); $('#over').append(e); this.words.set(id, { e, t: 0 });
+  }
   overlay(dt) {
     const r = this.g.r;
+    for (const [id, w] of this.words) {
+      const u = this.g.view.ents.get(id); w.t += dt;
+      if (w.t > 2.2 || !u) { w.e.remove(); this.words.delete(id); continue; }
+      const p = r.screen(u.x, 2.15, u.y), on = p.x > -80 && p.y > -20 && p.x < r.w + 80 && p.y < r.h + 60, k = Math.min(1, w.t * 7) * Math.min(1, (2.2 - w.t) * 6);
+      w.e.hidden = !on; w.e.style.transform = `translate(${p.x}px,${p.y}px) translate(-50%,-100%) scale(${k * Math.max(.7, Math.min(1.15, 32 / r.dist))})`;
+    }
     this.floats = this.floats.filter(f => {
       f.t += dt; if (f.t > 1.1) { f.e.remove(); return false; }
       const p = r.screen(f.x, 1.6 + f.t, f.y); f.e.style.transform = `translate(${p.x}px,${p.y}px) translate(-50%,-50%)`; f.e.style.opacity = Math.min(1, (1.1 - f.t) * 3); return true;
@@ -95,6 +106,7 @@ export class UI {
   status(e) {
     if (e.kind === 'unit' && e.fx & FX.stun) return 'Оглушён';
     if (e.kind === 'unit' && e.fx & FX.charm) return 'Одурманен, бьёт своих';
+    if (e.role === 'local' && e.st !== 4) return DEF[e.type].hint;
     if (e.kind === 'unit' && e.st === 4) return 'Дерётся';
     if (e.kind === 'unit') return e.st === 3 ? 'Строит' : e.st === 2 ? 'Набирает добычу' : e.carry ? 'Несёт добычу' : e.st === 1 ? 'Идёт' : 'Ждёт приказа';
     if (e.kind === 'resource') return `Осталось добра: ${e.amount}. Рабочих: ${e.workers} из ${DEF[e.type].slots}`;
@@ -135,7 +147,7 @@ export class UI {
         b.onclick = () => { a.run(); b.blur(); }; a.el = b; acts.append(b);
       }
     }
-    if (one && this.live) this.live.textContent = (one.o === 1 - me ? 'Соперник. ' : '') + this.status(one);
+    if (one && this.live) this.live.textContent = (one.o === 1 - me ? 'Соперник. ' : one.o === LOCAL ? 'Местные. ' : '') + this.status(one);
     if (one && this.hp) this.hp.textContent = one.kind === 'resource' ? '' : `Здоровье ${one.hp} из ${DEF[one.type].hp}` + (one.kind === 'unit' ? `, урон ${DEF[one.type].dmg}` : '');
     if (one?.q?.length && this.prog) this.prog.style.width = one.tp + '%';
     for (const a of this.acts) if (a.cost) a.el.classList.toggle('poor', food < a.cost);

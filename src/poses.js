@@ -56,6 +56,22 @@ const STYLE = {
     hit(s) { return [.3, -.4, 1.1 * bump(s, 0, 1), swing(s, 1.7, -2.3), swing(s, -.2, .45), .18 * bump(s, .3, 1), s < .3 ? s * 3 : .9 - 7.18 * ease(s, .3, .85) + (s > .85 ? 2 * PI : 0), 0, 0]; }, // бросок с разворотом
   },
 };
+// местные
+STYLE.cop = {
+  idle(t) { return [0, 0, .25, .25 - bump(t % 3, 1, 1.8) * .7, -.05, 0, sin(t * .9) * .35, 0, 0]; }, // озирается, помахивает дубинкой
+  walk(p) { const w = walk(p, .6, .4); return [w[0], w[1], w[2], w[3], -.05, sin(p) * .05, sin(p) * .1, abs(cos(p)) * .04, 0]; },
+  hit(s) { return [-.3, .4, -.5, swing(s, -2.9, .2), swing(s, -.25, .45), 0, swing(s, .5, -.5), 0, 0]; },
+};
+STYLE.builder = {
+  idle(t) { return [0, 0, -.4, -.5, .1, 0, sin(t * .7) * .2, 0, bump(t % 4, 2, 3) * .3]; },
+  walk(p) { const w = walk(p, .65, .5); return [w[0], w[1], w[2], -.5 + w[3] * .3, .1, sin(p) * .06, sin(p) * .12, abs(cos(p)) * .04, 0]; },
+  hit(s) { return [-.35, .45, swing(s, -2, .1), swing(s, -2.6, .1), swing(s, -.35, .55), 0, swing(s, .6, -.5), 0, 0]; }, // лопатой сверху
+};
+STYLE.granny = {
+  idle(t) { const k = bump(t % 3.4, .4, 2.4); return [0, 0, .1, -.35 - k * (1.5 + sin(t * 16) * .3), .3 - k * .12, 0, sin(t * .8) * .2, 0, -.2 - k * .1]; }, // грозит палкой
+  walk(p) { const w = walk(p, .5, .5); return [w[0], w[1], w[2] - .4, -1.9 + sin(p) * .5, .38, sin(p) * .12, sin(p) * .18, abs(cos(p)) * .06, -.3]; },
+  hit(s) { return [0, .2, -1, swing(s, -2.8, .1), swing(s, .05, .6), 0, swing(s, .6, -.6), 0, -.2]; },
+};
 const work = t => [0, 0, -.7 - .5 * sin(t * 7), -1.3 - .9 * sin(t * 7), .22, 0, sin(t * 7) * .1, 0, .15]; // добыча и стройка
 const mix = (a, b, k) => k <= 0 ? a : k >= 1 ? b : a.map((v, i) => v + (b[i] - v) * k);
 

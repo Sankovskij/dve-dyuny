@@ -4,7 +4,7 @@ import { Sim } from '../src/sim.js';
 import { BONUS, DEF, DUMP, FACS } from '../src/defs.js';
 
 // пустырь в центре карты: бои не зависят от застройки
-const arena = () => { const m = genMap(3); m.grid.fill(0); return m; };
+const arena = () => { const m = genMap(3); m.grid.fill(0); m.posts = []; return m; };
 const run = (s, sec) => { for (let i = 0; i < sec * 20; i++) s.step(); };
 const mine = (s, o, t) => [...s.ents.values()].filter(e => e.o === o && e.role === t);
 const ids = l => l.map(u => u.id);
@@ -40,7 +40,7 @@ if (part !== 'map') {
 // старт: ни одного юнита, денег ровно на двух рабочих, новички сами идут на свалку
 for (const f of FACS) {
   const s = new Sim(genMap(7), [f, f]), home = mine(s, 0, 'base')[0];
-  assert.equal([...s.all('unit')].length, 0);
+  assert.equal([...s.all('unit')].filter(u => u.o < 2).length, 0);
   for (let i = 0; i < 3; i++) s.command(0, { c: 'train', t: home.id, u: `${f}_worker` });
   assert.equal(home.q.length, 2); assert.equal(s.food[0], 0);
   run(s, 60); assert.equal(mine(s, 0, 'worker').length, 2); assert(s.food[0] >= 50, 'двое рабочих приносят добычу: ' + s.food[0]);
@@ -85,6 +85,34 @@ for (const f of FACS) {
     run(s, 4); const n = list()[0]; assert(n, 'новый появился'); assert(Math.hypot(n.x - b.x, n.y - b.y) >= 14, 'в другом месте');
   }
 }
+// местные: стоят поровну, базы не трогают, со своих мест не уходят, от полиции можно убежать
+{
+  const n = { cop: [], builder: [], granny: [] };
+  for (let seed = 1; seed <= 25; seed++) {
+    const m = genMap(seed), s = new Sim(m), all = [...s.all('unit')], by = k => all.filter(u => u.type === k);
+    for (const k in n) n[k].push(by(k).length);
+    assert.equal(by('cop').length, 4); assert(by('builder').length >= 4 && by('granny').length >= 2, 'карта ' + seed);
+    assert.equal(by('builder').length, m.posts.filter(p => p.k === 'builder').length * 2);
+    const from = by('cop').map(u => [u.x, u.y]), far = by('cop').map(() => 0);
+    hire(s, 2);
+    for (let i = 0; i < 1200; i++) {
+      s.step(); by('cop').forEach((u, j) => { far[j] = Math.max(far[j], Math.hypot(u.x - from[j][0], u.y - from[j][1])); });
+      if (i % 20 === 0) for (const u of by('builder')) { const [x, y, w, h] = u.post.zone; assert(u.x > x - .5 && u.y > y - .5 && u.x < x + w + .5 && u.y < y + h + .5, 'рабочий ушёл со стройки, карта ' + seed); }
+    }
+    assert(far.every(d => d > 8), `патруль ходит, карта ${seed}: ${far}`);
+    assert.equal(mine(s, 0, 'worker').length + mine(s, 1, 'worker').length, 4, 'у домашней свалки спокойно, карта ' + seed);
+  }
+  console.log('местных на карте:', Object.entries(n).map(([k, l]) => `${k} ${Math.min(...l)}–${Math.max(...l)}`).join(', '));
+  for (const k of ['cop', 'builder', 'granny']) {
+    const s = new Sim({ ...genMap(3), starts: genMap(3).starts }), home = mine(s, 0, 'base')[0], u = [...s.all('unit')].find(e => e.type === k && s.map.starts.every(([x, y]) => Math.hypot(x - e.x, y - e.y) > 16)), v = s.spawn('gop_worker', home);
+    if (!u) continue;
+    [v.x, v.y] = s.path.nearestFree(u.x + .6, u.y); v.path = null; run(s, 1.5); assert(v.hp < 70, k + ' нападает'); s.snapshot();
+    if (k === 'granny') assert(s.fx.some(f => f[1] === 'w'), 'бабка ругается');
+    s.command(0, { c: 'attack', ids: [v.id], t: u.id }); assert.equal(v.ord.k, 'attack', 'местных можно бить');
+    v.hp = 1e4; s.command(0, { c: 'move', ids: [v.id], x: home.cx, y: home.cy + 3 }); run(s, 40);
+    const hp = v.hp; run(s, 5); assert.equal(v.hp, hp, 'отстали: ' + k); assert(u.ord?.k !== 'attack');
+  }
+}
 // снимок говорит, к какой стройке идёт рабочий
 {
   const s = new Sim(genMap(5)), home = mine(s, 0, 'base')[0]; hire(s, 1); s.food[0] = 1000;
@@ -94,7 +122,7 @@ for (const f of FACS) {
 }
 // толпа через весь посёлок
 {
-  const s = new Sim(genMap(11)), foe = mine(s, 1, 'base')[0], [tx, ty] = s.path.nearestFree(foe.cx + (foe.cx > 40 ? -8 : 8), foe.cy - 8), home = mine(s, 0, 'base')[0], crowd = [];
+  const s = new Sim({ ...genMap(11), posts: [] }), foe = mine(s, 1, 'base')[0], [tx, ty] = s.path.nearestFree(foe.cx + (foe.cx > 40 ? -8 : 8), foe.cy - 8), home = mine(s, 0, 'base')[0], crowd = [];
   for (const e of [...s.ents.values()]) if (e.o === 1 && e.kind === 'unit') s.remove(e);
   for (let i = 0; i < 46; i++) crowd.push(s.spawn('gop_melee', home));
   s.command(0, { c: 'move', ids: ids(crowd), x: tx, y: ty }); run(s, 60);

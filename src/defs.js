@@ -52,11 +52,22 @@ DEF.dump = { kind: 'resource', role: 'dump', name: 'Свалка', size: 4, walk
 export const BONUS = { give: 200, first: 15, every: 180, fair: .8 };
 DEF.bonus = { kind: 'bonus', role: 'bonus', name: 'Дошик', hp: 1, trains: [], hint: 'Ценится у всех' };
 
+// Местные: ничьи, но нападают на обоих игроков. Владелец — LOCAL.
+// sight — с какого расстояния замечают, leash — как далеко от своего места могут отойти, chase — сколько гонятся, прежде чем махнуть рукой.
+export const LOCAL = 3;
+export const NPC = { patrols: 2, patrol: 2, crew: 2, home: 12 }; // патрулей на карте, людей в патруле, рабочих на стройке; ближе home к стартовой базе местные никого не трогают
+const local = (name, hint, o) => ({ kind: 'unit', role: 'local', cd: 1, range: .85, trains: [], name, hint, ...o });
+DEF.cop = local('Полицейский', 'Патрулирует дорогу. От маршрута далеко не отходит, можно убежать', { hp: 130, dmg: 14, speed: 3, sight: 5, leash: 5.5, chase: 10 });
+DEF.builder = local('Строитель', 'Работает на стройке и чужих на неё не пускает', { hp: 110, dmg: 12, speed: 3, sight: 14, leash: .4, chase: 99 });
+DEF.granny = local('Бабка', 'Стережёт огород, видит далеко и ругается', { hp: 50, dmg: 5, speed: 3, sight: 7, leash: 9, chase: 11 });
+// Что бабки кричат. По сети идёт номер слова.
+export const CURSES = ['Проститутка!', 'Козёл!', 'Урод!', 'Наркоман!', 'Ирод!', 'Паразит!', 'Алкаш!', 'Сволочь!', 'Скотина!', 'Бесстыдник!', 'Тунеядец!', 'Шалава!', 'Хамло!', 'Гад ползучий!', 'Бандит!', 'Дармоед!', 'Морда бесстыжая!', 'Чтоб ты сдох!', 'Паскуда!', 'Огурцы не трожь!'];
+
 export const TYPES = Object.keys(DEF);
 export const TI = Object.fromEntries(TYPES.map((t, i) => [t, i]));
 export const buildable = f => [`${f}_base`, `${f}_army`, `${f}_eco`];
 export const CARDS = ['Башня', 'Смерть', 'Дьявол', 'Луна'];
-export const FX = { stun: 1, slow: 2, weak: 4, charm: 8, rush: 16, ghost: 32 };
+export const FX = { stun: 1, slow: 2, weak: 4, charm: 8, rush: 16, ghost: 32, stroll: 64 };
 
 // Клетки карты: 0 — можно ходить и строить, 1 — занято, 2 — вода, 3 — дорога (ходить можно, строить нельзя).
 export const solid = v => v === 1 || v === 2;

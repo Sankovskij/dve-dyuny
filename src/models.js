@@ -139,6 +139,32 @@ const UNITS = {
   },
 };
 
+// --- местные ---
+Object.assign(UNITS, {
+  cop() {
+    const navy = 0x27375c, h = human({ hip: .4, gap: .12, leg: .15, th: .5, top: [.27, .23], head: .2, arm: .115, armLen: .4, pants: 0x1d2944, shirt: navy, shoe: BLACK });
+    return [...h.parts,
+      ...h.H({ g: cyl(.21, .2, .09, 10), p: [0, h.hy + .14, -.01], c: 0xb3252d }, { g: cyl(.3, .22, .09, 10), p: [0, h.hy + .22, 0], c: 0x1d2944 }, B(0, h.hy + .1, .22, .28, .03, .14, BLACK), B(0, h.hy + .17, .21, .08, .08, .02, GOLD, { glow: .4 }), B(0, h.hy - .1, .18, .16, .04, .04, 0x4a3324)),
+      ...h.T({ g: cyl(.25, .25, .07, 8), p: [0, .44, 0], s: [1, 1, .82], c: BLACK }, B(0, .44, .2, .09, .07, .02, GOLD), B(0, .72, .19, .05, .3, .02, BLACK), B(.13, .74, .2, .09, .08, .02, GOLD, { glow: .3 }), B(0, .72, -.215, .3, .1, .02, WHITE), { g: cyl(.256, .256, .05, 8), p: [0, .57, 0], s: [1, 1, .82], c: 0xd5dbe2, glow: .2 }),
+      ...[-1, 1].flatMap(k => (k < 0 ? h.L : h.R)(B(k * h.ax, h.sh + .02, 0, .15, .04, .17, GOLD))),
+      ...h.R({ g: cyl(.03, .035, .58, 7), p: [h.ax, h.hand[1], .26], r: [H, 0, 0], c: BLACK }, B(h.ax, h.hand[1] - .07, .1, .03, .12, .03, BLACK))];
+  },
+  builder() {
+    const or = 0xff7a1f, h = human({ hip: .36, gap: .12, leg: .16, th: .48, top: [.26, .24], head: .2, arm: .11, armLen: .38, skin: 0xd99a70, pants: 0x3d4a5c, shirt: or, sleeve: 0x6a7686, shoe: 0x5a4030 });
+    return [...h.parts,
+      ...h.H({ g: dome(.24, 10), p: [0, h.hy + .06, -.01], c: 0xffd21f, glow: .1 }, { g: cyl(.27, .27, .03, 10), p: [0, h.hy + .07, .02], c: 0xffd21f }, B(0, h.hy + .2, -.01, .05, .17, .38, 0xe0b010), B(0, h.hy - .11, .17, .2, .07, .05, 0x55443a)),
+      ...h.T({ g: cyl(.262, .262, .05, 8), p: [0, .5, 0], s: [1, 1, .82], c: 0xf3f6c0, glow: .4 }, { g: cyl(.266, .266, .05, 8), p: [0, .64, 0], s: [1, 1, .82], c: 0xf3f6c0, glow: .4 }),
+      ...h.R({ g: cyl(.026, .026, .95, 6), p: [h.ax, h.hand[1], .2], r: [H, 0, 0], c: 0xa87444 }, B(h.ax, h.hand[1], .78, .24, .04, .3, 0x8f98a3), B(h.ax, h.hand[1], -.28, .16, .04, .04, 0xa87444))];
+  },
+  granny() {
+    const scarf = 0xc9363c, h = human({ hip: .26, gap: .1, leg: .1, th: .44, top: [.22, .27], head: .2, arm: .09, armLen: .34, skin: 0xe9b795, nose: 0xdc8a72, pants: 0x8a6b58, shirt: 0x6d4f7c, shoe: 0x4a4440, shoeS: 1.15 });
+    return [...h.parts,
+      ...h.T({ g: cyl(.26, .37, .36, 9), p: [0, .3, 0], c: 0x3f5a4c }, B(0, .38, .29, .32, .36, .04, 0xe9e2d2, { r: [-.12, 0, 0] }), ...seq(4, i => ({ g: ball(.035, 0), p: [-.1 + (i % 2) * .2, .3 + (i > 1 ? .16 : 0), .335 - (i > 1 ? .02 : 0)], c: scarf })), { g: cone(.3, .24, 8), p: [0, .66, -.02], c: 0x8c8378 }),
+      ...h.H({ g: ball(.235), p: [0, h.hy + .05, -.06], c: scarf }, { g: cone(.13, .24, 4), p: [0, h.hy - .12, -.22], r: [-2.5, 0, 0], c: scarf }, { g: ball(.055, 0), p: [0, h.hy - .2, .13], c: scarf }, ...seq(5, i => ({ g: ball(.03, 0), p: [Math.cos(i * 1.25) * .2, h.hy + .17 + (i % 2) * .05, -.06 + Math.sin(i * 1.25) * .16], c: WHITE })), B(0, h.hy + .13, .15, .22, .05, .06, 0xd8d5d0), B(0, h.hy - .1, .19, .1, .045, .02, 0x6a2020)),
+      ...h.R({ g: cyl(.025, .03, .7, 6), p: [h.ax, h.hand[1], .26], r: [H, 0, 0], c: 0x7a5232 }, B(h.ax, h.hand[1] + .05, -.09, .04, .14, .04, 0x7a5232))];
+  },
+});
+
 // --- здания ---
 const CONC = 0xb9b3a6, CONC2 = 0x99948a, RUST = 0x9c5a34, WOOD = 0xa87444, STEEL = 0x8f98a3;
 const pad = (s, c = CONC2) => [B(0, .04, 0, s - .06, .1, s - .06, c), ...[[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([x, z]) => B(x * (s / 2 - .14), .14, z * (s / 2 - .14), .22, .26, .22, 0, { team: 1 }))];
