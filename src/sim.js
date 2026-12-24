@@ -57,7 +57,10 @@ export class Sim {
     const t = this.tram, p = u.path[0]; if (!t || !p || !(u.ord?.k === 'gather' || u.ord?.k === 'build' || this.strolls(u) || u.post?.call)) return false;
     const L = Math.hypot(p[0] - u.x, p[1] - u.y) || 1, c = (u.y | 0) * this.N + (u.x | 0), k = Math.floor(u.y + (p[1] - u.y) / L * .7) * this.N + Math.floor(u.x + (p[0] - u.x) / L * .7);
     if (this.rail[c] || !this.rail[k]) return false;
-    const at = this.near[k] / t.pts.length * t.L, M = t.L / t.n, d = ((at - t.s) % M + M) % M; // сколько до нас ближайшему составу
+    return this.tramNear(k);
+  }
+  tramNear(k) { // подходит ли состав к клетке рельсов k
+    const t = this.tram, at = this.near[k] / t.pts.length * t.L, M = t.L / t.n, d = ((at - t.s) % M + M) % M;
     return d < TRAM.look || d > M - TRAM.len - 1;
   }
   // --- сущности ---
@@ -241,7 +244,7 @@ export class Sim {
   speed(u) { return DEF[u.type].speed * (u.slow > this.tick ? .6 : 1) * (u.rush ? 1.25 : 1) * (this.ambles(u) ? .5 : 1); }
   walk(u) { // true — путь закончен
     if (!u.path.length) return true;
-    if (this.waitsTram(u)) { u.lx = -9; return false; }
+    if (u.yield > this.tick && this.strolls(u) || this.waitsTram(u)) { u.lx = -9; return false; }
     let left = this.speed(u) * DT;
     u.st = 1;
     while (left > 0 && u.path.length) {
@@ -442,11 +445,27 @@ export class Sim {
     if (u.stun > this.tick) { u.v = 0; return; }
     const [ax, ay] = pos(u.at + 2); let stop = false;
     if (u.wait >= 0) for (const m of this.all('unit')) if (m !== u && m.o === LOCAL && Math.hypot(m.x - ax, m.y - ay) < 1.1) { stop = true; break; }
+    this.giveWay(u);
+    const train = this.tram && !this.onRail(u.x, u.y) && [1, 1.6, 2.2, 2.8].some(q => { const [x, y] = pos(u.at + q); return this.onRail(x, y) && this.tramNear((y | 0) * this.N + (x | 0)); }); // пропускает трамвай
     if (stop) { if (++u.wait > 60) u.wait = -40; } else if (u.wait) u.wait += u.wait > 0 ? -1 : 1; // постоял три секунды — объезжает
-    u.v = stop ? Math.max(0, u.v - .5) : Math.min(d.speed * (u.slow > this.tick ? .6 : 1), u.v + .15);
+    u.v = stop || train ? Math.max(0, u.v - .5) : Math.min(d.speed * (u.slow > this.tick ? .6 : 1), u.v + .15);
     u.at = (u.at + u.v * DT) % L; [u.x, u.y] = pos(u.at); const [bx, by] = pos(u.at + .9); u.a = Math.atan2(by - u.y, bx - u.x); if (u.v > .3) u.st = 1;
     if (u.v > 1.5) for (const t of [...this.all('unit')]) if (t.o < 2 && !(t.bump > this.tick) && Math.hypot(t.x - u.x, t.y - u.y) < 1) {
       t.bump = this.tick + 50; t.stun = this.tick + d.stun / DT; this.fx.push([this.tick, 'h', +t.x.toFixed(1), +t.y.toFixed(1)]); this.hurt(t, d.dmg, u);
+    }
+  }
+  // Местные на пути у деда отходят вбок, туда, где есть место, и ждут, пока проедет. Рабочие за границу стройки не выходят. Кто дерётся или бежит на вызов, тому не до машины
+  giveWay(u) {
+    const c = Math.cos(u.a), s = Math.sin(u.a);
+    for (const m of this.all('unit')) {
+      if (m === u || !this.strolls(m)) continue;
+      const dx = m.x - u.x, dy = m.y - u.y, along = dx * c + dy * s, off = dy * c - dx * s; // off — насколько человек сбоку от машины
+      if (along < -1 || along > 5 || Math.abs(off) > 2.2) continue;
+      if (!this.onRail(m.x, m.y)) m.yield = this.tick + 2; // на рельсах не ждём: там трамвай
+      if (Math.abs(off) > 1.3) continue; // уже в стороне — просто стоит
+      const step = DEF[m.type].speed * DT, side = Math.sign(off) || 1, z = m.post.zone, ok = (x, y) => this.path.free(x, y) && !this.onRail(x, y) && (!z || x > z[0] && y > z[1] && x < z[0] + z[2] && y < z[1] + z[3]);
+      const room = k => { const w = 1.35 - off * k; return ok(m.x - s * k * w, m.y + c * k * w); }; // поместится ли на той стороне
+      { const k = room(side) || !room(-side) ? side : -side, x = m.x - s * k * step, y = m.y + c * k * step; if (ok(x, y)) { m.x = x; m.y = y; m.st = 1; m.lx = -9; } }
     }
   }
   // --- гадалка ---
@@ -506,7 +525,8 @@ export class Sim {
     this.lost = this.lost.filter(l => !l.done);
   }
   strolls(u) { return !!u.post && !u.charmed && u.ord?.k !== 'attack' && !u.mark && !u.flee && !u.post.call; } // мирный: ни с кем не дерётся и ни за кем не бежит
-  ambles(u) { return this.strolls(u) && this.inArea(u.post, u, DEF[u.type].leash + 1); } // идёт прогулочным шагом; к себе издалека возвращается бегом
+  onRail(x, y) { return !!this.rail[(y | 0) * this.N + (x | 0)]; }
+  ambles(u) { return this.strolls(u) && !this.onRail(u.x, u.y) && this.inArea(u.post, u, DEF[u.type].leash + 1); } // идёт прогулочным шагом; к себе издалека возвращается бегом, рельсы тоже перебегает
   // Можно ли гнаться за целью: у каждого свой участок, а у стартовых баз местные никого не трогают (если их самих не били)
   within(u, t, hit) {
     const p = u.post, d = DEF[u.type], L = hit ? Math.max(d.leash, d.rage ?? NPC.rage) : d.leash;
@@ -523,13 +543,15 @@ export class Sim {
   }
   engage(u, t, hit = false) {
     if (u.ord?.k !== 'attack') u.from = [u.x, u.y];
-    u.ord = { k: 'attack', t: t.id, auto: true, hx: u.x, hy: u.y, hit }; u.path = null;
+    u.ord = { k: 'attack', t: t.id, auto: true, hx: u.x, hy: u.y, hit, first: !hit }; u.path = null; // first — полез в драку сам
     u.shout = Math.min(u.shout, this.tick + Math.random() * 10);
   }
-  // Полиция слышит шум. raid — рушат здание: зовём ближайший патруль, где бы он ни был; на драку бегут только те, кто рядом.
+  // Полиция слышит шум. На снос здания (raid) зовём ближайший патруль, где бы он ни был. На помощь местным (help) и на драку бегут только те, кто услышал, помощь слышно дальше.
+  // Если местный полез первым или обокрал рабочего, это обычная драка: отбиваться можно.
   // Пока шумят, патруль остаётся на месте, потом возвращается на маршрут.
   noise(t, by, raid) {
-    const now = this.tick, x = by.x, y = by.y, stay = NPC.stay / DT, R = DEF.cop.sight * (raid ? NPC.hear.raid : NPC.hear.fight), free = []; let came = false;
+    const help = !!t.post && t.type !== 'cop' && by.o < 2 && !t.loot && !t.post.us.some(m => m.ord?.first);
+    const now = this.tick, x = by.x, y = by.y, stay = NPC.stay / DT, R = DEF.cop.sight * NPC.hear[raid ? 'raid' : help ? 'help' : 'fight'], free = []; let came = false;
     for (const p of this.patrols) {
       const us = p.us.filter(u => this.ents.has(u.id) && !u.charmed); if (!us.length) continue;
       const c = p.call; if (c) { if (Math.hypot(c.x - x, c.y - y) < NPC.scene) { c.x = x; c.y = y; if (c.here) c.end = now + stay; came = true; } continue; }
@@ -541,7 +563,7 @@ export class Sim {
       came = sent = true; p.call = { x, y, here: false, end: now + (20 + d) / DT }; p.talk = null; // времени хватит дойти и в обход
       for (const u of us) { u.calm = 0; u.shout = Math.min(u.shout, now + Math.random() * 20); if (u.ord?.k !== 'attack') { u.ord = null; u.path = null; } }
     }
-    if (sent) for (const o of new Set([t.o, by.o])) if (o < 2) this.say(o, raid ? 'Менты услышали, что рушат здание, и бегут сюда' : 'Менты услышали драку и бегут сюда', x, y);
+    if (sent) for (const o of new Set([t.o, by.o])) if (o < 2) this.say(o, raid ? 'Менты услышали, что рушат здание, и бегут сюда' : help ? 'Менты услышали, что бьют местных, и бегут на помощь' : 'Менты услышали драку и бегут сюда', x, y);
   }
   // Ударили одного — поднимаются напарники, а у бабок и соседки. Гадалка сразу убегает
   provoke(t, by) {
@@ -590,10 +612,12 @@ export class Sim {
     }
     if (p.route) { // туда и обратно по дороге, вдвоём
       const mate = p.us.find(m => m !== u && this.ents.has(m.id) && this.strolls(m));
-      if (mate && u.leg > mate.leg && u.wait++ < 100) return true;
+      if (mate && u.leg > mate.leg && !this.onRail(u.x, u.y) && u.wait++ < 100) return true;
       u.wait = 0; u.leg++;
       const r = p.route, n = r.length - 1, at = k => (k %= 2 * n, k > n ? 2 * n - k : k), i = at(u.leg), a = r[Math.max(0, i - 1)], b = r[Math.min(n, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-      let x = r[i][0] - (b[1] - a[1]) / L * u.side, y = r[i][1] + (b[0] - a[0]) / L * u.side; if (!this.path.free(x, y)) [x, y] = this.path.nearestFree(...r[i]);
+      // идут по краям дороги, каждый по своему: посередине ездит дед
+      let x, y; for (const w of [3.5, 3, 4, 1]) { x = r[i][0] - (b[1] - a[1]) / L * u.side * w; y = r[i][1] + (b[0] - a[0]) / L * u.side * w; if (this.path.free(x, y)) break; }
+      if (!this.path.free(x, y)) [x, y] = this.path.nearestFree(...r[i]);
       u.ord = { k: 'move', x, y }; return false;
     }
     if (u.busy > now) { if (p.zone) { u.st = 3; this.face(u, ...p.at); } return true; } // рабочий копает, бабка стоит

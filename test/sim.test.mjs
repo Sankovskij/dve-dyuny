@@ -134,7 +134,7 @@ for (const f of FACS) {
 {
   const walk = (s, o, b) => { const p = s.map.starts[o]; let [x, y] = s.path.nearestFree(p[0] + 1.5, p[1] + 3.5), d = 0; for (const q of s.path.find(x, y, b.x | 0, b.y | 0, b.x | 0, b.y | 0, 0)) { d += Math.hypot(q[0] - x, q[1] - y); [x, y] = q; } assert(Math.hypot(x - b.x, y - b.y) < .1); return d; };
   for (let seed = 1; seed <= 40; seed++) {
-    const s = new Sim(genMap(seed)), list = () => [...s.all('bonus')], home = mine(s, 0, 'base')[0];
+    const m = genMap(seed), s = new Sim({ ...m, posts: m.posts.filter(p => p.k !== 'gadalka') }), list = () => [...s.all('bonus')], home = mine(s, 0, 'base')[0];
     run(s, BONUS.first - 1); assert.equal(list().length, 0);
     run(s, 4); assert.equal(list().length, 1, 'место нашлось, карта ' + seed);
     run(s, BONUS.every + 20); assert.equal(list().length, 1, 'пока не забрали, второго нет');
@@ -162,7 +162,7 @@ if (part('local')) {
       s.step(); by('cop').forEach((u, j) => { far[j] = Math.max(far[j], Math.hypot(u.x - from[j][0], u.y - from[j][1])); });
       if (i % 20 === 0) for (const u of by('builder')) { const [x, y, w, h] = u.post.zone; assert(u.x > x - .5 && u.y > y - .5 && u.x < x + w + .5 && u.y < y + h + .5, 'рабочий ушёл со стройки, карта ' + seed); }
     }
-    assert(far.every(d => d > 8), `патруль ходит, карта ${seed}: ${far}`);
+    assert(far.every((d, j) => d > 8 || !s.ents.has(by('cop')[j].id)), /* кого сбил трамвай, не считаем */ `патруль ходит, карта ${seed}: ${far}`);
     assert.equal(mine(s, 0, 'worker').length + mine(s, 1, 'worker').length, 4, 'у домашней свалки спокойно, карта ' + seed);
   }
   console.log('местных на карте:', Object.entries(n).map(([k, l]) => `${k} ${Math.min(...l)}–${Math.max(...l)}`).join(', '));
@@ -262,6 +262,34 @@ for (let seed = 1, n = 0; n < 8; seed++) {
   const l = duo(at(R - 2)); s.hurt(l[0], 1, l[1]); assert(c.post.call, 'близкую слышно'); s.command(0, { c: 'attack', ids: [l[0].id], t: l[1].id }); s.command(1, { c: 'attack', ids: [l[1].id], t: l[0].id });
   const hit = new Set(), hurt = s.hurt; s.hurt = function (t, d, by) { if (by.type === 'cop') hit.add(t.o); return hurt.call(this, t, d, by); }; run(s, 15); assert(hit.size, 'бьют дерущихся');
   for (const u of [l[0]]) s.remove(u); run(s, 6); assert(hit.has(1) || hit.has(0));
+}
+// игрок первым бьёт местного — патруль слышит дальше обычной драки, но не откуда угодно; если местный полез сам, это обычная драка
+{
+  const H = DEF.cop.sight * NPC.hear.help, F = DEF.cop.sight * NPC.hear.fight; assert(H > F);
+  for (const [r, first, want] of [[H + 2, false, false], [(H + F) / 2, false, true], [(H + F) / 2, true, false]]) for (let seed = 1, n = 0; n < 5; seed++) {
+    const m = genMap(seed), s = new Sim({ ...m, tram: null, posts: m.posts.filter(p => p.k === 'cop' || p.k === 'granny') }), g = [...s.all('unit')].find(u => u.type === 'granny');
+    const v = s.addUnit('gop_melee', 0, ...s.path.nearestFree(g.x + .8, g.y)), near = cops(s)[0].post; v.hp = 1e6; if (first) { v.stun = 1e9; s.engage(g, v); } g.hp = 1e6;
+    for (const p of s.patrols) if (p !== near) for (const u of p.us) s.ents.delete(u.id);
+    const q = [...Array(48)].map((_, i) => [v.x + Math.cos(i / 48 * 6.28) * r, v.y + Math.sin(i / 48 * 6.28) * r]).find(q => s.path.free(...q) && s.path.find(...q, v.x | 0, v.y | 0, v.x | 0, v.y | 0, 1).length); if (!q) continue; n++;
+    for (const u of near.us) { [u.x, u.y] = q; u.ord = u.path = null; }
+    s.hurt(g, 1, v); assert.equal(!!near.call, want, `расстояние ${r}, карта ${seed}`); if (!want) continue;
+    assert(s.events.some(e => /помощь/.test(e[1]))); s.command(0, { c: 'attack', ids: [v.id], t: g.id });
+    let hit = false; const hurt = s.hurt; s.hurt = function (t, d, by) { if (by.type === 'cop') { hit = true; assert.equal(t.o, 0, 'местных полиция не бьёт'); } return hurt.call(this, t, d, by); }; run(s, 30); assert(hit, 'патруль помог, карта ' + seed);
+  }
+}
+// дед не плетётся за патрулём и не ездит сквозь полицейских
+{
+  let slow = 0, over = 0, T = 0;
+  for (let seed = 1, n = 0; n < 6; seed++) {
+    const m = genMap(seed); if (!m.posts.some(p => p.k === 'ded')) continue; n++;
+    const s = new Sim({ ...m, tram: null }), d = [...s.all('unit')].find(u => u.type === 'ded'), l = cops(s); for (let i = 0; i < 20 * 120; i++) { s.step(); T++; const q = Math.min(...l.map(u => Math.hypot(u.x - d.x, u.y - d.y))); if (q < 3 && d.v < 2) slow++; if (q < .9) over++; }
+  }
+  console.log('дед застрял за патрулём, % времени:', (slow / T * 100).toFixed(1), 'проехал сквозь:', (over / T * 100).toFixed(2)); assert(slow / T < .02 && over / T < .005);
+}
+// дед пропускает трамвай
+for (let seed = 1, n = 0; n < 6; seed++) {
+  const m = genMap(seed); if (!m.tram || !m.posts.some(p => p.k === 'ded')) continue; n++;
+  const s = new Sim({ ...m, posts: m.posts.filter(p => p.k === 'ded') }), d = [...s.all('unit')][0]; run(s, 180); assert(s.ents.has(d.id), 'дед цел, карта ' + seed);
 }
 // гадалку ударили — убегает сразу и далеко
 for (let seed = 1, n = 0; n < 6; seed++) {
