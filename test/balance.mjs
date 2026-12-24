@@ -2,17 +2,19 @@
 import { genMap } from '../src/map.js';
 import { Sim, tune } from '../src/sim.js';
 import { DEF, FACS } from '../src/defs.js';
+// пустырь в центре карты: бои не зависят от застройки
+const arena = () => { const m = genMap(3); m.grid.fill(0); return m; };
 export function duel(A, B, budget, games = 10) {
   let w = 0;
   for (let g = 0; g < games; g++) {
-    const s = new Sim(genMap(3), g % 2 ? [B, A] : [A, B]);
+    const s = new Sim(arena(), g % 2 ? [B, A] : [A, B]);
     for (const e of [...s.all('unit')]) s.remove(e);
     s.facs.forEach((f, o) => {
       let m = budget + Math.random() * 90; const l = [];
       for (let i = 0; ; i++) { const t = `${f}_${i % 5 < 3 ? 'melee' : 'ranged'}`; m -= DEF[t].cost; if (m < 0) break;
         const u = s.spawn(t, [...s.ents.values()].find(e => e.kind === 'building')); u.o = o;
-        [u.x, u.y] = s.path.nearestFree(13 + (i % 8), (o ? 24 : 19) + (o ? 1 : -1) * Math.floor(i / 8) * .9); l.push(u.id); }
-      s.command(o, { c: 'amove', ids: l, x: 17, y: o ? 19 : 24 });
+        [u.x, u.y] = s.path.nearestFree(36 + (i % 8), (o ? 43 : 38) + (o ? 1 : -1) * Math.floor(i / 8) * .9); l.push(u.id); }
+      s.command(o, { c: 'amove', ids: l, x: 40, y: o ? 38 : 43 });
     });
     const al = o => { for (const u of s.all('unit')) if (u.o === o && !u.ghost) return true; return false; };
     let n = 0; while (al(0) && al(1) && n++ < 2400) s.step();

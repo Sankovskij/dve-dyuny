@@ -8,6 +8,7 @@ export const TEAM_CSS = ['#3f8cff', '#e8324a', '#8fae4e'];
 const TEAM = TEAM_CSS.map(c => new THREE.Color(c));
 export const UNIT_SCALE = 1.22;
 const CARD_COL = [0xff8a2c, 0xe8f0e0, 0xff2c4a, 0x6fb4ff].map(c => new THREE.Color(c));
+const SKY = 0x8d9296; // пасмурное небо и дымка
 const ST = { stun: 0xffe23a, slow: 0x58c8ff, weak: 0xb060ff, charm: 0xff3a6a };
 
 export class Renderer {
@@ -16,11 +17,11 @@ export class Renderer {
     const r = this.r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
     this.ratio = Math.min(devicePixelRatio || 1, 2);
-    this.mat = makeMaterial();
+    this.mat = makeMaterial(); this.matG = makeMaterial({}, .45);
     this.cam = new THREE.PerspectiveCamera(32, 1, 1, 260);
     this.look = { x: 40, z: 40 }; this.dist = 34;
     this.icons = this.makeIcons();
-    r.setClearColor(0x9fc48a, 1);
+    r.setClearColor(SKY, 1);
     this.ray = new THREE.Raycaster(); this.v = new THREE.Vector3();
     this.phase = new Map(); this.slow = 0; this.frames = 0; this.acc = 0;
     addEventListener('resize', () => this.resize());
@@ -31,9 +32,9 @@ export class Renderer {
     this.r.setPixelRatio(this.ratio); this.r.setSize(this.w, this.h, false);
     this.cam.aspect = this.w / this.h; this.cam.updateProjectionMatrix();
   }
-  lights(scene) {
-    scene.add(new THREE.HemisphereLight(0xf4f6ff, 0x7a8a58, 1.65));
-    const sun = new THREE.DirectionalLight(0xffe2b8, 2.6);
+  lights(scene, dull) {
+    scene.add(dull ? new THREE.HemisphereLight(0xe2e8f0, 0x6c6862, 1.95) : new THREE.HemisphereLight(0xf4f6ff, 0x7a8a58, 1.65));
+    const sun = dull ? new THREE.DirectionalLight(0xf2e6d6, 1.75) : new THREE.DirectionalLight(0xffe2b8, 2.6);
     scene.add(sun, sun.target);
     return sun;
   }
@@ -62,8 +63,8 @@ export class Renderer {
     const { N, grid, surf, props, seed } = map;
     this.N = N; this.map = map;
     const sc = this.scene = new THREE.Scene();
-    sc.fog = new THREE.Fog(0x9fc48a, 75, 140);
-    this.sun = this.lights(sc);
+    sc.fog = new THREE.Fog(SKY, 62, 125);
+    this.sun = this.lights(sc, true);
     const s = this.sun; s.castShadow = true; s.shadow.mapSize.set(2048, 2048); s.shadow.bias = -.0006; s.shadow.normalBias = .04;
     const nz = noise2(seed + 3), R = rng(seed + 9), c = new THREE.Color();
     const at = (x, y) => x < 0 || y < 0 || x >= N || y >= N ? 1 : grid[y * N + x], sf = (x, y) => x < 0 || y < 0 || x >= N || y >= N ? 0 : surf[y * N + x];
@@ -79,38 +80,45 @@ export class Renderer {
     }
     geo.computeVertexNormals();
     this.tex?.dispose();
-    const tex = this.tex = new THREE.CanvasTexture(this.paint(N, grid, surf, nz, R)); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+    const tex = this.tex = new THREE.CanvasTexture(this.paint(map, nz, R)); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
     const ground = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: tex })); ground.receiveShadow = true; sc.add(ground);
     const sh = new THREE.Shape([[-200, -200], [280, -200], [280, 280], [-200, 280]].map(p => new THREE.Vector2(...p)));
     sh.holes.push(new THREE.Path([[.05, .05], [.05, N - .05], [N - .05, N - .05], [N - .05, .05]].map(p => new THREE.Vector2(...p))));
-    const out = new THREE.Mesh(new THREE.ShapeGeometry(sh), new THREE.MeshLambertMaterial({ color: 0x6f9f45, side: THREE.DoubleSide })); out.rotation.x = Math.PI / 2; sc.add(out);
-    this.water = new THREE.Mesh(new THREE.PlaneGeometry(N - 2, N - 2), new THREE.MeshLambertMaterial({ color: 0x4fa6c8, emissive: 0x123c4c, transparent: true, opacity: .85 }));
+    const out = new THREE.Mesh(new THREE.ShapeGeometry(sh), new THREE.MeshLambertMaterial({ color: 0x66655a, side: THREE.DoubleSide })); out.rotation.x = Math.PI / 2; sc.add(out);
+    this.water = new THREE.Mesh(new THREE.PlaneGeometry(N - 2, N - 2), new THREE.MeshLambertMaterial({ color: 0x56676c, emissive: 0x0e1416, transparent: true, opacity: .85 }));
     this.water.rotation.x = -Math.PI / 2; this.water.position.set(N / 2, -.2, N / 2); sc.add(this.water);
 
     // Посёлок: дачи, панельки, деревья, заборы
     const list = {}, put = (t, x, z, ry, k, col, sy) => (list[t] ||= []).push([x, z, ry, k, col, sy]);
     const pick = a => a[Math.floor(R() * a.length)];
-    const COL = { dacha: [0x5fa8c8, 0xe8c15a, 0x7cb56a, 0xd98a6a, 0xb7a0d0, 0xe9dcc0], panel: [0xd9d3c6, 0xc6cdd3, 0xe0cfb0], fence: [0x5f93b8, 0x7fae62, 0xc9b48a], car: [0xc8402f, 0xe9e4d6, 0x3f74b0, 0x6d9a4a, 0xe0b23a] };
-    const LEAF = { birch: [0x9ccc50, 0xb2d45c, 0x86bf4a], poplar: [0x4f9a45, 0x5caa4c, 0x468a3e], apple: [0x6db548, 0x5da544, 0x7fbf50] };
+    const COL = { dacha: [0x6f8791, 0x9c8a5e, 0x71806a, 0x94705f, 0x8a8494, 0xa39d90], panel: [0xa9a6a0, 0x989da2, 0xaaa08f, 0x9c8a86, 0x8d9499], fence: [0x5f7480, 0x6b7560, 0x8b8069], car: [0x8d3a32, 0xb4b0a6, 0x46607c, 0x56684a, 0x9c8a4a, 0x3a3c40, 0x7d8286], wall: [0x8f8e8a, 0x86857f, 0x98958f], garage: [0x6d7168, 0x7a6a5c, 0x5e6970, 0x77736d] };
+    const LEAF = { birch: [0x8b8c58, 0x7f8456, 0x978c56], poplar: [0x58654c, 0x626c50, 0x515e4a], apple: [0x6e7550, 0x7a7650, 0x656d4e], bush: [0x666c4e, 0x72704e] };
     for (const [t, x, y, w, h, rot] of props) {
-      if (LEAF[t]) put(t, x + .5 + (R() - .5) * .3, y + .5 + (R() - .5) * .3, R() * 6.3, .85 + R() * .4, pick(LEAF[t]));
-      else put(t, x + w / 2, y + h / 2, t === 'car' && R() < .5 ? Math.PI : rot * Math.PI / 2, t === 'dacha' ? 1.05 : 1, COL[t] && pick(COL[t]));
+      if (LEAF[t] || t === 'bare') put(t, x + .5 + (R() - .5) * .3, y + .5 + (R() - .5) * .3, R() * 6.3, .85 + R() * .4, LEAF[t] && pick(LEAF[t]));
+      else put(t, x + w / 2, y + h / 2, (rot + (t === 'car' && R() < .5 ? 2 : 0)) * Math.PI / 2, t === 'dacha' ? 1.05 : 1, COL[t] && pick(COL[t]), t === 'panel' ? pick([1, 1, 1.22]) : undefined);
+    }
+    // дома за границей карты, чтобы посёлок не обрывался
+    const outer = [];
+    for (let i = 0; i < 60 && outer.length < 16; i++) {
+      const k = R() * (N + 20) - 10, d = 5 + R() * 9, [x, y] = [[k, -d], [k, N + d], [-d - 3, k], [N + d + 3, k]][i % 4];
+      if (outer.some(q => Math.abs(q[0] - x) < 11 && Math.abs(q[1] - y) < 5)) continue;
+      outer.push([x, y]); put('panel', x, y, 0, 1, pick(COL.panel), pick([1, 1.22, 1.7]));
     }
     // лес вокруг посёлка
     for (let y = -9; y < N + 9; y += 1.5) for (let x = -9; x < N + 9; x += 1.5) {
-      const d = Math.max(-x, -y, x - N, y - N); if (d < -2 || R() < .45) continue;
+      const d = Math.max(-x, -y, x - N, y - N); if (d < -2 || R() < .62) continue;
       const px = x + R(), py = y + R(); if (px > 1.7 && py > 1.7 && px < N - 1.7 && py < N - 1.7) continue;
-      if (sf(Math.min(N - 1, Math.max(0, px | 0)), Math.min(N - 1, Math.max(0, py | 0))) === 1) continue;
-      const t = pick(['birch', 'poplar', 'poplar', 'apple']); put(t, px, py, R() * 6.3, .95 + R() * .6, pick(LEAF[t]));
+      if (sf(Math.min(N - 1, Math.max(0, px | 0)), Math.min(N - 1, Math.max(0, py | 0))) === 9 || outer.some(q => Math.abs(q[0] - px) < 5.6 && Math.abs(q[1] - py) < 2.2)) continue;
+      const t = pick(['birch', 'poplar', 'bare', 'bare', 'apple']); put(t, px, py, R() * 6.3, .95 + R() * .6, LEAF[t] && pick(LEAF[t]));
     }
     for (let i = 0; i < 5200; i++) {
       const x = 1 + R() * (N - 2), y = 1 + R() * (N - 2);
       if (at(x | 0, y | 0) || sf(x | 0, y | 0)) continue;
-      const k = nz(x / 6 + 9, y / 6); if (k > .62 && R() < .5) put('flower', x, y, 0, .8 + R() * .7, pick([0xffffff, 0xffe04a, 0xff8ab8, 0x9fb4ff])); else if (k > .35 && R() < .5) put('tuft', x, y, R() * 6, .7 + R() * .8);
+      const k = nz(x / 6 + 9, y / 6); if (k > .72 && R() < .3) put('flower', x, y, 0, .8 + R() * .5, pick([0xd8d6cc, 0xc4b45c])); else if (k > .35 && R() < .5) put('tuft', x, y, R() * 6, .7 + R() * .8);
     }
     // Делим на квадраты, чтобы видеокарта рисовала только то, что в кадре
-    for (const t in list) for (const part of Object.values(list[t].reduce((m, q) => { (m[`${q[0] / 16 | 0},${q[1] / 16 | 0}`] ||= []).push(q); return m; }, {}))) {
-      const b = new Batch(t, part.length, this.mat, !['tuft', 'flower'].includes(t));
+    for (const t in list) for (const part of Object.values(list[t].reduce((m, q) => { (m[`${q[0] / 20 | 0},${q[1] / 20 | 0}`] ||= []).push(q); return m; }, {}))) {
+      const b = new Batch(t, part.length, this.matG, !['tuft', 'flower'].includes(t));
       for (const [x, z, ry, k, cl, sy] of part) b.add(x, 0, z, ry, k, cl === undefined ? null : c.set(cl), null, sy ?? k);
       b.end(); b.mesh.computeBoundingSphere(); b.mesh.frustumCulled = true; sc.add(b.obj);
     }
@@ -173,28 +181,61 @@ export class Renderer {
     this.puff(q.x1, .8, q.y1, q.card === 0 ? 26 : 7, q.card === 0 ? 3 : 1.5, c);
     if (q.card >= 0) this.onCard?.(q.x1, q.y1, CARDS[q.card], '#' + c.toString(16).padStart(6, '0'));
   }
-  // Рисуем землю: трава, асфальт с разметкой, дорожки, грядки, песок
-  paint(N, grid, surf, nz, R) {
-    const K = 25.6, S = 2048, cv = document.createElement('canvas'); cv.width = cv.height = S; const g = cv.getContext('2d');
+  // Рисуем землю: вытоптанная трава, тропинки, асфальт с заплатками, стоянки, плитка, лужи и мусор
+  paint({ N, grid, surf, roads, tracks }, nz, R) {
+    const S = 2048, K = S / N, cv = document.createElement('canvas'); cv.width = cv.height = S; const g = cv.getContext('2d');
     const sf = (x, y) => x < 0 || y < 0 || x >= N || y >= N ? -1 : surf[y * N + x];
-    for (let y = 0; y < N * 2; y++) for (let x = 0; x < N * 2; x++) {
-      const k = nz(x / 11, y / 11), q = nz(x / 2.3 + 70, y / 2.3); g.fillStyle = `hsl(${88 + k * 16} ${44 + q * 8}% ${41 + k * 9 + q * 5}%)`; g.fillRect(x * K / 2, y * K / 2, K / 2 + 1, K / 2 + 1);
-    }
+    const cells = (s, fn) => { for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (surf[y * N + x] === s) fn(x, y, x * K, y * K); };
     const blob = (x, y, r, c) => { g.fillStyle = c; g.beginPath(); g.arc(x * K, y * K, r * K, 0, 7); g.fill(); };
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (sf(x, y) === 2) blob(x + .5, y + .5, .74, '#d9c398'); else if (sf(x, y) === 4) blob(x + .5, y + .5, .78, '#ecd59a');
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      const s = sf(x, y), X = x * K, Y = y * K;
-      if (s === 2) { g.fillStyle = (x + y) % 2 ? '#cfb789' : '#d9c398'; g.fillRect(X + 1, Y + 1, K - 2, K - 2); }
-      if (s === 4) for (let i = 0; i < 5; i++) blob(x + R(), y + R(), .05, '#dcc183');
-      if (s === 3) { g.fillStyle = '#7a5538'; g.fillRect(X - 1, Y - 1, K + 2, K + 2); for (let i = 0; i < 3; i++) { g.fillStyle = '#62422b'; g.fillRect(X, Y + 3 + i * K / 3, K, 3); blob(x + .25 + R() * .1, y + .2 + i * .33, .13, '#69b03e'); blob(x + .75 + R() * .1, y + .2 + i * .33, .13, i % 2 ? '#8fc94c' : '#e8683a'); } }
-      if (grid[y * N + x] === 2) blob(x + .5, y + .5, .95, '#b9a878');
+    const line = (l, w, c, dash = []) => { g.strokeStyle = c; g.lineWidth = w * K; g.setLineDash(dash.map(v => v * K)); g.beginPath(); for (const [x, y] of l) g.lineTo(x * K, y * K); g.stroke(); g.setLineDash([]); };
+    const grey = (v, a = 1) => `rgb(${v} ${v + 1} ${v + 4} / ${a})`;
+    g.lineJoin = 'round'; g.lineCap = 'butt';
+    // газон вперемешку с голой землёй: рисуем мелко и растягиваем, чтобы не было квадратов
+    const M = N * 2, lo = document.createElement('canvas'); lo.width = lo.height = M; const lg = lo.getContext('2d');
+    for (let y = 0; y < M; y++) for (let x = 0; x < M; x++) {
+      const k = nz(x / 11, y / 11), q = nz(x / 2.3 + 70, y / 2.3), dirt = Math.max(0, Math.min(1, (k * .65 + q * .35 - .42) * 4));
+      lg.fillStyle = `hsl(${64 - dirt * 30} ${8 - dirt}% ${35 + q * 6 + dirt * 4}%)`; lg.fillRect(x, y, 1, 1);
     }
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (sf(x, y) === 1) { g.fillStyle = '#d3cdbf'; g.fillRect(x * K - 5, y * K - 5, K + 10, K + 10); }
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (sf(x, y) === 1) { const v = 104 + nz(x / 2, y / 2) * 16 | 0; g.fillStyle = `rgb(${v} ${v + 1} ${v + 6})`; g.fillRect(x * K - .5, y * K - .5, K + 1, K + 1); }
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (sf(x, y) === 1) {
-      const V = sf(x - 1, y) === 1 && sf(x + 1, y) === 1 && sf(x - 2, y) !== 1 && sf(x + 2, y) !== 1, Hh = sf(x, y - 1) === 1 && sf(x, y + 1) === 1 && sf(x, y - 2) !== 1 && sf(x, y + 2) !== 1;
-      g.fillStyle = '#f2ecd8'; if (V && y % 2) g.fillRect((x + .44) * K, (y + .05) * K, K * .12, K * .9); if (Hh && x % 2) g.fillRect((x + .05) * K, (y + .44) * K, K * .9, K * .12);
-      if (R() < .06) { g.globalAlpha = .5; blob(x + R(), y + R(), .2 + R() * .25, '#565860'); g.globalAlpha = 1; } // ямы
+    g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(lo, 0, 0, S, S);
+    for (const t of tracks) { line(t, 1.5, 'rgb(112 102 90 / .45)'); line(t, .9, 'rgb(126 116 102 / .7)'); }
+    cells(8, (x, y) => blob(x + .5, y + .5, .8, '#5d5349')); cells(8, (x, y) => { for (let i = 0; i < 3; i++) blob(x + R(), y + R(), .08 + R() * .1, i % 2 ? '#6f6357' : '#4c433b'); });
+    cells(4, (x, y) => blob(x + .5, y + .5, .78, '#958b76')); cells(4, (x, y) => { for (let i = 0; i < 4; i++) blob(x + R(), y + R(), .05, '#857b67'); });
+    cells(2, (x, y) => blob(x + .5, y + .5, .72, '#7e7a73')); cells(2, (x, y, X, Y) => { g.fillStyle = (x + y) % 2 ? '#84817a' : '#8f8c85'; g.fillRect(X + 1, Y + 1, K - 2, K - 2); });
+    cells(3, (x, y, X, Y) => { g.fillStyle = '#544538'; g.fillRect(X - 1, Y - 1, K + 2, K + 2); for (let i = 0; i < 3; i++) { g.fillStyle = '#43372d'; g.fillRect(X, Y + 3 + i * K / 3, K, 3); blob(x + .25 + R() * .1, y + .2 + i * .33, .11, '#65704a'); blob(x + .75 + R() * .1, y + .2 + i * .33, .11, '#737048'); } });
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (grid[y * N + x] === 2) blob(x + .5, y + .5, .95, '#6b6355');
+    // асфальт: сначала бордюры, потом полотно
+    const flat = [1, 5, 6];
+    for (const s of flat) cells(s, (x, y, X, Y) => { g.fillStyle = '#9a9893'; g.fillRect(X - 3, Y - 3, K + 6, K + 6); });
+    for (const r of roads) line(r, 4.7, 'rgb(98 91 82 / .6)');
+    for (const r of roads) line(r, 4.2, '#94928d');
+    for (const s of flat) cells(s, (x, y, X, Y) => { g.fillStyle = grey(84 + nz(x / 2, y / 2) * 12 | 0); g.fillRect(X - .5, Y - .5, K + 1, K + 1); });
+    for (const r of roads) line(r, 3.8, '#5a5b5f');
+    const onRoad = (x, y) => sf(x | 0, y | 0) === 9;
+    for (const r of roads) for (const [x, y] of r) { // пятна, заплатки, трещины
+      const px = x + (R() - .5) * 2.8, py = y + (R() - .5) * 2.8; if (!onRoad(px, py)) continue;
+      const q = R();
+      if (q < .3) { g.globalAlpha = .22; blob(px, py, .3 + R() * .5, R() < .5 ? '#6d6e71' : '#48494d'); g.globalAlpha = 1; }
+      else if (q < .38) { g.fillStyle = '#46474b'; g.save(); g.translate(px * K, py * K); g.rotate(R() * .4); g.fillRect(-.45 * K, -.3 * K, (.6 + R() * .6) * K, (.4 + R() * .4) * K); g.restore(); }
+      else if (q < .5) { g.strokeStyle = '#3f4044'; g.lineWidth = 1.5; g.beginPath(); let a = px * K, b = py * K; g.moveTo(a, b); for (let i = 0; i < 5; i++) g.lineTo(a += (R() - .5) * 22, b += (R() - .5) * 22); g.stroke(); }
+    }
+    for (const r of roads) line(r, .11, 'rgb(190 188 178 / .75)', [.9, .8]);
+    cells(5, (x, y, X, Y) => { g.fillStyle = '#b5b3aa'; g.fillRect(X - 1, Y, 2, K); });
+    cells(6, (x, y, X, Y) => { g.fillStyle = '#b5b3aa'; g.fillRect(X, Y - 1, K, 2); });
+    cells(7, (x, y, X, Y) => { g.fillStyle = '#6f6d69'; g.fillRect(X - 2, Y - 2, K + 4, K + 4); });
+    cells(7, (x, y, X, Y) => { for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) { g.fillStyle = grey(124 + R() * 16 | 0); g.fillRect(X + i * K / 2 + .8, Y + j * K / 2 + .8, K / 2 - 1.6, K / 2 - 1.6); } });
+    // лужи, люки, окурки и бумажки
+    for (let i = 0; i < 70; i++) {
+      const x = 2 + R() * (N - 4), y = 2 + R() * (N - 4); if (grid[(y | 0) * N + (x | 0)] === 1) continue;
+      const w = .3 + R() * .6, l = Array.from({ length: 4 }, () => [x + (R() - .5) * w * 1.7, y + (R() - .5) * w * 1.1, w * (.4 + R() * .5)]);
+      for (const [a, b, r] of l) blob(a, b, r + .13, 'rgb(62 57 52 / .3)');
+      for (const [a, b, r] of l) blob(a, b, r, '#666e74');
+      for (const [a, b, r] of l) blob(a - r * .1, b - r * .15, r * .55, '#79828a');
+    }
+    for (const r of roads) for (let i = 20; i < r.length; i += 46) { const [x, y] = r[i]; blob(x + .9, y + .3, .3, '#3c3d40'); blob(x + .9, y + .3, .22, '#55565a'); }
+    for (let i = 0; i < 2400; i++) {
+      const x = 2 + R() * (N - 4), y = 2 + R() * (N - 4); g.save(); g.translate(x * K, y * K); g.rotate(R() * 6);
+      if (R() < .75) { g.fillStyle = '#c9c4b8'; g.fillRect(0, 0, 3.4, 1.4); g.fillStyle = '#a8763f'; g.fillRect(3.4, 0, 1.6, 1.4); } else { g.fillStyle = ['#a9aaa8', '#7b8a92', '#8d6b62', '#5f7560'][i % 4]; g.fillRect(0, 0, 2 + R() * 4, 2 + R() * 3); }
+      g.restore();
     }
     return cv;
   }

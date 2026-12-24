@@ -15,10 +15,8 @@ export class Sim {
     for (const [x, y, n] of map.res) this.addPlace('dump', 2, x, y).amount = n;
     map.starts.forEach(([x, y], o) => {
       const b = this.addPlace(`${facs[o]}_base`, o, x, y); b.prog = 1;
-      for (let i = 0; i < 4; i++) {
-        const u = this.spawn(`${facs[o]}_worker`, b);
-        this.orderGather(u, this.nearestFood(u, 14)?.id);
-      }
+      const d = this.nearestFood({ x: b.cx, y: b.cy, o }, 14); // новички сами идут на домашнюю свалку
+      if (d) b.rally = { x: d.cx, y: d.cy, f: d.id };
     });
   }
 

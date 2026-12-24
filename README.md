@@ -12,4 +12,4 @@ npm test
 npm run build
 ```
 
-Сборка кладёт игру одним файлом в `docs/index.html` (его показывает GitHub Pages) и в `dve-dyuny.html`. Числа баланса лежат в `src/defs.js`.
+Сборка кладёт игру одним файлом в `docs/index.html` (его показывает GitHub Pages) и в `dve-dyuny.html`. Числа баланса лежат в `src/defs.js`. Как всё устроено: [CLAUDE.md](CLAUDE.md).

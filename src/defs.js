@@ -3,7 +3,9 @@ export const TICK = 50;            // мс на шаг симуляции
 export const UNIT_CAP = 50;
 export const BUILDING_CAP = 40;
 export const QUEUE_MAX = 5;
-export const START_FOOD = 200;
+export const START_FOOD = 100;      // ровно на двух рабочих: на старте юнитов нет
+// Запасы свалок. Домашней хватает на здание с бойцами и первых бойцов, дальше надо идти за чужими.
+export const DUMP = { home: 500, center: 3000, side: 2000 };
 export const CARRY = 10;
 export const AGGRO = 7.5;          // с какого расстояния бойцы сами лезут в драку
 
@@ -21,7 +23,7 @@ const ROLE = {
   ranged: { kind: 'unit', hp: 45, dmg: 9, cd: 1.5, range: 6.5, speed: 2.9, cost: 100, time: 10 },
   base:   { kind: 'building', hp: 2000, size: 3, cost: 150, time: 15 },
   army:   { kind: 'building', hp: 2000, size: 4, cost: 200, time: 20 },
-  eco:    { kind: 'building', hp: 900, size: 3, cost: 80, time: 8, slots: 4, gather: 4.5 },
+  eco:    { kind: 'building', hp: 900, size: 3, cost: 80, time: 8, slots: 4, gather: 8 }, // бесконечно, но почти вдвое медленнее свалки с базой рядом: за свалки должно хотеться драться,
 };
 const LIST = {
   gop: {

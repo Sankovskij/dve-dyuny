@@ -26,9 +26,10 @@ export class UI {
   toggleHelp(v) { const h = $('#helpbox'); h.hidden = v === undefined ? !h.hidden : !v; }
   setMap(map) {
     const c = this.base = document.createElement('canvas'); c.width = c.height = map.N;
-    const x = c.getContext('2d'), im = x.createImageData(map.N, map.N), pal = [[124, 172, 84], [62, 104, 56], [79, 166, 200], [128, 128, 134]], home = [186, 142, 104];
-    const built = new Uint8Array(map.N * map.N); for (const [t, px, py, w, h] of map.props) if (t === 'dacha' || t === 'panel') for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) built[(py + j) * map.N + px + i] = 1;
-    map.grid.forEach((v, i) => im.data.set([...(built[i] ? home : map.surf[i] === 1 ? pal[3] : pal[v]), 255], i * 4)); x.putImageData(im, 0, 0);
+    const x = c.getContext('2d'), im = x.createImageData(map.N, map.N), home = [156, 142, 132];
+    const pal = [[96, 98, 82], [70, 78, 62], [78, 96, 104], [122, 121, 116]], road = [176, 176, 178]; // трава, деревья и заборы, вода, стоянки
+    const built = new Uint8Array(map.N * map.N); for (const [t, px, py, w, h] of map.props) if (['dacha', 'panel', 'garage', 'lenin'].includes(t)) for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) built[(py + j) * map.N + px + i] = 1;
+    map.grid.forEach((v, i) => im.data.set([...(built[i] ? home : map.surf[i] === 9 ? road : pal[v]), 255], i * 4)); x.putImageData(im, 0, 0);
     this.key = ''; this.pings = [];
     const f = FACTIONS[this.g.facs[this.g.me]]; $('#cur').textContent = f.cur; $('#curi').src = this.g.r.icons[this.g.facs[this.g.me]];
   }

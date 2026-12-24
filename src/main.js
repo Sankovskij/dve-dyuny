@@ -23,7 +23,7 @@ class Game {
     this.r = new Renderer($('#c')); this.sel = []; this.groups = {}; this.keys = new Set(); this.mouse = { x: innerWidth / 2, y: innerHeight / 2, in: false };
     this.me = 0; this.mode = 'lobby';
     this.fac = 'gop'; this.host(new Sim(newMap(), [anyFac(), anyFac()])); // за меню живёт настоящая карта
-    this.r.moveCam(20, 20); this.r.dist = 27;
+    this.r.dist = 27;
     this.ui = new UI(this); this.ui.setMap(this.map);
     this.input();
     this.next = performance.now(); this.beat = 0;
@@ -39,7 +39,8 @@ class Game {
     this.ui.setMap(this.map); $('#lobby').hidden = true; $('#hud').hidden = false; $('#wait').hidden = true;
     this.next = performance.now(); this.home(); this.r.dist = 32;
     $('#side').textContent = me ? 'Вы за красных' : 'Вы за синих'; $('#side').dataset.o = me;
-    this.ui.toast(`${DEF[this.facs[me] + '_worker'].name} уже копается на свалке. Выделите рабочих и поставьте здание «${DEF[this.facs[me] + '_army'].name}», чтобы нанять бойцов`);
+    const nm = r => DEF[`${this.facs[me]}_${r}`].name;
+    this.ui.toast(`Щёлкните по зданию «${nm('base')}» и наймите двух рабочих, они сами пойдут на свалку. Домашней свалки надолго не хватит: стройте «${nm('army')}» и забирайте остальные`);
   }
   home() { const [x, y] = this.map.starts[this.me]; this.r.moveCam(x + 2, y + 3); }
   startHost(link) {
@@ -55,7 +56,7 @@ class Game {
   }
   sendInit() {
     const m = this.map; this.netFx = [];
-    this.link.send({ k: 'i', N: m.N, seed: m.seed, grid: Array.from(m.grid).join(''), surf: Array.from(m.surf).join(''), props: m.props, starts: m.starts, facs: this.facs });
+    this.link.send({ k: 'i', N: m.N, seed: m.seed, grid: Array.from(m.grid).join(''), surf: Array.from(m.surf).join(''), props: m.props, starts: m.starts, roads: m.roads, tracks: m.tracks, facs: this.facs });
     this.link.send(this.sim.snapshot());
   }
   again() {
@@ -65,7 +66,7 @@ class Game {
   startGuest(link) {
     this.link = link; this.sim = null; link.send({ k: 'h', f: this.fac });
     link.on.msg = m => {
-      if (m.k === 'i') { this.map = { N: m.N, seed: m.seed, grid: Uint8Array.from(m.grid, Number), surf: Uint8Array.from(m.surf, Number), props: m.props, starts: m.starts }; this.facs = m.facs; this.view = new View(170); this.r.setMap(this.map); this.enter(1, 'guest'); this.pause(null); }
+      if (m.k === 'i') { this.map = { N: m.N, seed: m.seed, grid: Uint8Array.from(m.grid, Number), surf: Uint8Array.from(m.surf, Number), props: m.props, starts: m.starts, roads: m.roads, tracks: m.tracks }; this.facs = m.facs; this.view = new View(170); this.r.setMap(this.map); this.enter(1, 'guest'); this.pause(null); }
       else if (m.k === 's') this.view.push(m, performance.now());
       else if (m.k === 'e') this.notice(m.m, m.x, m.y);
       else if (m.k === 'full') { this.full = true; }
@@ -225,7 +226,7 @@ class Game {
   }
   frame() {
     const now = performance.now(), dt = Math.min(.1, (now - this.prev) / 1000), raw = (now - this.prev) / 1000; this.prev = now;
-    if (this.mode === 'lobby') { const a = now / 9000; this.r.moveCam(19 + Math.cos(a) * 4, 19 + Math.sin(a) * 3); } else if (!this.paused) this.scroll(dt);
+    if (this.mode === 'lobby') { const a = now / 9000; const [x, y] = this.map.starts[0]; this.r.moveCam(x + 4 + Math.cos(a) * 4, y + 4 + Math.sin(a) * 3); } else if (!this.paused) this.scroll(dt);
     const list = this.view.update(now);
     this.sel = this.sel.map(e => this.view.ents.get(e.id)).filter(Boolean);
     const r = this.r;

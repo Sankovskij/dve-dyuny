@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { genMap } from '../src/map.js';
 import { Sim } from '../src/sim.js';
-import { DEF, FACS } from '../src/defs.js';
+import { DEF, DUMP, FACS } from '../src/defs.js';
 
+// пустырь в центре карты: бои не зависят от застройки
+const arena = () => { const m = genMap(3); m.grid.fill(0); return m; };
 const run = (s, sec) => { for (let i = 0; i < sec * 20; i++) s.step(); };
 const mine = (s, o, t) => [...s.ents.values()].filter(e => e.o === o && e.role === t);
 const ids = l => l.map(u => u.id);
@@ -13,14 +15,37 @@ const spot = (s, type, o, near) => {
     if (s.ents.size > before) return mine(s, o, DEF[type].role).at(-1);
   }
 };
-for (let seed = 1; seed <= 200; seed++) {
-  const { grid, N } = genMap(seed);
-  for (let i = 0; i < N * N; i++) assert.equal(grid[i], grid[N * N - 1 - i], 'карта симметрична');
+const hire = (s, n) => { for (const o of [0, 1]) for (let i = 0; i < n; i++) { const b = mine(s, o, 'base')[0], u = s.spawn(`${s.facs[o]}_worker`, b); s.orderGather(u, b.rally.f); } };
+// карта: равные условия, далёкие свалки, всё обязательное на месте, повторов нет
+{
+  const looks = new Set();
+  for (let seed = 1; seed <= 300; seed++) {
+    const m = genMap(seed), { grid, N, res, starts } = m, has = t => m.props.some(p => p[0] === t);
+    for (let i = 0; i < N * N; i++) assert.equal(grid[i], grid[N * N - 1 - i], 'карта симметрична');
+    const path = new Sim(m).path, walk = (o, r) => { let [x, y] = path.nearestFree(starts[o][0] + 1.5, starts[o][1] + 3.5), d = 0; for (const [a, b] of path.find(x, y, r[0] + 2, r[1] + 2, r[0] + 2, r[1] + 2, 0)) { d += Math.hypot(a - x, b - y); x = a; y = b; } assert(Math.hypot(x - r[0] - 2, y - r[1] - 2) < 1.5, 'до свалки можно дойти'); return d; };
+    assert(res.length >= 6);
+    res.forEach((r, i) => {
+      const a = walk(0, r), b = walk(1, r), lo = Math.min(a, b);
+      if (i < 2) assert(lo < 14 && r[2] === DUMP.home, 'домашняя свалка рядом'); else assert(lo > 16, `ничья свалка далеко: ${lo}, карта ${seed}`);
+    });
+    for (const t of ['lenin', 'car', 'bench', 'repair', 'trench', 'panel', 'bare', 'lamp']) assert(has(t), `${t} есть на карте ${seed}`);
+    assert(has('wall') || has('fence'), 'заборы ' + seed);
+    looks.add(grid.join(''));
+  }
+  assert.equal(looks.size, 300, 'карты не повторяются');
+}
+// старт: ни одного юнита, денег ровно на двух рабочих, новички сами идут на свалку
+for (const f of FACS) {
+  const s = new Sim(genMap(7), [f, f]), home = mine(s, 0, 'base')[0];
+  assert.equal([...s.all('unit')].length, 0);
+  for (let i = 0; i < 3; i++) s.command(0, { c: 'train', t: home.id, u: `${f}_worker` });
+  assert.equal(home.q.length, 2); assert.equal(s.food[0], 0);
+  run(s, 60); assert.equal(mine(s, 0, 'worker').length, 2); assert(s.food[0] >= 50, 'двое рабочих приносят добычу: ' + s.food[0]);
 }
 // экономика и стройка у каждой фракции
 for (const f of FACS) {
-  const s = new Sim(genMap(5), [f, f]);
-  run(s, 60); assert(s.food[0] > 300 && s.food[1] > 300, 'стартовые рабочие носят добычу: ' + s.food);
+  const s = new Sim(genMap(5), [f, f]); hire(s, 4);
+  run(s, 60); assert(s.food[0] > 200 && s.food[1] > 200, 'стартовые рабочие носят добычу: ' + s.food);
   for (const o of [0, 1]) {
     const home = mine(s, o, 'base')[0]; s.food[o] = 1000;
     const eco = spot(s, `${f}_eco`, o, home); assert(eco); assert.equal(s.food[o], 1000 - DEF[`${f}_eco`].cost);
@@ -29,7 +54,7 @@ for (const f of FACS) {
     const bs = mine(s, o, 'worker').filter(u => u.st === 3);
     assert(bs.length > 1 && bs.every((u, i) => bs.every((w, j) => i === j || Math.hypot(u.x - w.x, u.y - w.y) > .7)), 'строители не стоят друг в друге');
     run(s, 25); assert.equal(eco.prog, 1);
-    const f0 = s.food[o]; run(s, 40); assert(s.food[o] > f0 + 60, 'добыча у ларька идёт');
+    const f0 = s.food[o]; run(s, 40); assert(s.food[o] > f0 + 40, 'добыча у ларька идёт');
     const army = spot(s, `${f}_army`, o, home); assert(army); run(s, 40); assert.equal(army.prog, 1);
     s.food[o] = 1000;
     for (const u of ['melee', 'ranged', 'worker']) s.command(o, { c: 'train', t: army.id, u: `${f}_${u}` });
@@ -44,15 +69,15 @@ for (const f of FACS) {
 }
 // толпа через весь посёлок
 {
-  const s = new Sim(genMap(11)), home = mine(s, 0, 'base')[0], crowd = [];
+  const s = new Sim(genMap(11)), foe = mine(s, 1, 'base')[0], [tx, ty] = s.path.nearestFree(foe.cx + (foe.cx > 40 ? -8 : 8), foe.cy - 8), home = mine(s, 0, 'base')[0], crowd = [];
   for (const e of [...s.ents.values()]) if (e.o === 1 && e.kind === 'unit') s.remove(e);
   for (let i = 0; i < 46; i++) crowd.push(s.spawn('gop_melee', home));
-  s.command(0, { c: 'move', ids: ids(crowd), x: 57, y: 57 }); run(s, 60);
-  const far = crowd.filter(u => Math.hypot(u.x - 57, u.y - 57) > 11).length;
+  s.command(0, { c: 'move', ids: ids(crowd), x: tx, y: ty }); run(s, 60);
+  const far = crowd.filter(u => Math.hypot(u.x - tx, u.y - ty) > 11).length;
   console.log('не дошли', far, 'из', crowd.length); assert.equal(far, 0);
   for (const u of s.all('unit')) assert(s.path.free(u.x, u.y));
   // и сносит базу
-  s.command(0, { c: 'amove', ids: ids(crowd), x: 64, y: 67 });
+  s.command(0, { c: 'amove', ids: ids(crowd), x: foe.cx, y: foe.cy });
   const t0 = performance.now(); let n = 0; while (s.over < 0 && n++ < 1200) s.step();
   assert.equal(s.over, 0, 'победа за снос всех зданий'); console.log('база снесена за', n / 20, 'с, шаг', ((performance.now() - t0) / n).toFixed(2), 'мс');
 }
@@ -62,12 +87,12 @@ for (const f of FACS) {
   const fight = (A, B, budget = 900) => {
     let w = 0; const G = 12;
     for (let g = 0; g < G; g++) {
-      const s = new Sim(genMap(3), [A, B]);
+      const s = new Sim(arena(), [A, B]);
       for (const e of [...s.all('unit')]) s.remove(e);
       [A, B].forEach((f, o) => {
         let m = budget; const l = [];
-        for (let i = 0; m >= 70; i++) { const t = `${f}_${i % 2 ? 'ranged' : 'melee'}`; m -= DEF[t].cost; if (m < 0) break; const u = s.spawn(t, mine(s, 0, 'base')[0]); u.o = o; u.x = 16 + (i % 5) * .8; u.y = o ? 26.5 : 18.5; if (!s.path.free(u.x, u.y)) [u.x, u.y] = s.path.nearestFree(u.x, u.y); l.push(u); }
-        s.command(o, { c: 'amove', ids: ids(l), x: 18, y: o ? 19 : 25 });
+        for (let i = 0; m >= 70; i++) { const t = `${f}_${i % 2 ? 'ranged' : 'melee'}`; m -= DEF[t].cost; if (m < 0) break; const u = s.spawn(t, mine(s, 0, 'base')[0]); u.o = o; u.x = 38 + (i % 5) * .8; u.y = o ? 44.5 : 36.5; if (!s.path.free(u.x, u.y)) [u.x, u.y] = s.path.nearestFree(u.x, u.y); l.push(u); }
+        s.command(o, { c: 'amove', ids: ids(l), x: 40, y: o ? 37 : 43 });
       });
       let n = 0; const al = o => [...s.all('unit')].filter(u => u.o === o && !u.ghost).length;
       while (al(0) && al(1) && n++ < 2400) { s.step(); for (const u of s.all('unit')) { if (u.stun > s.tick) seen.add('stun'); if (u.slow > s.tick) seen.add('slow'); if (u.weak > s.tick) seen.add('weak'); if (u.charmed) seen.add('charm'); if (u.ghost) seen.add('ghost'); if (u.rush) seen.add('rush'); } }

@@ -1,5 +1,6 @@
-// Генератор посёлка: симметричен относительно центра, чтобы игроки были в равных условиях.
-import { solid } from './defs.js';
+// Генератор посёлка. Каждый seed даёт свою карту: дороги, дворы, свалки и углы игроков.
+// Карта симметрична поворотом на 180° вокруг центра, чтобы игроки были в равных условиях.
+import { solid, DUMP } from './defs.js';
 
 export function rng(seed) {
   let a = seed >>> 0;
@@ -26,110 +27,253 @@ export function noise2(seed) {
 }
 
 export const N = 80;
-const S = 14; // левый верхний угол стартового дома
+const C = N / 2;
+const FACING = new Set(['lamp']); // у зеркальной копии этих предметов разворачиваем лицо
 
-// surf (только для вида): 0 трава, 1 асфальт, 2 дорожка, 3 грядка, 4 песок
-export function genMap(seed) {
-  for (let att = 0; ; att++) {
-    const s = seed + att * 7919, R = rng(s), nz = noise2(s);
-    const grid = new Uint8Array(N * N), surf = new Uint8Array(N * N), keep = new Uint8Array(N * N), props = [], res = [];
-    const both = (arr, x, y, v) => { if (x < 0 || y < 0 || x >= N || y >= N) return; arr[y * N + x] = v; arr[N * N - 1 - y * N - x] = v; };
-    const area = (arr, x, y, w, h, v, only) => { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) if (!only || only(i, j)) both(arr, i, j, v); };
-    const int = (a, b) => a + Math.floor(R() * (b - a + 1));
-    const grass = (i, j) => grid[j * N + i] === 0;
-    // Ставит предмет и его зеркальную копию
-    const add = (type, x, y, w = 1, h = 1, rot = 0, block = true) => {
-      for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++)
-        if (i < 2 || j < 2 || i >= N - 2 || j >= N - 2 || grid[j * N + i] || keep[j * N + i]) return false;
-      const mx = N - x - w, my = N - y - h;
-      if (Math.abs(mx - x) < w && Math.abs(my - y) < h) return false;
-      props.push([type, x, y, w, h, rot], [type, mx, my, w, h, rot]);
-      if (block) area(grid, x, y, w, h, 1); else area(keep, x, y, w, h, 1);
-      return true;
-    };
-
-    // Дороги делят посёлок на кварталы
-    const a = int(27, 29), b = int(26, 28);
-    area(grid, a, 0, 3, N, 3); area(grid, 0, b, N, 3, 3);
-    for (let i = 0; i < N * N; i++) if (grid[i] === 3) surf[i] = 1;
-
-    // Места, которые нельзя застраивать декорациями
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (Math.hypot(x + .5 - S - 1.5, y + .5 - S - 1.5) < 10.5) both(keep, x, y, 1);
-    const addRes = (x, y, n) => { res.push([x, y, n], [N - 4 - x, N - 4 - y, n]); area(keep, x - 1, y - 1, 6, 6, 1); };
-    addRes(S + 7, S - 4, 1500); addRes(S - 5, S + 7, 1500);
-    addRes(int(5, a - 8), N - int(12, 20), 2500);
-    addRes(int(a + 5, N - a - 9), int(5, 9), 2500);
-    addRes(a + 4, 38, 2500);
-
-    const dachas = (x0, y0, x1, y1) => {
-      for (let y = y0; y + 6 <= y1; y += 7) for (let x = x0; x + 6 <= x1; x += 7) {
-        for (let i = 0; i < 5; i++) add('fence', x + i, y);
-        if (!add('dacha', x + 1, y + 1, 3, 3)) continue;
-        area(surf, x + 2, y + 4, 1, 2, 2, grass);
-        area(surf, x + 4, y + 1, 2, 3, 3, (i, j) => grass(i, j) && !keep[j * N + i]);
-        if (R() < .6) add(R() < .5 ? 'apple' : 'birch', x + 5, y + 5);
-        if (R() < .4) add('swan', x, y + 4, 1, 1, 0, false);
-        else if (R() < .4) add('car', x + 3, y + 4, 2, 1);
-      }
-    };
-    const playground = (x, y) => {
-      area(surf, x, y, 7, 7, 4, (i, j) => grass(i, j) && !keep[j * N + i]);
-      add('slide', x + 1, y + 1, 2, 2); add('swing', x + 4, y + 1, 2, 1); add('carousel', x + 4, y + 4, 2, 2); add('sandbox', x + 1, y + 4, 2, 2, 0, false);
-      add('bench', x + 3, y + 6, 1, 1, 0, false);
-    };
-    const panels = (x0, y0, x1, y1) => {
-      const w = x1 - x0;
-      for (let y = y0 + 1, k = 0; y + 5 <= y1; y += 9, k++) {
-        const x = x0 + Math.max(0, Math.floor((w - 10) / 2)) + (k % 2 ? 2 : -1);
-        if (add('panel', x, y, 10, 3)) {
-          area(surf, x - 1, y + 3, 12, 1, 2, grass);
-          for (const i of [1, 5, 8]) add(i === 5 ? 'lamp' : 'bench', x + i, y + 4, 1, 1, 0, false);
-          if (R() < .7) add('car', x + 2, y + 5, 2, 1);
-          if (R() < .7) add('car', x + 6, y + 5, 2, 1);
-        }
-      }
-      playground(x0 + int(0, 2), y1 - 8);
-    };
-    const park = (x0, y0, x1, y1, pond) => {
-      const cx = (x0 + x1) >> 1, cy = (y0 + y1) >> 1;
-      if (pond) {
-        const px = x1 - 5.5, py = y0 + 4.5;
-        for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++)
-          if (Math.hypot(x + .5 - px, (y + .5 - py) * 1.2) < 2.4 + 1.6 * nz(x / 2, y / 2) && grass(x, y) && !keep[y * N + x]) both(grid, x, y, 2);
-      }
-      area(surf, x0, cy - 1, x1 - x0, 2, 2, grass); area(surf, cx - 1, y0, 2, y1 - y0, 2, grass);
-      area(keep, x0, cy - 1, x1 - x0, 2, 1); area(keep, cx - 1, y0, 2, y1 - y0, 1);
-      for (let x = x0; x < x1; x += 3) { add('poplar', x, cy - 2); add('poplar', x, cy + 1); add('lamp', x + 1, cy - 2, 1, 1, 0, false); }
-      for (let y = y0 + 1; y < y1; y += 3) { add('birch', cx - 2, y); add('birch', cx + 1, y); if (y % 2) add('bench', cx + 1, y + 1, 1, 1, 3, false); }
-      playground(x0 + 1, y0 + 1);
-    };
-    const X0 = 3, X1 = a - 1, X2 = a + 4, X3 = N - a - 4, Y1 = b - 1, Y2 = b + 4, Y3 = N - b - 4, Y4 = N - b + 1;
-    const flip = R() < .5;
-    (flip ? panels : dachas)(X2, 3, X3, Y1);
-    (flip ? dachas : panels)(X0, Y2, X1, Y3);
-    if (R() < .5) park(X0, Y4, X1, N - 3, false); else dachas(X0, Y4, X1, N - 3);
-    park(X2, Y2, X3, Y3, true);
-
-    // Аллеи вдоль дорог, фонари и отдельные деревья
-    for (let i = 4; i < N - 4; i += 4) {
-      const l = i % 8 === 0;
-      add(l ? 'lamp' : 'poplar', a - 1, i, 1, 1, 0, !l); add(l ? 'poplar' : 'lamp', a + 3, i, 1, 1, 0, l);
-      add(l ? 'birch' : 'lamp', i, b - 1, 1, 1, 0, l); add(l ? 'lamp' : 'birch', i, b + 3, 1, 1, 0, !l);
+// Сглаживает углы ломаной (Чайкин) и расставляет точки через равные промежутки
+function curve(pts, step = .5) {
+  for (let k = 0; k < 3; k++) {
+    const q = [pts[0]];
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const [a, b] = pts[i], [c, d] = pts[i + 1], L = Math.hypot(c - a, d - b) || 1, t = Math.min(.25, 5 / L); // длинные участки остаются прямыми
+      q.push([a + (c - a) * t, b + (d - b) * t], [c - (c - a) * t, d - (d - b) * t]);
     }
-    for (let i = 0; i < 70; i++) add(['birch', 'apple', 'poplar'][int(0, 2)], int(2, N - 3), int(2, N - 3));
-    // Край посёлка: лес, на выездах — бетонные блоки
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (Math.min(x, y, N - 1 - x, N - 1 - y) < 2) {
-      if (surf[y * N + x] === 1 && Math.min(x, y, N - 1 - x, N - 1 - y) === 1) props.push(['block', x, y, 1, 1, y === 1 || y === N - 2 ? 0 : 1]);
-      grid[y * N + x] = 1;
-    }
-
-    const starts = [[S, S], [N - 3 - S, N - 3 - S]];
-    // Всё важное должно быть достижимо пешком.
-    const seen = new Uint8Array(N * N), q = [(S + 1) * N + S + 1]; seen[q[0]] = 1;
-    while (q.length) {
-      const c = q.pop();
-      for (const d of [1, -1, N, -N]) if (!solid(grid[c + d]) && !seen[c + d]) { seen[c + d] = 1; q.push(c + d); }
-    }
-    if (seen[starts[1][1] * N + starts[1][0]] && res.every(r => seen[(r[1] + 2) * N + r[0] + 2])) return { N, grid, surf, props, res, starts, seed: s };
+    q.push(pts.at(-1)); pts = q;
   }
+  const out = [pts[0]]; let left = step;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    let [x, y] = pts[i]; const [c, d] = pts[i + 1]; let L = Math.hypot(c - x, d - y);
+    while (L >= left) { x += (c - x) * left / L; y += (d - y) * left / L; L -= left; left = step; out.push([x, y]); }
+    left -= L;
+  }
+  return out;
+}
+const turn = l => l.map(([x, y]) => [N - x, N - y]);
+const near = (l, x, y) => { let b = 1e9; for (const p of l) b = Math.min(b, Math.hypot(p[0] - x, p[1] - y)); return b; };
+
+// Что возвращает genMap:
+//   grid   — проходимость клеток, см. defs.js
+//   surf   — покрытие, только для вида: 0 трава, 1 асфальт, 2 дорожка, 3 грядка, 4 песок, 5 и 6 стоянка (разметка | и —), 7 плитка, 8 раскопанная земля, 9 дорога
+//   roads, tracks — кривые дорог и тропинок [[x, y], …], только для вида
+//   props  — предметы [тип, x, y, ширина, высота, поворот в четвертях оборота]
+//   res    — свалки [x, y, запас], первые две — домашние; starts — углы стартовых зданий
+export function genMap(seed) {
+  for (let att = 0; ; att++) { const m = attempt(seed + att * 7919); if (m) return m; }
+}
+
+function attempt(seed) {
+  const R = rng(seed), nz = noise2(seed);
+  const grid = new Uint8Array(N * N), surf = new Uint8Array(N * N);
+  const keep = new Uint8Array(N * N); // здесь нельзя ставить предметы
+  const used = new Uint8Array(N * N); // здесь уже есть двор, стоянка и т. п.
+  const props = [], res = [], roads = [], tracks = [];
+  const int = (a, b) => a + Math.floor(R() * (b - a + 1)), rnd = (a, b) => a + R() * (b - a), pick = a => a[int(0, a.length - 1)];
+  const inside = (x, y) => x >= 0 && y >= 0 && x < N && y < N;
+  const both = (arr, x, y, v) => { if (inside(x, y)) { arr[y * N + x] = v; arr[N * N - 1 - y * N - x] = v; } };
+  const area = (arr, x, y, w, h, v, only) => { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) if (inside(i, j) && (!only || only(i, j))) both(arr, i, j, v); };
+  const disc = (arr, x, y, r, v) => area(arr, Math.floor(x - r), Math.floor(y - r), Math.ceil(r * 2) + 1, Math.ceil(r * 2) + 1, v, (i, j) => Math.hypot(i + .5 - x, j + .5 - y) < r);
+  const lawn = (i, j) => !grid[j * N + i] && !surf[j * N + i];
+  // Ставит предмет и его зеркальную копию. pass — сквозь предмет можно ходить, road — ставим на дорогу или стоянку.
+  const add = (type, x, y, w = 1, h = 1, rot = 0, { pass = false, road = false } = {}) => {
+    for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) {
+      if (i < 2 || j < 2 || i >= N - 2 || j >= N - 2) return false;
+      const c = j * N + i;
+      if (keep[c] || (road ? grid[c] !== 3 : grid[c])) return false;
+    }
+    const mx = N - x - w, my = N - y - h;
+    if (Math.abs(mx - x) < w && Math.abs(my - y) < h) return false;
+    props.push([type, x, y, w, h, rot], [type, mx, my, w, h, rot + (FACING.has(type) ? 2 : 0)]);
+    if (pass) area(keep, x, y, w, h, 1); else area(grid, x, y, w, h, 1);
+    return true;
+  };
+  const P = { pass: true };
+
+  // --- углы игроков ---
+  const S = [int(9, 16), int(9, 16)]; if (R() < .5) S[0] = N - 3 - S[0];
+  const A = [S[0] + 1.5, S[1] + 1.5], Z = [N - A[0], N - A[1]];
+  const away = (x, y) => Math.min(Math.hypot(x - A[0], y - A[1]), Math.hypot(x - Z[0], y - Z[1]));
+  const fair = (x, y) => { const a = Math.hypot(x - A[0], y - A[1]), b = Math.hypot(x - Z[0], y - Z[1]); return Math.min(a, b) / Math.max(a, b); };
+
+  // --- дороги: главная через весь посёлок и ответвления, всё с поворотами ---
+  const vert = R() < .5, v = (a, b) => vert ? [a, b] : [b, a];
+  const e = int(26, 54), m1 = int(9, 24), x2 = C + int(-13, 13);
+  const half = [v(e, -3), v(e, m1), v(x2, m1 + int(-3, 6)), ...(R() < .6 ? [v(x2, int(29, 34))] : []), [C, C]];
+  roads.push(curve([...half, ...turn(half).reverse().slice(1)]));
+  for (let k = int(1, 2); k--;) {
+    const main = roads[0], p = main[int(main.length * .12, main.length * .42) | 0], side = R() < .5 ? -3 : N + 3, q = v(...p); // q — точка в осях главной дороги
+    const mx = (q[0] + side) / 2 + int(-5, 5), ey = q[1] + pick([-1, 1]) * int(6, 18);
+    if (ey < 6 || ey > N - 6) return null;
+    const r = curve([p, v(mx, q[1] + int(-2, 2)), v(mx + int(-3, 3), ey), v(side, ey)]);
+    if (roads.length > 1 && near(roads[1].slice(12), r.at(-1)[0], r.at(-1)[1]) < 12) continue;
+    roads.push(r, turn(r));
+  }
+  if (roads.length < 3) return null;
+  for (const r of roads) for (const [x, y] of r) { if (away(x, y) < 13) return null; disc(grid, x, y, 2.05, 3); disc(surf, x, y, 2.05, 9); }
+  const allRoads = roads.flat();
+
+  // --- центр: площадь с Лениным или просто перекрёсток (тогда Ленин стоит у дороги) ---
+  const square = R() < .6, sr = square ? rnd(4.6, 6.8) : 0;
+  if (square) {
+    const round = R() < .5, r = Math.round(sr);
+    area(surf, C - r, C - r, r * 2, r * 2, 7, (i, j) => !round || Math.hypot(i + .5 - C, j + .5 - C) < r);
+    area(grid, C - r, C - r, r * 2, r * 2, 3, (i, j) => surf[j * N + i] === 7);
+    props.push(['lenin', C - 1, C - 1, 2, 2, 0]); area(grid, C - 1, C - 1, 2, 2, 1);
+    const q = Math.max(2, r - 3);
+    for (const [x, y, w, h] of [[-q - 1, -q - 1], [q - 1, -q - 1]].map(p => [...p, 2, 2])) add('flowerbed', C + x, C + y, w, h, 0, { road: true });
+    for (const x of [-3, 2]) { add('bench', C + x, C - 1, 1, 1, x < 0 ? 1 : 3, { road: true, pass: true }); add('lamp', C + x, C + 1, 1, 1, 1, { road: true, pass: true }); }
+  }
+
+  // --- свалки: одна небольшая у дома, остальные далеко и почти на равном расстоянии от игроков ---
+  const addRes = (x, y, n, r) => { res.push([x, y, n], [N - 4 - x, N - 4 - y, n]); disc(keep, x + 2, y + 2, r, 1); };
+  const free4 = (x, y) => { for (let j = y - 1; j < y + 5; j++) for (let i = x - 1; i < x + 5; i++) if (i < 3 || j < 3 || i >= N - 3 || j >= N - 3 || grid[j * N + i]) return false; return true; };
+  const findRes = (n, r, ok) => {
+    for (let k = 0; k < 400; k++) {
+      const x = int(4, N - 8), y = int(4, N - 8), cx = x + 2, cy = y + 2;
+      if (!free4(x, y) || !ok(cx, cy) || Math.hypot(cx - C, cy - C) < 6 || res.some(q => Math.hypot(q[0] - x, q[1] - y) < 13)) continue;
+      addRes(x, y, n, r); return true;
+    }
+    return false;
+  };
+  disc(keep, A[0], A[1], 9.5, 1);
+  if (!findRes(DUMP.home, 3.6, (x, y) => { const d = Math.hypot(x - A[0], y - A[1]); return d > 6.5 && d < 8.5 && Math.max(Math.abs(x - A[0]), Math.abs(y - A[1])) > 5; })) return null;
+  if (!findRes(DUMP.center, 6, (x, y) => Math.hypot(x - C, y - C) < sr + 9 && fair(x, y) > .68)) return null;
+  if (!findRes(DUMP.side, 6, (x, y) => Math.hypot(x - C, y - C) > 20 && away(x, y) > 25 && fair(x, y) > .7)) return null;
+  if (R() < .5) findRes(DUMP.side, 6, (x, y) => away(x, y) > 23 && fair(x, y) > .62);
+
+  // --- тропинки, протоптанные по газонам: заодно гарантируют проход ---
+  const trail = (x, y, to) => {
+    const mx = (x + to[0]) / 2 + rnd(-3, 3), my = (y + to[1]) / 2 + rnd(-3, 3), t = curve([[x, y], [mx, my], to]);
+    for (const p of t) disc(keep, p[0], p[1], .9, 1);
+    tracks.push(t, turn(t));
+  };
+  const closest = (x, y) => allRoads.reduce((b, p) => Math.hypot(p[0] - x, p[1] - y) < Math.hypot(b[0] - x, b[1] - y) ? p : b);
+  trail(A[0], A[1] + 1, closest(...A)); trail(A[0], A[1], [res[0][0] + 2, res[0][1] + 2]);
+  for (let i = 2; i < res.length; i += 2) trail(res[i][0] + 2, res[i][1] + 2, closest(res[i][0] + 2, res[i][1] + 2));
+
+  // --- кварталы: ищем свободный прямоугольник и строим в нём ---
+  const fits = (x, y, w, h) => {
+    if (x < 3 || y < 3 || x + w > N - 3 || y + h > N - 3) return false;
+    if (Math.abs(N - x - w - x) < w + 1 && Math.abs(N - y - h - y) < h + 1) return false;
+    for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) { const c = j * N + i; if (grid[c] || keep[c] || used[c]) return false; }
+    return true;
+  };
+  const place = (w, h, fn, byRoad = false) => {
+    let best = null, bd = 1e9;
+    for (let k = 0; k < 260; k++) {
+      const x = int(3, N - 3 - w), y = int(3, N - 3 - h); if (!fits(x, y, w, h)) continue;
+      const d = byRoad ? near(allRoads, x + w / 2, y + h / 2) : 0;
+      if (d < bd) { bd = d; best = [x, y]; } if (!byRoad) break;
+    }
+    if (!best) return false;
+    area(used, best[0] - 1, best[1] - 1, w + 2, h + 2, 1); fn(...best); return true;
+  };
+  const tree = (x, y) => add(pick(['birch', 'poplar', 'apple', 'bare', 'bare']), x, y);
+  const parking = (x, y, w) => { // ряд мест и проезд перед ним
+    area(surf, x, y, w, 2, 5); area(surf, x, y + 2, w, 2, 1); area(grid, x, y, w, 4, 3);
+    for (let i = 0; i < w; i++) if (R() < .6) add('car', x + i, y, 1, 2, 1, { road: true });
+  };
+  const playground = (x, y) => { // 7×6
+    area(surf, x, y, 7, 6, 4, lawn);
+    const l = [['slide', 2, 2], ['swing', 2, 1], ['carousel', 2, 2], ['sandbox', 2, 2]].sort(() => R() - .5);
+    [[1, 0], [4, 0], [1, 3], [4, 3]].forEach(([i, j], k) => add(l[k][0], x + i, y + j, l[k][1], l[k][2], 0, { pass: l[k][0] === 'sandbox' }));
+    add('bench', x + 3, y + 5, 1, 1, 0, P); add('bin', x + 6, y + 5, 1, 1, 0, P);
+  };
+  const doors = (x, y) => { area(surf, x, y + 3, 10, 1, 2, lawn); for (const i of [1, 4, 6, 8]) add(i === 4 ? 'lamp' : i === 8 ? 'bin' : 'bench', x + i, y + 4, 1, 1, 0, P); };
+  const LOTS = {
+    // двор-колодец: дом сверху и по бокам
+    court: () => place(17, 14, (x, y) => {
+      add('panel', x + 4, y, 10, 3); doors(x + 4, y);
+      const s = int(0, 2); if (s !== 1) add('panel', x, y + 3, 3, 10, 1); if (s !== 0) add('panel', x + 14, y + 3, 3, 10, 1);
+      if (R() < .55) playground(x + 5, y + 7); else { parking(x + 5, y + 7, 7); add('carpet', x + 5, y + 12, 2, 1); add('bench', x + 9, y + 12, 1, 1, 0, P); }
+      for (let i = 0; i < 5; i++) tree(x + int(3, 13), y + int(5, 13));
+    }),
+    block: () => place(12, 9, (x, y) => {
+      add('panel', x + 1, y, 10, 3); doors(x + 1, y);
+      if (R() < .6) parking(x + int(1, 3), y + 5, 8); else { add('carpet', x + 2, y + 6, 2, 1); add('swing', x + 6, y + 6, 2, 1); tree(x + 5, y + 7); tree(x + 9, y + 6); }
+    }),
+    dachas: () => { const k = int(1, 3); return place(k * 7, 7, (x0, y) => {
+      for (let q = 0; q < k; q++) {
+        const x = x0 + q * 7;
+        for (let i = 0; i < 6; i++) add('fence', x + i, y); for (let j = 1; j < 6; j++) if (j !== 5) add('fence', x, y + j, 1, 1, 1);
+        add('dacha', x + 1, y + 1, 3, 3); area(surf, x + 2, y + 4, 1, 3, 2, lawn); area(surf, x + 4, y + 1, 2, 3, 3, lawn);
+        if (R() < .5) tree(x + 5, y + 5); if (R() < .4) add('swan', x + 1, y + 5, 1, 1, 0, P); else if (R() < .5) add('car', x + 3, y + 5, 2, 1);
+      }
+    }); },
+    garages: () => { const k = int(3, 6); return place(k * 2, 5, (x, y) => {
+      area(surf, x, y + 2, k * 2, 3, 8, lawn);
+      for (let i = 0; i < k; i++) if (R() < .9) add('garage', x + i * 2, y, 2, 2);
+      if (R() < .7) add('car', x + int(0, k * 2 - 2), y + 3, 2, 1); if (R() < .6) add('tyres', x + int(0, k * 2 - 1), y + 2, 1, 1, 0, P);
+    }); },
+    // огороженная бетонным забором стройка с воротами
+    site: () => { const w = int(9, 13), h = int(8, 10); return place(w, h, (x, y) => {
+      const gate = int(2, w - 5), hole = int(2, h - 4);
+      for (let i = 0; i < w; i++) { add('wall', x + i, y); if (i < gate || i > gate + 2) add('wall', x + i, y + h - 1); }
+      for (let j = 1; j < h - 1; j++) { if (j < hole || j > hole + 1) add('wall', x, y + j, 1, 1, 1); add('wall', x + w - 1, y + j, 1, 1, 1); }
+      area(surf, x + 1, y + 1, w - 2, h - 2, 8, lawn);
+      add('digger', x + 2, y + 2, 3, 2); add('pipes', x + w - 4, y + 2, 2, 2); add('car', x + w - 4, y + h - 3, 2, 1);
+    }); },
+    park: () => place(14, 12, (x, y) => {
+      const px = x + 7, py = y + 5;
+      for (let j = y + 1; j < y + 10; j++) for (let i = x + 2; i < x + 12; i++) if (Math.hypot(i + .5 - px, (j + .5 - py) * 1.3) < 2.6 + 2 * nz(i / 2, j / 2)) both(grid, i, j, 2);
+      for (let i = 0; i < 14; i++) if (i % 3 === 1) { add('bench', x + i, y + 10, 1, 1, 2, P); tree(x + i, y); } else if (i % 6 === 0) add('lamp', x + i, y + 10, 1, 1, 0, P);
+      area(surf, x, y + 11, 14, 1, 2, lawn);
+      for (let i = 0; i < 9; i++) tree(x + int(0, 13), y + int(0, 9));
+    }),
+    // теплотрасса: под дугами можно пройти
+    pipe: () => { const n = int(2, 4), L = n * 5 + 2, hor = R() < .5; return place(hor ? L : 1, hor ? 1 : L, (x, y) => {
+      for (let i = 0; i < L;) { const a = i % 5 === 2, w = a ? 3 : 1; add(a ? 'arch' : 'pipe', hor ? x + i : x, hor ? y : y + i, hor ? w : 1, hor ? 1 : w, hor ? 0 : 1, { pass: a }); i += w; }
+    }); },
+    // ремонт водопровода: раскопанная траншея с трубой
+    trench: () => place(8, 4, (x, y) => {
+      area(surf, x, y, 8, 4, 8, lawn); add('trench', x + 1, y + 1, 4, 2); add('digger', x + 5, y + 1, 3, 2);
+      add('barrier', x, y + 1, 1, 2, 1); add('cone', x + 2, y + 3, 1, 1, 0, P); add('cone', x + 4, y, 1, 1, 0, P);
+    }, true),
+    parking: () => { const w = int(6, 10); return place(w, 4, (x, y) => parking(x, y, w), true); },
+    lenin: () => place(6, 6, (x, y) => {
+      area(surf, x, y, 6, 6, 7); area(grid, x, y, 6, 6, 3); add('lenin', x + 2, y + 2, 2, 2, 0, { road: true });
+      for (const i of [0, 5]) { add('bench', x + i, y + 2, 1, 1, i ? 3 : 1, { road: true, pass: true }); add('lamp', x + i, y + 4, 1, 1, 0, { road: true, pass: true }); }
+    }, true),
+  };
+  if (!square && !LOTS.lenin()) return null;
+  // обязательное в каждой карте, потом случайная добавка, пока есть место
+  if (!LOTS.court() | !LOTS.parking() | !LOTS.trench() | !LOTS.block()) return null;
+  if (!(LOTS.site() | LOTS.dachas())) return null; // без заборов нельзя
+  LOTS.pipe(); LOTS.garages();
+  for (let k = 0; k < 16; k++) LOTS[pick(['court', 'block', 'block', 'dachas', 'dachas', 'garages', 'park', 'pipe', 'parking', 'site'])]();
+
+  // --- вдоль дорог: ремонт, машины у обочины, фонари и тополя ---
+  let works = 0;
+  for (let k = 0; k < 80 && works < 2; k++) {
+    const r = pick(roads), i = int(14, r.length - 15), [x, y] = r[i], dx = r[i + 1][0] - x, dy = r[i + 1][1] - y;
+    if (Math.hypot(x - C, y - C) < sr + 5 || Math.min(x, y, N - x, N - y) < 7) continue;
+    const s = pick([-1, 1]), px = Math.round(x - dy * 2 * s), py = Math.round(y + dx * 2 * s);
+    if (!add('repair', px - 1, py - 1, 2, 2, Math.abs(dx) > Math.abs(dy) ? 0 : 1, { road: true })) continue;
+    works++;
+    for (const [i, j] of [[-2, -1], [1, 0], [0, 1], [-1, -2]]) add('cone', px + i, py + j, 1, 1, 0, { road: true, pass: true });
+  }
+  if (!works) return null;
+  for (const r of roads) for (let i = 6, k = 0; i < r.length - 6; i += 9, k++) {
+    const [x, y] = r[i], dx = (r[i + 1][0] - x) * 2, dy = (r[i + 1][1] - y) * 2; // единичный вектор вдоль дороги
+    for (const s of [-1, 1]) {
+      const px = x - dy * 2.9 * s, py = y + dx * 2.9 * s, fx = Math.floor(px), fy = Math.floor(py);
+      if (surf[fy * N + fx] === 0) { if ((k + (s > 0)) % 2) add('lamp', fx, fy, 1, 1, Math.atan2(x - px, y - py) / (Math.PI / 2), P); else if (R() < .7) add(pick(['poplar', 'poplar', 'bare']), fx, fy); }
+    }
+    if (R() < .3 && Math.max(Math.abs(dx), Math.abs(dy)) > .98) { const h = Math.abs(dx) > .9, s = pick([-1, 1]); add('car', Math.floor(x - dy * 1.4 * s) - (h ? 1 : 0), Math.floor(y + dx * 1.4 * s) - (h ? 0 : 1), h ? 2 : 1, h ? 1 : 2, h ? 0 : 1, { road: true }); }
+  }
+  for (let i = 0; i < 40; i++) { const x = int(4, N - 9), y = int(4, N - 9), h = R() < .5; if (fits(x, y, h ? 5 : 1, h ? 1 : 5)) for (let k = int(3, 5); k--;) add(i % 2 ? 'wall' : 'fence', h ? x + k : x, h ? y : y + k, 1, 1, h ? 0 : 1); }
+  for (let i = 0; i < 90; i++) { const x = int(2, N - 3), y = int(2, N - 3); if (surf[y * N + x] === 0) i % 6 === 5 ? add('bush', x, y, 1, 1, 0, P) : tree(x, y); }
+
+  // --- край посёлка: дальше не пройти, на выездах бетонные блоки ---
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const d = Math.min(x, y, N - 1 - x, N - 1 - y); if (d >= 2) continue;
+    if (surf[y * N + x] === 9 && d === 1) props.push(['block', x, y, 1, 1, y === 1 || y === N - 2 ? 0 : 1]);
+    grid[y * N + x] = 1;
+  }
+
+  // Всё важное должно быть достижимо пешком
+  const starts = [S, [N - 3 - S[0], N - 3 - S[1]]], seen = new Uint8Array(N * N), q = [(S[1] + 1) * N + S[0] + 1]; seen[q[0]] = 1;
+  while (q.length) { const c = q.pop(); for (const d of [1, -1, N, -N]) if (!solid(grid[c + d]) && !seen[c + d]) { seen[c + d] = 1; q.push(c + d); } }
+  if (!seen[(starts[1][1] + 1) * N + starts[1][0] + 1] || !res.every(r => seen[(r[1] + 2) * N + r[0] + 2])) return null;
+  const short = l => l.map(p => p.map(n => +n.toFixed(2)));
+  return { N, seed, grid, surf, props, res, starts, roads: roads.map(short), tracks: tracks.map(short) };
 }
