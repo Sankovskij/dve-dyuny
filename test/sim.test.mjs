@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { genMap } from '../src/map.js';
 import { Sim } from '../src/sim.js';
 import { MODELS } from '../src/models.js';
-import { BONUS, DEF, DUMP, FACS, INCOME, TALK, WORDS } from '../src/defs.js';
+import { AGGRO, BONUS, DEF, SIGHT, SIZES, DUMP, FACS, INCOME, NPC, TALK, WORDS } from '../src/defs.js';
 
 // пустырь в центре карты: бои не зависят от застройки
 const arena = () => { const m = genMap(3); m.grid.fill(0); m.posts = []; m.tram = null; return m; };
@@ -26,6 +26,11 @@ if (part !== 'game') {
 if (part !== 'game')
 // карта: равные условия, далёкие свалки, всё обязательное на месте, повторов нет
 {
+  for (const { N } of SIZES.slice(1)) for (let seed = 1; seed <= 60; seed++) { // большие карты
+    const m = genMap(seed, N), p = new Sim(m).path; assert.equal(m.N, N); assert(m.posts.some(p => p.k === 'granny'), 'бабка есть'); assert(m.res.length >= 8);
+    for (let i = 0; i < N * N; i++) assert.equal(m.grid[i], m.grid[N * N - 1 - i], 'карта симметрична');
+    for (const [x, y] of m.starts) for (const r of m.res) { const q = p.find(...p.nearestFree(x + 1.5, y + 3.5), r[0] + 2, r[1] + 2, r[0] + 2, r[1] + 2, 0).at(-1); assert(q && Math.hypot(q[0] - r[0] - 2, q[1] - r[1] - 2) < 1.5, `до свалки можно дойти, карта ${seed}, ${N}`); }
+  }
   const looks = new Set(), often = {}, trams = [0, 0, 0];
   for (let seed = 1; seed <= 300; seed++) {
     const m = genMap(seed), { grid, N, res, starts } = m, has = t => m.props.some(p => p[0] === t);
@@ -36,7 +41,8 @@ if (part !== 'game')
       const a = walk(0, r), b = walk(1, r), lo = Math.min(a, b);
       if (i < 2) assert(lo < 14 && r[2] === DUMP.home, 'домашняя свалка рядом'); else assert(lo > 16, `ничья свалка далеко: ${lo}, карта ${seed}`);
     });
-    for (const t of ['lenin', 'bare', 'lamp']) assert(has(t), `${t} есть на карте ${seed}`);
+    assert(m.posts.some(p => p.k === 'granny'), 'бабка есть на карте ' + seed);
+    for (const t of ['lenin', 'bare', 'lamp', 'dacha']) assert(has(t), `${t} есть на карте ${seed}`);
     for (const t of ['school', 'church', 'ruin', 'hotel', 'brutal', 'panel', 'dacha', 'digger']) if (has(t)) often[t] = (often[t] || 0) + 1;
     trams[m.tram?.n || 0]++;
     // рельсы: замкнуты, зеркальны, ничем не загорожены, далеко от баз
@@ -46,7 +52,7 @@ if (part !== 'game')
   }
   assert.equal(looks.size, 300, 'карты не повторяются');
   console.log('есть на картах, из 300:', often, 'трамваев 0/1/2:', trams.join('/'));
-  for (const t of ['school', 'church', 'ruin', 'hotel', 'brutal', 'panel', 'dacha', 'digger']) assert(often[t] > 30 && (t === 'panel' || often[t] < 300), t + ' бывает, но не всегда');
+  for (const t of ['school', 'church', 'ruin', 'hotel', 'brutal', 'panel', 'dacha', 'digger']) assert(often[t] > 30 && (t === 'panel' || t === 'dacha' || often[t] < 300), t + ' бывает, но не всегда');
   assert(trams.every(n => n > 30));
 }
 if (part !== 'map') {
@@ -172,6 +178,51 @@ for (const k of ['cop', 'builder', 'priest']) {
     const f0 = q.food[0]; run(q, 150); dead += 12 - mine(q, 0, 'worker').length; trips += (q.food[0] - f0) / 10;
   }
   console.log(`трамвай сбил рабочих: ${dead} из ${all} за 2,5 минуты, ходок ${trips}`); assert(dead <= all * .1 && trips > all);
+}
+// местного бьют издалека, из-за границы участка: отвечает сразу, и напарник вместе с ним, потом оба возвращаются
+for (const k of ['builder', 'cop']) {
+  let n = 0;
+  for (let seed = 1; n < 12; seed++) {
+    const s = new Sim({ ...genMap(seed), tram: null }), u = [...s.all('unit')].find(e => e.type === k); if (!u) continue;
+    const p = [...Array(24)].map((_, i) => [u.x + Math.cos(i / 24 * 6.28) * 6.3, u.y + Math.sin(i / 24 * 6.28) * 6.3]).find(q => s.path.free(...q) && !s.within(u, { x: q[0], y: q[1] })); if (!p) continue;
+    const v = s.addUnit('gop_ranged', 0, ...p), mate = u.post.us.find(m => m !== u); v.hp = 1e5; n++;
+    s.command(0, { c: 'attack', ids: [v.id], t: u.id }); while (!s.shots.length && s.tick < 200) s.step();
+    assert(s.shots.length); assert.equal(u.hp, DEF[k].hp); assert.equal(u.ord?.t, v.id, k + ' отвечает, пока кирпич ещё летит, карта ' + seed); assert.equal(mate.ord?.t, v.id, 'напарник вступился');
+    s.remove(v); run(s, 25); if (u.post.zone) { const [x, y, w, h] = u.post.zone; for (const m of u.post.us) assert(m.x > x - .5 && m.y > y - .5 && m.x < x + w + .5 && m.y < y + h + .5, 'вернулся на стройку, карта ' + seed); }
+  }
+}
+// вместо убитых местных приходят новые: бабки, строители, полиция. Рядом с игроком не появляются
+{
+  const w = NPC.back; assert(w.granny < w.builder && w.builder < w.cop);
+  let m; for (let seed = 1; !m; seed++) { const q = genMap(seed); if (['granny', 'builder', 'cop', 'priest'].every(k => q.posts.some(p => p.k === k))) m = { ...q, tram: null }; }
+  const s = new Sim(m), n = () => { const c = {}; for (const u of s.all('unit')) c[u.type] = (c[u.type] || 0) + 1; return c; }, all = n();
+  for (const u of [...s.all('unit')]) s.remove(u); assert.deepEqual(n(), {});
+  run(s, w.granny + 2); assert.deepEqual(n(), { granny: all.granny }); run(s, w.builder - w.granny); assert.deepEqual(n(), { granny: all.granny, builder: all.builder });
+  run(s, w.cop - w.builder + 5); assert.deepEqual(n(), all, 'вернулись все, и лишних нет');
+  const from = [...s.all('unit')].filter(u => u.type === 'cop').map(u => [u, u.x, u.y]); run(s, 40); assert(from.every(([u, x, y]) => Math.hypot(u.x - x, u.y - y) > 2), 'новый патруль ходит');
+  const g = [...s.all('unit')].find(u => u.type === 'granny'), spot = g.post.spots[0]; for (const u of [...s.all('unit')]) if (u !== g && u.o === 3) { s.remove(u); } s.remove(g); s.lost = s.lost.filter(l => l.u === g);
+  const v = s.addUnit('gop_melee', 0, ...s.path.nearestFree(...spot)); run(s, w.granny + 20); assert(!s.ents.has(g.post.us[0].id), 'при игроке не появляется');
+  s.remove(v); run(s, 3); assert(s.ents.has(g.post.us[0].id), 'ушёл — появилась');
+}
+// туман войны: чужих видно только рядом со своими, увиденный дом запоминается, без тумана видно всё
+{
+  assert(SIGHT.unit > AGGRO && SIGHT.unit > DEF.gop_ranged.range + 1);
+  const m = { ...genMap(5), tram: null }, s = new Sim(m, ['gop', 'goth'], true), foe = mine(s, 1, 'base')[0], has = (o, e) => s.snapFor(o).e.some(q => q[0] === e.id);
+  const u = s.addUnit('goth_melee', 1, ...s.path.nearestFree(foe.cx, foe.cy + 4));
+  assert(!has(0, foe) && !has(0, u) && has(1, foe) && has(1, u)); assert([...s.all('unit')].filter(e => e.o === 3).some(e => !has(0, e)), 'местные тоже в тумане');
+  assert.equal(s.snapFor(0).e.filter(q => q[2] === 2).length, m.res.length, 'свалки видно всегда'); assert.equal(s.snapFor(0).f[1], 0);
+  s.command(0, { c: 'attack', ids: [], t: u.id });
+  const spy = s.addUnit('gop_worker', 0, ...s.path.nearestFree(foe.cx, foe.cy + 7)); s.stepFog(); assert(has(0, foe) && has(0, u));
+  const c = s.path.nearestFree(...m.starts[0].map(v => v + 5)); [spy.x, spy.y] = c; s.stepFog(); assert(has(0, foe), 'дом запомнился'); assert(!has(0, u));
+  foe.hp = 7; assert.notEqual(s.snapFor(0).e.find(q => q[0] === foe.id)[10], 7, 'но таким, каким его видели');
+  s.addPlace('goth_eco', 1, ...(() => { for (let y = 5; ; y++) for (let x = 5; x < 70; x++) if (Math.hypot(x - foe.x, y - foe.y) > 20 && [0, 1, 2].every(j => [0, 1, 2].every(i => !s.blocked[(y + j) * s.N + x + i]))) return [x, y]; })()); // чтобы партия не кончилась
+  s.fx = []; s.remove(foe); assert.equal(s.fxFor(0, s.fx).length, 0); assert.equal(s.fxFor(1, s.fx).length, 1); assert(has(0, foe), 'о сносе в тумане не узнал');
+  [spy.x, spy.y] = [foe.cx, foe.cy]; s.stepFog(); assert(!has(0, foe), 'пришёл и увидел, что дома нет');
+  // цель ушла в туман — преследователь теряет её
+  const a = s.addUnit('gop_melee', 0, ...c), far = s.addUnit('goth_melee', 1, ...s.path.nearestFree(c[0] + 5, c[1] + 2)); s.stepFog(); s.command(0, { c: 'attack', ids: [a.id], t: far.id }); assert.equal(a.ord.k, 'attack');
+  [far.x, far.y] = s.path.nearestFree(foe.cx, foe.cy + 5); s.remove(spy); s.stepFog(); s.stepUnit(a); assert.equal(a.ord.k, 'amove');
+  s.over = 0; assert.equal(s.snapFor(1).e.length, s.snapshot().e.length, 'после конца видно всё');
+  const open = new Sim(m); assert.equal(open.snapFor(0).e.length, open.snapshot().e.length, 'в тренировке тумана нет');
 }
 // снимок говорит, к какой стройке идёт рабочий
 {

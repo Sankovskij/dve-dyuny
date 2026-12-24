@@ -1,5 +1,6 @@
 // Стенд баланса. node test/balance.mjs [боёв на клетку] [партий на пару]
 // 1) бои на равную сумму, 2) целые партии двух одинаковых ботов: добыча, стройка, найм, атаки.
+// Размер карты для партий: SIZE=100 перед командой.
 // Примерить числа без правки defs.js: TUNE='{"gop_melee":{"dmg":18},"tune":{"rush":1.2}}' node test/balance.mjs
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { availableParallelism } from 'node:os';
@@ -38,7 +39,7 @@ export function duelScore(A, B, budget, swap, mix = any([.4, .6, .8, 1])) {
   const r = worth(0) - worth(1); return swap ? -r : r;
 }
 export function match(A, B, swap, seed) {
-  const s = new Sim(genMap(seed), swap ? [B, A] : [A, B]), st = [style(), style()], bots = [0, 1].map(o => new Bot(s, o, st[o]));
+  const s = new Sim(genMap(seed, +process.env.SIZE || 80), swap ? [B, A] : [A, B]), st = [style(), style()], bots = [0, 1].map(o => new Bot(s, o, st[o]));
   while (s.over < 0 && s.tick < 20 * 60 * 30) { if (s.tick % 20 === 0) for (const b of s.tick % 40 ? bots : [bots[1], bots[0]]) b.think(); s.step(); }
   const r = s.over < 0 ? .5 : s.over ? 0 : 1; if (swap) st.reverse();
   return { r: swap ? 1 - r : r, min: s.tick / 1200, st };

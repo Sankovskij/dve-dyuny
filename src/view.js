@@ -2,7 +2,7 @@
 import { DEF, TYPES, TICK } from './defs.js';
 
 export class View {
-  constructor(delay) { this.delay = delay; this.buf = []; this.off = null; this.ents = new Map(); this.list = []; this.food = [0, 0]; this.drops = []; this.fxq = []; this.fx = []; this.gone = []; }
+  constructor(delay) { this.delay = delay; this.buf = []; this.off = null; this.ents = new Map(); this.list = []; this.food = [0, 0]; this.drops = []; this.fxq = []; this.fx = []; this.gone = []; this.died = new Set(); }
   push(s, now) {
     s.at = s.t * TICK;
     const o = s.at - now;
@@ -10,7 +10,7 @@ export class View {
     s.map = new Map(s.e.map(a => [a[0], a]));
     if (this.buf.length && s.t < this.buf.at(-1).t) this.buf.length = 0;
     this.buf.push(s); if (this.buf.length > 30) this.buf.shift();
-    this.food = s.f; this.last = s; if (s.x) this.fxq.push(...s.x); if (this.fxq.length > 400) this.fxq.splice(0, 200);
+    this.food = s.f; this.last = s; if (s.x) for (const f of s.x) if (f[1] === 'x') this.died.add(f[2]); else this.fxq.push(f); if (this.fxq.length > 400) this.fxq.splice(0, 200);
   }
   update(now) {
     const b = this.buf; if (!b.length) return this.list;
@@ -37,8 +37,8 @@ export class View {
       }
       ents.set(e.id, e); list.push(e);
     }
-    for (const [id, e] of this.ents) if (!ents.has(id) && e.o !== 2) this.gone.push(e);
-    if (this.gone.length > 100) this.gone.length = 0;
+    for (const [id, e] of this.ents) if (!ents.has(id) && this.died.delete(id)) this.gone.push(e); // остальные не погибли, а ушли в туман
+    if (this.gone.length > 100) this.gone.length = 0; if (this.died.size > 600) this.died.clear();
     this.ents = ents; return this.list = list;
   }
 }

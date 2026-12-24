@@ -3,11 +3,11 @@ import { UI } from './ui.js';
 import { View } from './view.js';
 import { Sim } from './sim.js';
 import { genMap } from './map.js';
-import { BONUS, DEF, FACS, FACTIONS, INCOME, TICK, WORDS, canPlace } from './defs.js';
+import { BONUS, DEF, FACS, FACTIONS, INCOME, SIZES, TICK, WORDS, canPlace } from './defs.js';
 import { HostLink, GuestLink, cleanCode } from './net.js';
 
 const $ = s => document.querySelector(s);
-const anyFac = () => FACS[Math.floor(Math.random() * 3)], newMap = () => genMap((Math.random() * 1e9) | 0);
+const anyFac = () => FACS[Math.floor(Math.random() * 3)], newMap = size => genMap((Math.random() * 1e9) | 0, size);
 const MAC = /Mac/.test(navigator.platform);
 
 // Часы в отдельном потоке: игра не замирает, когда создатель сессии свернул окно.
@@ -22,7 +22,7 @@ class Game {
   constructor() {
     this.r = new Renderer($('#c')); this.sel = []; this.groups = {}; this.keys = new Set(); this.mouse = { x: innerWidth / 2, y: innerHeight / 2, in: false };
     this.me = 0; this.mode = 'lobby';
-    this.fac = 'gop'; this.host(new Sim(newMap(), [anyFac(), anyFac()])); // за меню живёт настоящая карта
+    this.fac = 'gop'; this.size = 80; this.host(new Sim(newMap(this.size), [anyFac(), anyFac()])); // за меню живёт настоящая карта
     this.r.dist = 27;
     this.ui = new UI(this); this.ui.setMap(this.map);
     this.input();
@@ -32,7 +32,7 @@ class Game {
     const loop = () => { requestAnimationFrame(loop); this.frame(); }; loop();
   }
   // --- запуск ---
-  host(sim) { this.sim = sim; this.map = sim.map; this.facs = sim.facs; this.netFx = []; this.view = new View(TICK * 1.5); this.r.setMap(this.map); this.view.push(sim.snapshot(), performance.now()); }
+  host(sim) { this.sim = sim; this.map = sim.map; this.facs = sim.facs; this.netFx = []; this.view = new View(TICK * 1.5); this.r.setMap(this.map); this.view.push(sim.snapFor(0), performance.now()); }
   enter(me, mode) {
     this.me = me; this.mode = mode; this.sel = []; this.groups = {}; this.place = null; this.aim = false; this.ended = false; $('#over2').hidden = $('#giveupbox').hidden = true; $('#giveup').hidden = false;
     this.r.onCard = (x, y, name, c) => this.ui.float(x, y, name, c);
@@ -50,7 +50,7 @@ class Game {
     this.link = link; let begun = false;
     // Гость сразу после соединения присылает свою фракцию, и только тогда начинаем
     const hello = f => {
-      if (!begun) { begun = true; this.host(new Sim(newMap(), [this.fac, FACS.includes(f) ? f : 'gop'])); this.enter(0, 'host'); }
+      if (!begun) { begun = true; this.host(new Sim(newMap(this.size), [this.fac, FACS.includes(f) ? f : 'gop'], true)); this.enter(0, 'host'); }
       else this.ui.toast('Соперник вернулся');
       this.sendInit(); this.pause(null);
     };
@@ -60,11 +60,11 @@ class Game {
   sendInit() {
     const m = this.map; this.netFx = [];
     this.link.send({ k: 'i', N: m.N, seed: m.seed, grid: Array.from(m.grid).join(''), surf: Array.from(m.surf).join(''), props: m.props, starts: m.starts, roads: m.roads, tram: m.tram, tracks: m.tracks, facs: this.facs });
-    this.link.send(this.sim.snapshot());
+    this.link.send(this.sim.snapFor(1));
   }
   again() {
     if (this.mode === 'guest') { this.link.send({ k: 'again' }); return; }
-    this.host(new Sim(newMap(), this.facs)); if (this.mode === 'host') this.sendInit(); this.enter(0, this.mode);
+    this.host(new Sim(newMap(this.size), this.facs, this.mode === 'host')); if (this.mode === 'host') this.sendInit(); this.enter(0, this.mode);
   }
   startGuest(link) {
     this.link = link; this.sim = null; link.send({ k: 'h', f: this.fac });
@@ -99,9 +99,9 @@ class Game {
         this.sim.step(); this.next += TICK;
         if (this.mode !== 'lobby') for (const [o, m, x, y] of this.sim.events) if (o === this.me) this.notice(m, x, y); else this.link?.send({ k: 'e', m, x, y });
         this.sim.events.length = 0;
-        const s = this.sim.snapshot(), fx = this.sim.fx.splice(0);
-        if (this.mode === 'host') { this.netFx.push(...fx); if (this.sim.tick % 2 === 0 && this.link.sendSoft({ ...s, x: this.netFx })) this.netFx = []; }
-        s.x = fx; this.view.push(s, now);
+        const all = this.sim.snapshot(), fx = this.sim.fx.splice(0);
+        if (this.mode === 'host') { this.netFx.push(...this.sim.fxFor(1, fx)); if (this.sim.tick % 2 === 0 && this.link.sendSoft({ ...this.sim.snapFor(1, all), x: this.netFx })) this.netFx = []; }
+        this.view.push({ ...this.sim.snapFor(0, all), x: this.sim.fxFor(0, fx) }, now);
       }
     }
     if (now - this.beat > 1000) { this.beat = now; this.link?.beat(); $('#ping').textContent = this.mode === 'solo' ? 'Тренировка' : this.link?.open ? `Связь ${this.link.ping} мс` : 'Нет связи'; }
@@ -255,6 +255,7 @@ class Game {
     for (const f of this.view.fx) r.effect(f, this.view.ents);
     for (const e of this.view.gone) { r.phase.delete(e.id); if (e.fx & 32) r.puff(e.x, .8, e.y, 14, 1.4, 0x6fb4ff); else if (e.s ? e.hp > 0 || e.prog > 0 : true) r.dead.push({ type: e.type, s: e.s, o: e.o, x: e.x, y: e.y, a: e.a, t: 0 }); }
     this.view.fx.length = this.view.gone.length = 0;
+    r.veil((this.mode === 'host' || this.mode === 'guest') && (this.view.last?.w ?? -1) < 0, list, this.me, dt);
     r.draw(list, new Set(this.sel.map(e => e.id)), dt, now, this.me);
     if (raw > .2) r.acc = r.frames = 0;
     if (this.mode !== 'lobby') {
@@ -312,7 +313,7 @@ function boot() {
     catch (x) { if (pending === l) lobbyError(x.message); }
   };
   $('#codein').oninput = e => { e.target.value = cleanCode(e.target.value); };
-  $('#solo').onclick = () => { g.host(new Sim(newMap(), [g.fac, FACS[(FACS.indexOf(g.fac) + 1) % 3]])); g.enter(0, 'solo'); };
+  $('#solo').onclick = () => { g.host(new Sim(newMap(g.size), [g.fac, FACS[(FACS.indexOf(g.fac) + 1) % 3]])); g.enter(0, 'solo'); };
   $('#again').onclick = () => g.again();
   // выбор фракции
   const box = $('#facs'), choose = f => { g.fac = f; try { localStorage.fac = f; } catch {} for (const b of box.children) b.setAttribute('aria-pressed', b.dataset.f === f); $('#trait').textContent = FACTIONS[f].trait; };
@@ -320,6 +321,11 @@ function boot() {
     const b = document.createElement('button'), im = document.createElement('img'), n = document.createElement('b'), c = document.createElement('span');
     b.type = 'button'; b.dataset.f = f; im.src = g.r.icons[f + '_melee0']; im.alt = ''; n.textContent = FACTIONS[f].name; c.textContent = FACTIONS[f].cur; b.append(im, n, c); b.onclick = () => choose(f); box.append(b);
   }
+  // размер карты: выбирает тот, кто создаёт игру
+  const sizes = $('#sizes'), resize = n => { g.size = n; try { localStorage.size = n; } catch {} for (const b of sizes.children) b.setAttribute('aria-pressed', +b.dataset.n === n); };
+  for (const { N, name } of SIZES) { const b = document.createElement('button'), t = document.createElement('b'), s = document.createElement('span'); b.type = 'button'; b.dataset.n = N; t.textContent = name; s.textContent = `${N}×${N}`; b.append(t, s); b.onclick = () => resize(N); sizes.append(b); }
+  let was; try { was = +localStorage.size; } catch {}
+  resize(SIZES.some(s => s.N === was) ? was : 80);
   let saved; try { saved = localStorage.fac; } catch {}
   choose(FACS.includes(saved) ? saved : 'gop');
   for (const b of document.querySelectorAll('.back')) b.onclick = () => { pending?.close(); pending = null; g.link = null; show('start'); };

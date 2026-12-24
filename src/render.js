@@ -3,6 +3,7 @@ import { Batch, makeMaterial, makeSign, MODELS } from './models.js';
 import { pose } from './poses.js';
 import { DEF, TYPES, FACS, FX, CARDS } from './defs.js';
 import { noise2, rng } from './map.js';
+import { look } from './fog.js';
 
 export const TEAM_CSS = ['#3f8cff', '#e8324a', '#8fae4e', '#f4f1ea']; // последний — местные
 const TEAM = TEAM_CSS.map(c => new THREE.Color(c));
@@ -17,13 +18,37 @@ const grass = (nz, x, y) => {
   return `hsl(${64 - dirt * 30} ${8 - dirt}% ${35 + q * 6 + dirt * 4}%)`;
 };
 
+// Туман войны: одна общая картинка «где видно», каждый материал сам притемняет себя по ней
+const FOG = { tVeil: { value: null }, veilOn: { value: 0 }, veilN: { value: 80 } };
+const veiled = m => {
+  if (m.userData.veil) return m;
+  const old = m.onBeforeCompile, key = m.customProgramCacheKey() + 'veil'; m.userData.veil = true;
+  m.customProgramCacheKey = () => key;
+  m.onBeforeCompile = (s, r) => {
+    old.call(m, s, r); Object.assign(s.uniforms, FOG);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vVeil;')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        { vec4 w = vec4(transformed, 1.0);
+          #ifdef USE_INSTANCING
+            w = instanceMatrix * w;
+          #endif
+          vVeil = (modelMatrix * w).xz; }`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vVeil; uniform sampler2D tVeil; uniform float veilOn, veilN;')
+      .replace('#include <fog_fragment>', `#include <fog_fragment>
+        { vec2 q = abs(vVeil - veilN * .5) - veilN * .5; // за забором видно хуже
+          float k = veilOn * (1.0 - texture2D(tVeil, vVeil / veilN).r * (1.0 - clamp(max(q.x, q.y) / 6.0, 0.0, 1.0)));
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(dot(gl_FragColor.rgb, vec3(.3, .59, .11))) * vec3(.36, .39, .46), k * .92); }`);
+  };
+  return m;
+};
+
 export class Renderer {
   constructor(canvas) {
     this.canvas = canvas;
     const r = this.r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
     this.ratio = Math.min(devicePixelRatio || 1, 2);
-    this.mat = makeMaterial(); this.matG = makeMaterial({}, .45);
+    this.mat = veiled(makeMaterial()); this.matG = veiled(makeMaterial({}, .45));
     this.cam = new THREE.PerspectiveCamera(32, 1, 1, 260);
     this.look = { x: 40, z: 40 }; this.dist = 34;
     this.icons = this.makeIcons();
@@ -68,6 +93,8 @@ export class Renderer {
   setMap(map) {
     const { N, grid, surf, props, seed } = map;
     this.N = N; this.map = map;
+    FOG.tVeil.value?.dispose(); this.lit = new Uint8Array(N * N); this.litK = new Float32Array(N * N); this.litAt = 0;
+    FOG.tVeil.value = new THREE.DataTexture(new Uint8Array(N * N * 4), N, N); FOG.tVeil.value.magFilter = FOG.tVeil.value.minFilter = THREE.LinearFilter; FOG.veilN.value = N; FOG.veilOn.value = 0;
     const sc = this.scene = new THREE.Scene();
     sc.fog = new THREE.Fog(SKY, 62, 125);
     this.sun = this.lights(sc, true);
@@ -87,17 +114,17 @@ export class Renderer {
     geo.computeVertexNormals();
     this.tex?.dispose();
     const tex = this.tex = new THREE.CanvasTexture(this.paint(map, nz, R)); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-    const ground = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: tex })); ground.receiveShadow = true; sc.add(ground);
+    const ground = new THREE.Mesh(geo, veiled(new THREE.MeshLambertMaterial({ map: tex }))); ground.receiveShadow = true; sc.add(ground);
     // Земля за забором: та же трава, что внутри, и на ней лежат тени
     const X = 60, W = N + X * 2; this.texOut?.dispose();
     const to = this.texOut = new THREE.CanvasTexture(this.paintOut(map, nz, rng(seed + 21), X)); to.colorSpace = THREE.SRGBColorSpace; to.anisotropy = 8; to.wrapS = to.wrapT = THREE.MirroredRepeatWrapping;
-    const om = new THREE.MeshLambertMaterial({ map: to }), F = 200;
+    const om = veiled(new THREE.MeshLambertMaterial({ map: to })), F = 200;
     for (const [x, y, w, h] of [[-F, -F, N + F * 2, F], [-F, N, N + F * 2, F], [-F, 0, F, N], [N, 0, F, N]]) {
       const g = new THREE.PlaneGeometry(w, h); g.rotateX(-Math.PI / 2); g.translate(x + w / 2, 0, y + h / 2);
       const p = g.attributes.position, uv = g.attributes.uv; for (let k = 0; k < p.count; k++) uv.setXY(k, (p.getX(k) + X) / W, 1 - (p.getZ(k) + X) / W);
       const m = new THREE.Mesh(g, om); m.receiveShadow = true; sc.add(m);
     }
-    this.water = new THREE.Mesh(new THREE.PlaneGeometry(N - 2, N - 2), new THREE.MeshLambertMaterial({ color: 0x56676c, emissive: 0x0e1416, transparent: true, opacity: .85 }));
+    this.water = new THREE.Mesh(new THREE.PlaneGeometry(N - 2, N - 2), veiled(new THREE.MeshLambertMaterial({ color: 0x56676c, emissive: 0x0e1416, transparent: true, opacity: .85 })));
     this.water.rotation.x = -Math.PI / 2; this.water.position.set(N / 2, -.2, N / 2); sc.add(this.water);
 
     // Посёлок: дачи, панельки, деревья, заборы
@@ -136,7 +163,7 @@ export class Renderer {
     // фонари горят: пятно света на земле и ореол у лампы
     if (!this.glowTex) { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d'), k = g.createRadialGradient(32, 32, 0, 32, 32, 32); for (let q = 0; q <= 1; q += .125) { const v = Math.round(255 * (1 - q) ** 2.6); k.addColorStop(q, `rgb(${v},${v},${v})`); } g.fillStyle = k; g.fillRect(0, 0, 64, 64); this.glowTex = new THREE.CanvasTexture(cv); this.glowTex.colorSpace = THREE.SRGBColorSpace; }
     for (const [size, h, tilt, color, opacity] of [[6.4, .05, -Math.PI / 2, 0xffb95a, .5], [1.7, 2.44, -.95, 0xffdc98, .8]]) {
-      const m = new THREE.InstancedMesh(new THREE.PlaneGeometry(size, size), new THREE.MeshBasicMaterial({ map: this.glowTex, color, opacity, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), Math.max(1, lamps.length)), o = new THREE.Object3D();
+      const m = new THREE.InstancedMesh(new THREE.PlaneGeometry(size, size), veiled(new THREE.MeshBasicMaterial({ map: this.glowTex, color, opacity, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })), Math.max(1, lamps.length)), o = new THREE.Object3D();
       lamps.forEach(([x, z], i) => { o.position.set(x, h, z); o.rotation.set(tilt, 0, 0); o.updateMatrix(); m.setMatrixAt(i, o.matrix); }); m.count = lamps.length; m.frustumCulled = false; m.renderOrder = 1; sc.add(m);
     }
     // лес вокруг посёлка
@@ -148,7 +175,7 @@ export class Renderer {
       const t = pick(['birch', 'poplar', 'bare', 'bare', 'apple']); put(t, px, py, R() * 6.3, .95 + R() * .6, LEAF[t] && pick(LEAF[t]));
     }
     for (let i = 0; i < 2600; i++) { const x = -14 + R() * (N + 28), y = -14 + R() * (N + 28); if (Math.max(-x, -y, x - N, y - N) > .4) put('tuft', x, y, R() * 6, .8 + R() * .9); }
-    for (let i = 0; i < 5200; i++) {
+    for (let i = 0; i < .8125 * N * N; i++) {
       const x = 1 + R() * (N - 2), y = 1 + R() * (N - 2);
       if (at(x | 0, y | 0) || sf(x | 0, y | 0)) continue;
       const k = nz(x / 6 + 9, y / 6); if (k > .72 && R() < .3) put('flower', x, y, 0, .8 + R() * .5, pick([0xd8d6cc, 0xc4b45c])); else if (k > .35 && R() < .5) put('tuft', x, y, R() * 6, .7 + R() * .8);
@@ -157,13 +184,14 @@ export class Renderer {
     for (const t in list) for (const part of Object.values(list[t].reduce((m, q) => { (m[`${q[0] / 20 | 0},${q[1] / 20 | 0}`] ||= []).push(q); return m; }, {}))) {
       const b = new Batch(t, part.length, this.matG, !['tuft', 'flower'].includes(t), true);
       for (const [x, z, ry, k, cl, sy] of part) b.add(x, 0, z, ry, k, cl === undefined ? null : c.set(cl), null, sy ?? k);
-      b.end(); b.mesh.computeBoundingSphere(); b.mesh.frustumCulled = true; sc.add(b.obj);
+      b.end(); b.mesh.computeBoundingSphere(); b.mesh.frustumCulled = true; if (b.sign) veiled(b.sign.material); sc.add(b.obj);
     }
 
     // Подвижные объекты
     this.b = {};
     for (const t of TYPES) sc.add((this.b[t] = new Batch(t, DEF[t].kind === 'unit' ? 130 : t === 'dump' ? 24 : 84, this.mat, true, DEF[t].kind === 'building')).obj);
     for (const [t, n] of [['gop_carry', 110], ['goth_carry', 110], ['alco_carry', 110], ['scaffold', 60], ['spark', 300], ['brick', 80], ['card', 80], ['flask', 80], ['orb', 40], ['dot', 400], ['tram', 4]]) sc.add((this.b[t] = new Batch(t, n, this.mat)).obj);
+    for (const k in this.b) if (this.b[k].sign) veiled(this.b[k].sign.material);
     this.dead = []; this.shots = []; this.flashes = new Map(); this.ordered = 0;
 
     const flat = (g, m, n, ord) => { const q = new THREE.InstancedMesh(g, m, n); q.frustumCulled = false; q.renderOrder = ord; q.count = 0; q.setColorAt(0, c.set(0xffffff)); sc.add(q); return q; };
@@ -228,7 +256,7 @@ export class Renderer {
   }
   // Рисуем землю: вытоптанная трава, тропинки, асфальт с заплатками, стоянки, плитка, лужи и мусор
   paint({ N, grid, surf, roads, tracks, tram }, nz, R) {
-    const S = 2048, K = S / N, cv = document.createElement('canvas'); cv.width = cv.height = S; const g = cv.getContext('2d');
+    const S = Math.round(25.6 * N), K = S / N, cv = document.createElement('canvas'); cv.width = cv.height = S; const g = cv.getContext('2d');
     const sf = (x, y) => x < 0 || y < 0 || x >= N || y >= N ? -1 : surf[y * N + x];
     const cells = (s, fn) => { for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (surf[y * N + x] === s) fn(x, y, x * K, y * K); };
     const blob = (x, y, r, c) => { g.fillStyle = c; g.beginPath(); g.arc(x * K, y * K, r * K, 0, 7); g.fill(); };
@@ -282,7 +310,7 @@ export class Renderer {
       line(l, .16, '#2e2b2a'); line(l, .08, '#b9bcc0');
     }
     for (const r of roads) for (let i = 20; i < r.length; i += 46) { const [x, y] = r[i]; blob(x + .9, y + .3, .3, '#3c3d40'); blob(x + .9, y + .3, .22, '#55565a'); }
-    for (let i = 0; i < 2400; i++) {
+    for (let i = 0; i < .375 * N * N; i++) {
       const x = 2 + R() * (N - 4), y = 2 + R() * (N - 4); g.save(); g.translate(x * K, y * K); g.rotate(R() * 6);
       if (R() < .75) { g.fillStyle = '#c9c4b8'; g.fillRect(0, 0, 3.4, 1.4); g.fillStyle = '#a8763f'; g.fillRect(3.4, 0, 1.6, 1.4); } else { g.fillStyle = ['#a9aaa8', '#7b8a92', '#8d6b62', '#5f7560'][i % 4]; g.fillRect(0, 0, 2 + R() * 4, 2 + R() * 3); }
       g.restore();
@@ -340,6 +368,16 @@ export class Renderer {
     }
     return null;
   }
+
+  // --- туман войны: где видно, светлеет и темнеет плавно ---
+  veil(on, ents, me, dt) {
+    const was = FOG.veilOn.value; FOG.veilOn.value = on ? 1 : 0; if (!on) return;
+    const first = !was; if (first || (this.litAt -= dt) <= 0) { this.litAt = .15; look(this.N, this.lit, ents.filter(e => e.o === me)); }
+    const px = FOG.tVeil.value.image.data, k = first ? 1 : Math.min(1, dt * 5);
+    for (let i = 0; i < this.lit.length; i++) px[i * 4] = (this.litK[i] += (this.lit[i] - this.litK[i]) * k) * 255;
+    FOG.tVeil.value.needsUpdate = true;
+  }
+  get veilOn() { return FOG.veilOn.value > 0; }
 
   // --- кадр ---
   draw(ents, sel, dt, now, me) {

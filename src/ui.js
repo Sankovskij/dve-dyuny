@@ -32,13 +32,18 @@ export class UI {
     const built = new Uint8Array(map.N * map.N); for (const [t, px, py, w, h] of map.props) if (['dacha', 'panel', 'garage', 'lenin', 'church', 'ruin', 'hotel', 'brutal'].includes(t)) for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) built[(py + j) * map.N + px + i] = 1;
     map.grid.forEach((v, i) => im.data.set([...(built[i] ? home : map.surf[i] === 9 ? road : pal[v]), 255], i * 4)); x.putImageData(im, 0, 0);
     for (const [t, px, py] of map.props) if (t === 'school') { x.fillStyle = `rgb(${home})`; for (const q of [[0, 0, 3, 9], [8, 0, 3, 9], [3, 3, 5, 3]]) x.fillRect(px + q[0], py + q[1], q[2], q[3]); }
-    this.key = ''; this.pings = [];
+    this.key = ''; this.akey = null; this.pings = [];
     const f = FACTIONS[this.g.facs[this.g.me]]; $('#cur').textContent = f.cur; $('#curi').src = this.g.r.icons[this.g.facs[this.g.me]];
   }
   ping(x, y) { this.pings.push({ x, y, t: performance.now() }); }
   minimap() {
     const { map, view, me, r } = this.g, c = this.mc, S = this.mm.width, k = S / map.N;
     c.imageSmoothingEnabled = false; c.drawImage(this.base, 0, 0, S, S);
+    if (r.veilOn) { // туман войны
+      const v = this.fogC ||= document.createElement('canvas'); if (v.width !== map.N) v.width = v.height = map.N;
+      const x = v.getContext('2d'), im = x.createImageData(map.N, map.N); for (let i = 0; i < r.litK.length; i++) { im.data[i * 4 + 2] = 12; im.data[i * 4 + 3] = (1 - r.litK[i]) * 150; }
+      x.putImageData(im, 0, 0); c.drawImage(v, 0, 0, S, S);
+    }
     if (map.tram) { // рельсы пунктиром, составы красными полосками
       c.strokeStyle = '#2b2624'; c.lineWidth = 3; c.setLineDash([5, 3]); c.beginPath(); for (const [x, y] of map.tram.pts) c.lineTo(x * k, y * k); c.closePath(); c.stroke(); c.setLineDash([]);
       c.strokeStyle = '#ff5a3c'; c.lineWidth = 7;
@@ -105,7 +110,7 @@ export class UI {
       if (b.prog < 100) a.push({ k: 'KeyX', kn: 'X', label: 'Отменить стройку', hint: 'Вся еда вернётся', run: () => this.g.send({ c: 'cancel', t: b.id }) });
       else {
         DEF[b.type].trains.forEach((t, i) => a.push({ k: KEYS[i], kn: KN[i], label: DEF[t].name, hint: DEF[t].hint, cost: DEF[t].cost, icon: t, run: () => this.g.send({ c: 'train', t: b.id, u: t }) }));
-        if (b.q.length) a.push({ k: 'KeyX', kn: 'X', label: 'Отменить найм', hint: 'Последний в очереди', run: () => this.g.send({ c: 'cancel', t: b.id }) });
+        if (DEF[b.type].trains.length) a.push({ k: 'KeyX', kn: 'X', label: 'Отменить найм', hint: 'Последний в очереди', off: () => !this.g.sel[0]?.q?.length, run: () => this.g.send({ c: 'cancel', t: b.id }) });
       }
     }
     return a;
@@ -133,7 +138,7 @@ export class UI {
     const key = sel.map(e => e.id).join() + '|' + (one?.kind === 'building' ? `${one.prog < 100}${one.q}` : '');
     if (key !== this.key) {
       this.key = key;
-      const info = $('#info'), acts = $('#acts'); info.replaceChildren(); acts.replaceChildren(); this.live = null;
+      const info = $('#info'); info.replaceChildren(); this.live = null;
       if (one) {
         const tx = el('div', 'tx'); tx.append(el('h2', '', DEF[one.type].name), this.live = el('p'), this.hp = el('p', 'hp'));
         const im = this.icon(one.type, one.o); im.className = 'big'; info.append(im, tx);
@@ -146,6 +151,11 @@ export class UI {
         const by = new Map(); for (const e of sel) by.set(e.type, (by.get(e.type) || 0) + 1);
         for (const [t, c] of by) { const b = el('button', 'grp'); b.append(this.icon(t, me), el('b', '', c), el('span', '', DEF[t].name)); b.onclick = () => this.g.select(this.g.sel.filter(e => e.type === t)); info.append(b); }
       } else info.append(el('p', 'none', 'Щёлкните по своему человеку или дому. Рамкой можно выделить сразу нескольких.'));
+    }
+    // Кнопки не пересоздаём, когда меняется только очередь: иначе они выскакивают из-под мыши и быстрый щелчок теряется
+    const akey = sel.map(e => e.id).join() + '|' + (one?.kind === 'building' && one.prog < 100);
+    if (akey !== this.akey || !this.acts) {
+      this.akey = akey; const acts = $('#acts'); acts.replaceChildren();
       this.acts = this.actions();
       for (const a of this.acts) {
         const b = el('button', a.icon ? 'act' : 'act plain'); b.title = a.hint;
@@ -157,7 +167,8 @@ export class UI {
     if (one && this.live) this.live.textContent = (one.o === 1 - me ? 'Соперник. ' : one.o === LOCAL ? 'Местные. ' : '') + this.status(one);
     if (one && this.hp) this.hp.textContent = one.kind === 'resource' ? '' : `Здоровье ${one.hp} из ${DEF[one.type].hp}` + (one.kind === 'unit' ? `, урон ${DEF[one.type].dmg}` : '');
     if (one?.q?.length && this.prog) this.prog.style.width = one.tp + '%';
+    for (const a of this.acts) if (a.off) a.el.disabled = a.off();
     for (const a of this.acts) if (a.cost) a.el.classList.toggle('poor', food < a.cost);
   }
-  hotkey(code) { this.update(); const a = this.acts?.find(q => q.k === code); if (a) { a.run(); a.el.classList.add('hit'); setTimeout(() => a.el.classList.remove('hit'), 120); } return !!a; }
+  hotkey(code) { this.update(); const a = this.acts?.find(q => q.k === code); if (a && !a.el.disabled) { a.run(); a.el.classList.add('hit'); setTimeout(() => a.el.classList.remove('hit'), 120); } return !!a; }
 }
