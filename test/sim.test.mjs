@@ -47,6 +47,15 @@ if (part('kinds'))
     const d = m.posts.find(p => p.k === 'ded'); if (d) for (const [x, y] of d.route) assert(!solid(grid[(y | 0) * N + (x | 0)]), 'деду ничего не мешает, карта ' + seed);
   }
   for (const k of [...Object.keys(BIG).map(k => AS[k] || k), 'loco', 'crossing', 'plane', 'shell']) assert(seen.has(k), k + ' встречается');
+  let graves = 0; for (let seed = 1; seed <= 40; seed++) { // с кладбища можно выйти в обе стороны
+    const m = genMap(seed), l = m.posts.filter(p => p.say === 'grave'); if (!l.length) continue;
+    const p = new Sim({ ...m, posts: [], tram: null }).path, to = p.nearestFree(m.starts[0][0] + 1.5, m.starts[0][1] + 3.5);
+    for (const { box: [x, y] } of l) for (const row of [y - 1, y + 8]) for (const i of [4, 5]) {
+      graves++; const out = row < y ? row - 1 : row + 1; assert(p.free(x + i + .5, row + .5) && p.free(x + i + .5, out + .5), `ворота кладбища закрыты: ${seed}`);
+      const q = p.find(x + i + .5, out + .5, to[0] | 0, to[1] | 0, to[0] | 0, to[1] | 0, 0).at(-1); assert(q && Math.hypot(q[0] - to[0], q[1] - to[1]) < 1.5, `от ворот кладбища есть дорога: ${seed}`);
+    }
+  }
+  assert(graves > 0, 'кладбища бывают');
   console.log('разных наборов приметных мест:', sets.size, 'из', 30 * Object.keys(KINDS).length); assert(sets.size > 75);
 }
 if (part('map'))
@@ -91,6 +100,16 @@ for (const f of FACS) {
   for (let i = 0; i < 3; i++) s.command(0, { c: 'train', t: home.id, u: `${f}_worker` });
   assert.equal(home.q.length, 2); assert.equal(s.food[0], 0);
   run(s, 60); assert.equal(mine(s, 0, 'worker').length, 2); assert(s.food[0] >= 50, 'двое рабочих приносят добычу: ' + s.food[0]);
+}
+// рабочий без дела сам идёт за добычей; куда послали — там немного ждёт; без базы стоит молча; к дальним свалкам не ходит
+{
+  const s = new Sim({ ...genMap(5), posts: [], tram: null }), home = mine(s, 0, 'base')[0], u = s.spawn('gop_worker', home), d0 = home.rally.f;
+  run(s, 2); assert.equal(u.ord?.t, d0, 'пошёл на домашнюю свалку'); run(s, 40); assert(s.food[0] > 100, 'и носит добычу');
+  s.command(0, { c: 'stop', ids: [u.id] }); run(s, 4); assert(!u.ord, 'после «стоп» ждёт'); run(s, 2); assert.equal(u.ord?.k, 'gather');
+  const [x, y] = s.path.nearestFree(home.cx + 6, home.cy + 1); s.command(0, { c: 'move', ids: [u.id], x, y }); for (let i = 0; i < 400 && u.ord; i++) s.step();
+  run(s, 4); assert(!u.ord && Math.hypot(u.x - x, u.y - y) < 1, 'куда послали, там и ждёт'); run(s, 2); assert.equal(u.ord?.k, 'gather');
+  s.remove(s.ents.get(d0)); run(s, 6); assert(!u.ord, 'на дальнюю свалку сам не идёт');
+  u.carry = 5; s.remove(home); s.events.length = 0; run(s, 10); assert(!u.ord && !s.events.length, 'без базы стоит молча');
 }
 // экономика и стройка у каждой фракции
 for (const f of FACS) {

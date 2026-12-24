@@ -1,5 +1,5 @@
 // Симуляция. Работает только у создателя сессии; оба игрока видят её через снимки.
-import { DEF, TI, TYPES, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, CARRY, INCOME, AGGRO, RUSH, SPLASH, BONUS, STEAL, SIGHT, FACTIONS, FX, LOCAL, NPC, TALK, WORDS, TRAM, buildable, canPlace, solid } from './defs.js';
+import { DEF, TI, TYPES, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, CARRY, INCOME, AGGRO, RUSH, SPLASH, BONUS, STEAL, REST, SIGHT, FACTIONS, FX, LOCAL, NPC, TALK, WORDS, TRAM, buildable, canPlace, solid } from './defs.js';
 import { Pather } from './path.js';
 import { look } from './fog.js';
 
@@ -118,6 +118,17 @@ export class Sim {
     }
     return best;
   }
+  // Куда идти рабочему без дела: ближайшая добыча со свободным местом возле своей базы или рядом с ним самим.
+  // Дальше не ходит: по дороге к чужим свалкам лишних рабочих убивают местные.
+  freeWork(u) {
+    const bases = [...this.all('building')].filter(b => b.role === 'base' && b.o === u.o && b.prog >= 1);
+    let best = null, bd = 1e9;
+    if (bases.length) for (const e of this.ents.values()) if (e.s && this.isFood(e, u.o)) {
+      const d = Math.hypot(e.cx - u.x, e.cy - u.y);
+      if (d < bd && (d < REST.near || bases.some(b => Math.hypot(b.cx - e.cx, b.cy - e.cy) < REST.home)) && this.freeSlot(e, u) >= 0) { bd = d; best = e; }
+    }
+    return best;
+  }
   orderGather(u, id) {
     if (u.role !== 'worker' || u.ghost) return false;
     let t = this.ents.get(id);
@@ -150,7 +161,7 @@ export class Sim {
         else if (t && t.o !== o && t.o !== 2 && (t.s ? old || this.sees(o, t) : this.sees(o, t))) for (const u of units) { u.ord = { k: 'attack', t: t.id }; u.path = null; }
         break;
       }
-      case 'stop': for (const u of units) { u.ord = null; u.path = null; } break;
+      case 'stop': for (const u of units) { u.ord = null; u.path = null; u.rest = this.tick + REST.told / DT; } break;
       case 'gather': {
         const t = this.ents.get(c.t);
         if (!this.isFood(t, o)) break;
@@ -280,8 +291,13 @@ export class Sim {
         const t = this.acquire(u, AGGRO);
         if (t) u.ord = { k: 'attack', t: t.id, auto: true, hx: u.x, hy: u.y };
       }
+      if (!u.ord && u.role === 'worker' && !u.charmed && !u.ghost) { // рабочий без дела сам идёт за добычей
+        if (!u.rest) u.rest = this.tick + REST.free / DT;
+        else if (this.tick >= u.rest) { const t = this.freeWork(u); u.rest = this.tick + REST.again / DT; if (t) this.orderGather(u, t.id); }
+      }
       if (!u.ord) return;
     }
+    u.rest = 0;
     const o = u.ord;
     if (u.path?.length && this.tick % 10 === u.id % 10) { // застрял — ищем путь заново
       if (Math.hypot(u.x - u.lx, u.y - u.ly) < .25) { if (++u.stuck >= 3) { const n = (u.fails = (u.fails || 0) + 1); u.path = null; u.stuck = 0; if (n > 4) { u.fails = 0; u.ord = o.back || null; return; } } }
@@ -290,7 +306,7 @@ export class Sim {
     }
     if (o.k === 'move') {
       if (!u.path) this.goPoint(u, o.x, o.y);
-      if (this.walk(u)) { u.ord = null; u.path = null; }
+      if (this.walk(u)) { u.ord = null; u.path = null; u.rest = this.tick + REST.told / DT; }
     } else if (o.k === 'amove') {
       const t = this.tick % 5 === u.id % 5 && this.acquire(u, AGGRO);
       if (t) { u.ord = { k: 'attack', t: t.id, auto: true, back: o }; u.path = null; return; }
@@ -361,7 +377,7 @@ export class Sim {
       if (!u.path) this.goPoint(u, x, y);
       if (this.walk(u) && Math.hypot(x - u.x, y - u.y) > .35) {
         u.path = null;
-        if ((o.miss = (o.miss || 0) + 1) > 3) { u.ord = null; this.say(u.o, 'Рабочий не может дойти до еды'); }
+        if ((o.miss = (o.miss || 0) + 1) > 3) { u.ord = null; u.rest = this.tick + REST.lost / DT; this.say(u.o, 'Рабочий не может дойти до еды'); }
       }
       return;
     }

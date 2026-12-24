@@ -340,8 +340,9 @@ function attempt(seed, N, kind) {
       crowd.push({ k: 'fan', n: 4, box: [x + 1, y + 2, 14, 5], at: [x + 8, y + 4] });
     }),
     cemetery: () => place(12, 10, (x, y) => {
-      for (let i = 0; i < 12; i++) { add('railing2', x + i, y); if (i < 5 || i > 6) add('railing2', x + i, y + 9); } for (let j = 1; j < 9; j++) { add('railing2', x, y + j, 1, 1, 1); add('railing2', x + 11, y + j, 1, 1, 1); }
-      area(surf, x + 5, y + 1, 2, 9, 2, lawn);
+      for (let i = 0; i < 12; i++) if (i < 5 || i > 6) { add('railing2', x + i, y); add('railing2', x + i, y + 9); } // ворота с двух сторон
+      for (let j = 1; j < 9; j++) { add('railing2', x, y + j, 1, 1, 1); add('railing2', x + 11, y + j, 1, 1, 1); }
+      area(surf, x + 5, y, 2, 10, 2, lawn); area(keep, x + 5, y - 2, 2, 14, 1); // перед воротами ничего не растёт
       for (let j = 1; j < 9; j += 2) for (const i of [1, 3, 8, 10]) if (R() < .85) add(pick(['grave', 'grave', 'cross']), x + i, y + j); else add('bare', x + i, y + j);
       crowd.push({ k: 'granny', say: 'grave', n: 2, box: [x + 1, y + 1, 10, 8], at: [x + 6, y + 5] });
     }),
