@@ -77,6 +77,45 @@ STYLE.priest = {
   walk(p) { return [0, 0, sin(p) * .3, -.4 + sin(p * .8) * .6, .08, sin(p) * .1, sin(p) * .1, abs(cos(p)) * .04, 0]; }, // переваливается
   hit(s) { return [0, 0, swing(s, .5, -2.1), -1.9 * bump(s, 0, .95), swing(s, -.3, .3), 0, swing(s, -.6, .4), bump(s, .1, .8) * .14, -.15]; }, // выпускает магию из руки
 };
+STYLE.guard = { ...STYLE.cop, idle(t) { return [0, 0, .1, .1, .12 + sin(t * 1.1) * .05, sin(t * .5) * .05, 0, 0, .55 + sin(t * 1.1) * .12 - bump(t % 6, 4.6, 5.4) * .6]; } }; // клюёт носом и вздрагивает
+STYLE.gadalka = {
+  idle(t) { return [0, 0, -.9 - sin(t * 2.2) * .3, -1.2 + sin(t * 2.2) * .35, .1, sin(t * 1.4) * .08, sin(t * 1.1) * .35, 0, -.1]; }, // водит руками
+  walk(p) { const w = walk(p, .8, .8); return [w[0], w[1], -1.1 + w[2] * .4, -1.1 + w[3] * .4, .22, sin(p) * .08, sin(p) * .2, abs(cos(p)) * .07, -.15]; },
+  hit(s) { return [0, 0, swing(s, .4, -1.8), swing(s, .4, -1.8), .1, 0, 0, 0, 0]; },
+};
+STYLE.fizruk = {
+  idle(t) { const q = bump(t % 2, 0, 2); return t % 9 < 5 ? [-q * .7, -q * .7, -1.5, -1.5, .1, 0, 0, -q * .13, 0] : [0, 0, .1, -2.1 * bump(t % 9, 5, 7.6), 0, 0, 0, 0, -.15]; }, // приседает и свистит
+  walk(p) { const w = walk(p, 1, 1); return [w[0], w[1], -.6 + w[2] * .6, -.6 + w[3] * .6, .12, 0, sin(p) * .12, abs(cos(p)) * .1, 0]; },
+  hit(s) { return [-.3, .4, swing(1 - s, .3, -1.6), swing(s, .5, -1.7), .12, 0, swing(s, .8, -.8), 0, 0]; },
+};
+STYLE.fan = {
+  idle(t) { const j = max(0, sin(t * 6)) * (t % 5 < 3 ? 1 : 0); return [0, 0, -2.6 + sin(t * 6) * .3, -2.6 - sin(t * 6) * .3, 0, 0, sin(t * 1.3) * .3, j * .16, -.2]; }, // прыгает с шарфом
+  walk(p) { const w = walk(p, .8, .5); return [w[0], w[1], -2.3 + w[2] * .4, w[3], .1, sin(p) * .1, sin(p) * .2, abs(cos(p)) * .07, 0]; },
+  hit(s) { return [.3, -.3, -.8, swing(s, .8, -2), swing(s, -.2, .35), 0, swing(s, .8, -.7), 0, 0]; },
+};
+STYLE.mechanic = { ...STYLE.builder, idle(t) { return [0, 0, .1, -.7 + sin(t * 4) * .25 * bump(t % 5, 0, 3), .05, 0, sin(t * .8) * .25, 0, bump(t % 4, 1, 3) * .3]; } };
+STYLE.loader = {
+  idle(t) { return [0, 0, .1, .1, .12 + sin(t * 1.3) * .05, sin(t * .7) * .04, sin(t * .6) * .15, 0, .1]; },
+  walk(p) { const w = walk(p, .5, .3); return [w[0], w[1], -2.4, -2.4, .3, sin(p) * .1, sin(p) * .1, abs(cos(p)) * .04, .1]; }, // баул на плечах
+  hit(s) { return [-.3, .4, swing(s, -2.8, .1), swing(s, -2.8, .1), swing(s, -.3, .5), 0, 0, 0, 0]; },
+};
+STYLE.groom = {
+  idle(t) { const c = bump(t % 5, 1, 3); return [0, 0, .25, -.3 - c * 2.1, -c * .15, sin(t * 1.4) * .08, sin(t * .8) * .2, 0, -c * .35]; }, // пьёт из горла
+  walk(p) { const w = walk(p, .65, .6); return [...w, .02, sin(p * .5) * .12, sin(p) * .14, abs(cos(p)) * .05, 0]; },
+  hit(s) { return [-.3, .4, -.5, swing(s, .7, -1.9), swing(s, -.2, .35), 0, swing(s, .8, -.7), 0, 0]; },
+};
+STYLE.bride = {
+  idle(t) { return [0, 0, -.7, -.9 + sin(t * 1.7) * .15, 0, sin(t * 1.7) * .06, sin(t * .9) * .4, 0, 0]; }, // кружится с букетом
+  walk(p) { return [0, 0, sin(p) * .3 - .3, -.8, .1, sin(p) * .08, sin(p) * .18, abs(cos(p)) * .06, 0]; },
+  hit(s) { return [0, 0, -.5, swing(s, -2.7, .1), swing(s, -.2, .45), 0, swing(s, .7, -.6), 0, 0]; },
+};
+STYLE.seller = {
+  idle(t) { const c = t % 1.6, e = bump(c, 0, .8); return [0, 0, -.6, -.5 - e * 1.6, .03, 0, sin(t * .7) * .25, 0, -e * .1]; }, // семечки
+  walk(p) { const w = walk(p, .5, .5); return [...w, .1, sin(p) * .12, sin(p) * .2, abs(cos(p)) * .04, 0]; },
+  hit(s) { return [0, .2, -1, swing(s, -2.6, .1), swing(s, 0, .5), 0, swing(s, .7, -.7), 0, 0]; },
+};
+STYLE.railman = { ...STYLE.builder, idle(t) { return [0, 0, .1, -.6 - bump(t % 1.7, 0, .7) * .7, .18, 0, sin(t * .5) * .1, 0, .25]; } }; // простукивает рельс
+STYLE.ded = { idle(t) { return [0, 0, 0, 0, 0, sin(t * 30) * .008, 0, abs(sin(t * 24)) * .012, 0]; }, walk(p) { return [0, 0, 0, 0, sin(p * .7) * .02, sin(p * .5) * .025, 0, abs(sin(p)) * .03, 0]; }, hit() { return [0, 0, 0, 0, 0, 0, 0, 0, 0]; } }; // машина трясётся
 const work = t => [0, 0, -.7 - .5 * sin(t * 7), -1.3 - .9 * sin(t * 7), .22, 0, sin(t * 7) * .1, 0, .15]; // добыча и стройка
 const mix = (a, b, k) => k <= 0 ? a : k >= 1 ? b : a.map((v, i) => v + (b[i] - v) * k);
 

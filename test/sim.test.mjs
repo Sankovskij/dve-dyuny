@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { genMap } from '../src/map.js';
 import { Sim } from '../src/sim.js';
 import { MODELS } from '../src/models.js';
-import { AGGRO, BONUS, DEF, SIGHT, SIZES, DUMP, FACS, INCOME, NPC, TALK, WORDS } from '../src/defs.js';
+import { AGGRO, BIG, BONUS, DEF, KINDS, STEAL, solid, SIGHT, SIZES, DUMP, FACS, INCOME, NPC, TALK, WORDS } from '../src/defs.js';
 
 // пустырь в центре карты: бои не зависят от застройки
 const arena = () => { const m = genMap(3); m.grid.fill(0); m.posts = []; m.tram = null; return m; };
@@ -17,13 +17,37 @@ const spot = (s, type, o, near) => {
   }
 };
 const hire = (s, n) => { for (const o of [0, 1]) for (let i = 0; i < n; i++) { const b = mine(s, o, 'base')[0], u = s.spawn(`${s.facs[o]}_worker`, b); s.orderGather(u, b.rally.f); } };
-const part = process.argv[2]; // map или game, без аргумента — всё
-if (part !== 'game') {
+const only = process.argv[2], part = p => !only || only === p; // map, kinds, game, local или fight, без аргумента — всё
+if (part('map')) {
   // каждая модель собирается, и у каждого предмета карты она есть
   for (const k in MODELS) assert(!MODELS[k]().attributes.position.array.some(Number.isNaN), 'модель ' + k);
   for (let seed = 1; seed <= 100; seed++) for (const p of genMap(seed).props) assert(MODELS[p[0]], 'нет модели ' + p[0]);
 }
-if (part !== 'game')
+if (part('kinds'))
+// виды карт: каждый складывается, зеркален, проходим; приметные места выпадают вразнобой
+{
+  const seen = new Set(), sets = new Set(), many = {}, AS = { market: 'stall', gas: 'gaspumps', stadium: 'goal', cemetery: 'grave' };
+  for (let seed = 1; seed <= 60; seed++) { const k = genMap(seed).kind; many[k] = (many[k] || 0) + 1; }
+  assert.equal(Object.keys(many).length, Object.keys(KINDS).length, 'без выбора выпадают все виды');
+  for (const kind in KINDS) for (let seed = 1; seed <= 30; seed++) {
+    const m = genMap(seed + kind.length * 1000 + kind.charCodeAt(0), 80, kind), { grid, surf, N } = m, kinds = new Set(m.props.map(p => p[0])); assert.equal(m.kind, kind);
+    for (let i = 0; i < N * N; i++) { assert.equal(grid[i], grid[N * N - 1 - i]); assert.equal(surf[i], surf[N * N - 1 - i], 'покрытие симметрично'); }
+    for (const k of kinds) seen.add(k); sets.add(Object.keys(BIG).filter(k => kinds.has(AS[k] || k)).join());
+    for (const p of m.posts) { assert((p.mix || [p.k]).every(k => DEF[k] && NPC.back[k] && TALK[k])); assert(p.route || p.spots.length); }
+    assert(!(m.rails.length && m.tram), 'поезд и трамвай не пересекаются');
+    if (kind === 'prom') assert(kinds.has('factory') || kinds.has('boiler') || kinds.has('tank'));
+    if (kind === 'river') { // между игроками вода: без мостов не пройти, пешеходных мостов два
+      assert(surf.includes(10) && grid.includes(2)); const dry = grid.slice(), q = [], start = m.starts.map(([x, y]) => (y + 1) * N + x + 1);
+      for (let i = 0; i < N * N; i++) if (surf[i] === 10) dry[i] = 2;
+      const reach = g => { const s = new Set([start[0]]); q.push(start[0]); while (q.length) { const c = q.pop(); for (const d of [1, -1, N, -N]) if (!solid(g[c + d]) && !s.has(c + d)) { s.add(c + d); q.push(c + d); } } return s; };
+      assert(reach(grid).has(start[1])); const a = reach(dry); assert(a.has(start[1]), 'по дороге через реку тоже можно, карта ' + seed);
+    }
+    const d = m.posts.find(p => p.k === 'ded'); if (d) for (const [x, y] of d.route) assert(!solid(grid[(y | 0) * N + (x | 0)]), 'деду ничего не мешает, карта ' + seed);
+  }
+  for (const k of [...Object.keys(BIG).map(k => AS[k] || k), 'loco', 'crossing', 'plane', 'shell']) assert(seen.has(k), k + ' встречается');
+  console.log('разных наборов приметных мест:', sets.size, 'из', 30 * Object.keys(KINDS).length); assert(sets.size > 75);
+}
+if (part('map'))
 // карта: равные условия, далёкие свалки, всё обязательное на месте, повторов нет
 {
   for (const { N } of SIZES.slice(1)) for (let seed = 1; seed <= 60; seed++) { // большие карты
@@ -55,7 +79,7 @@ if (part !== 'game')
   for (const t of ['school', 'church', 'ruin', 'hotel', 'brutal', 'panel', 'dacha', 'digger']) assert(often[t] > 30 && (t === 'panel' || t === 'dacha' || often[t] < 300), t + ' бывает, но не всегда');
   assert(trams.every(n => n > 30));
 }
-if (part !== 'map') {
+if (part('game')) {
 // характер фракций: алкоголики дешевле, быстрее и слабее готов, готы — гопников
 for (const r of ['melee', 'ranged']) for (const k of ['hp', 'dmg', 'cost', 'time']) { const [a, g, p] = ['alco', 'goth', 'gop'].map(f => DEF[`${f}_${r}`][k]); assert(a <= g && g < p, `${r} ${k}: ${a} ${g} ${p}`); }
 // старт: ни одного юнита, денег ровно на двух рабочих, новички сами идут на свалку
@@ -119,6 +143,8 @@ for (const f of FACS) {
     run(s, 4); const n = list()[0]; assert(n, 'новый появился'); assert(Math.hypot(n.x - b.x, n.y - b.y) >= 14, 'в другом месте');
   }
 }
+}
+if (part('local')) {
 // местные: стоят поровну, базы не трогают, со своих мест не уходят, от полиции можно убежать
 {
   const n = { cop: [], builder: [], granny: [], priest: [] };
@@ -194,7 +220,7 @@ for (const k of ['builder', 'cop']) {
 // вместо убитых местных приходят новые: бабки, строители, полиция. Рядом с игроком не появляются
 {
   const w = NPC.back; assert(w.granny < w.builder && w.builder < w.cop);
-  let m; for (let seed = 1; !m; seed++) { const q = genMap(seed); if (['granny', 'builder', 'cop', 'priest'].every(k => q.posts.some(p => p.k === k))) m = { ...q, tram: null }; }
+  let m; for (let seed = 1; !m; seed++) { const q = genMap(seed); if (['granny', 'builder', 'cop', 'priest'].every(k => q.posts.some(p => p.k === k))) m = { ...q, posts: q.posts.filter(p => w[p.k] && ['granny', 'builder', 'cop', 'priest'].includes(p.k)), tram: null }; }
   const s = new Sim(m), n = () => { const c = {}; for (const u of s.all('unit')) c[u.type] = (c[u.type] || 0) + 1; return c; }, all = n();
   for (const u of [...s.all('unit')]) s.remove(u); assert.deepEqual(n(), {});
   run(s, w.granny + 2); assert.deepEqual(n(), { granny: all.granny }); run(s, w.builder - w.granny); assert.deepEqual(n(), { granny: all.granny, builder: all.builder });
@@ -204,6 +230,30 @@ for (const k of ['builder', 'cop']) {
   const v = s.addUnit('gop_melee', 0, ...s.path.nearestFree(...spot)); run(s, w.granny + 20); assert(!s.ents.has(g.post.us[0].id), 'при игроке не появляется');
   s.remove(v); run(s, 3); assert(s.ents.has(g.post.us[0].id), 'ушёл — появилась');
 }
+}
+if (part('fight')) {
+// новые местные: нападают на подошедших, кричат своё и отстают
+for (const k of ['guard', 'fizruk', 'fan', 'mechanic', 'loader', 'groom', 'bride', 'seller', 'railman']) {
+  let s, u; for (let seed = 1; !u; seed++) { s = new Sim({ ...genMap(seed), tram: null }); u = [...s.all('unit')].find(e => e.type === k && s.map.starts.every(([x, y]) => Math.hypot(x - e.x, y - e.y) > 16)); }
+  const v = s.addUnit('gop_worker', 0, ...s.path.nearestFree(u.x + .6, u.y)); v.stun = 1e9; run(s, 3); assert(v.hp < 70, k + ' нападает'); assert(s.fx.some(f => f[1] === 'w' && TALK[k].fight.includes(WORDS[f[3]])), k + ' кричит');
+}
+// гадалка: крадёт у рабочих, не дерётся, побитая отдаёт украденное
+{
+  let s, u; for (let seed = 1; !u; seed++) { const m = genMap(seed), p = m.posts.find(p => p.k === 'gadalka'); if (!p) continue; s = new Sim({ ...m, posts: [p], tram: null }); u = [...s.all('unit')][0]; if (s.map.starts.some(([x, y]) => Math.hypot(x - u.x, y - u.y) < 20)) u = null; }
+  const v = s.addUnit('gop_worker', 0, ...s.path.nearestFree(u.x + 4, u.y)); v.stun = 1e9; s.food[0] = 100; s.food[1] = 7;
+  run(s, 6); assert.equal(s.food[0], 100 - STEAL.take, 'украла один раз'); assert.equal(v.hp, 70, 'но не бьёт'); assert.equal(u.loot, STEAL.take);
+  assert.equal(s.fxFor(1, s.fx.filter(f => f[1] === 'z')).length, s.fog ? 0 : 1); const b = s.addUnit('goth_melee', 1, u.x, u.y); s.hurt(u, 1e4, b); assert.equal(s.food[1], 7 + STEAL.take, 'украденное досталось тому, кто побил');
+  s.food[0] = 0; run(s, NPC.back.gadalka + 30); assert.equal(s.food[0], 0, 'в минус не уводит');
+}
+// дед: проезжает весь круг, местных не давит, людей игрока сбивает
+{
+  let m; for (let seed = 1; !m; seed++) { const q = genMap(seed); if (q.posts.some(p => p.k === 'ded')) m = { ...q, tram: null }; }
+  const s = new Sim(m), d = [...s.all('unit')].find(u => u.type === 'ded'), far = new Set(), hp = [...s.all('unit')].filter(u => u.o === 3).map(u => [u, u.hp]);
+  for (let i = 0; i < 20 * 150; i++) { s.step(); far.add(Math.floor(d.at / d.post.L * 12)); } assert.equal(far.size, 12, 'весь круг'); assert(hp.every(([u, h]) => u.hp === h));
+  const p = d.post.route[(Math.floor(d.at / d.post.L * d.post.route.length) + 14) % d.post.route.length], v = s.addUnit('gop_melee', 0, ...p); for (const [u] of hp) if (u !== d) s.remove(u); v.stun = 1e9; run(s, 5); assert(v.hp < DEF.gop_melee.hp && v.hp >= DEF.gop_melee.hp - DEF.ded.dmg * 2, 'сбил, но не насмерть');
+}
+// ночью видно хуже, но дальше, чем бойцы лезут в драку
+assert(SIGHT.unit * SIGHT.night > AGGRO && SIGHT.unit * SIGHT.night > DEF.gop_ranged.range + 1);
 // туман войны: чужих видно только рядом со своими, увиденный дом запоминается, без тумана видно всё
 {
   assert(SIGHT.unit > AGGRO && SIGHT.unit > DEF.gop_ranged.range + 1);

@@ -1,5 +1,5 @@
 // Симуляция. Работает только у создателя сессии; оба игрока видят её через снимки.
-import { DEF, TI, TYPES, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, CARRY, INCOME, AGGRO, RUSH, SPLASH, BONUS, FACTIONS, FX, LOCAL, NPC, TALK, WORDS, TRAM, buildable, canPlace, solid } from './defs.js';
+import { DEF, TI, TYPES, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, CARRY, INCOME, AGGRO, RUSH, SPLASH, BONUS, STEAL, SIGHT, FACTIONS, FX, LOCAL, NPC, TALK, WORDS, TRAM, buildable, canPlace, solid } from './defs.js';
 import { Pather } from './path.js';
 import { look } from './fog.js';
 
@@ -259,6 +259,7 @@ export class Sim {
 
   stepUnit(u) {
     u.st = 0;
+    if (u.type === 'ded') { this.stepDed(u); return; }
     if (u.ghost && this.tick >= u.ghost) { this.remove(u); return; }
     if (u.stun > this.tick) { u.wind = null; return; }
     if (u.wind && --u.wind.n <= 0) { const t = this.ents.get(u.wind.t); u.wind = null; if (t && this.gap(u, t) < 1.6) this.strike(u, t); }
@@ -427,9 +428,47 @@ export class Sim {
     const post = { ...p, us: [] };
     for (let i = 0; i < p.n; i++) {
       const [x, y] = p.route ? this.path.nearestFree(p.route[0][0] + i * .6, p.route[0][1]) : p.spots[Math.random() * p.spots.length | 0];
-      const u = this.addUnit(p.k, LOCAL, x, y);
+      const u = this.addUnit(p.mix ? p.mix[i % p.mix.length] : p.k, LOCAL, x, y);
       Object.assign(u, { post, side: i % 2 ? .5 : -.5, leg: 0, wait: 0, calm: 0, shout: Math.random() * 200 | 0 }); post.us.push(u);
     }
+  }
+  // --- дед на «Запорожце» ---
+  // Едет по кругу route, перед местными тормозит, но терпение не вечное. Людей игроков бьёт бампером.
+  stepDed(u) {
+    const p = u.post.route, n = p.length, L = u.post.L, d = DEF.ded, pos = q => { const f = ((q % L + L) % L) / L * n, i = Math.floor(f) % n, j = (i + 1) % n, k = f - Math.floor(f); return [p[i][0] + (p[j][0] - p[i][0]) * k, p[i][1] + (p[j][1] - p[i][1]) * k]; };
+    if (u.at === undefined) { let b = 1e9; p.forEach(([x, y], i) => { const q = Math.hypot(x - u.x, y - u.y); if (q < b) { b = q; u.at = i * L / n; } }); u.v = 0; u.wait = 0; }
+    this.chat(u);
+    if (u.ord && (u.rage = (u.rage || 0) + 1) > 120) { u.ord = null; u.rage = 0; }
+    if (u.stun > this.tick) { u.v = 0; return; }
+    const [ax, ay] = pos(u.at + 2); let stop = false;
+    if (u.wait >= 0) for (const m of this.all('unit')) if (m !== u && m.o === LOCAL && Math.hypot(m.x - ax, m.y - ay) < 1.1) { stop = true; break; }
+    if (stop) { if (++u.wait > 60) u.wait = -40; } else if (u.wait) u.wait += u.wait > 0 ? -1 : 1; // постоял три секунды — объезжает
+    u.v = stop ? Math.max(0, u.v - .5) : Math.min(d.speed * (u.slow > this.tick ? .6 : 1), u.v + .15);
+    u.at = (u.at + u.v * DT) % L; [u.x, u.y] = pos(u.at); const [bx, by] = pos(u.at + .9); u.a = Math.atan2(by - u.y, bx - u.x); if (u.v > .3) u.st = 1;
+    if (u.v > 1.5) for (const t of [...this.all('unit')]) if (t.o < 2 && !(t.bump > this.tick) && Math.hypot(t.x - u.x, t.y - u.y) < 1) {
+      t.bump = this.tick + 50; t.stun = this.tick + d.stun / DT; this.fx.push([this.tick, 'h', +t.x.toFixed(1), +t.y.toFixed(1)]); this.hurt(t, d.dmg, u);
+    }
+  }
+  // --- гадалка ---
+  // Не дерётся: бежит к ближайшему рабочему, забирает часть добычи со склада и уходит отдыхать
+  stepThief(u) {
+    const d = DEF[u.type], now = this.tick;
+    if (u.ord?.k === 'attack') { u.ord = null; u.path = null; u.mark = 0; u.calm = Math.max(u.calm, now + 100); } // получила — убегает
+    let t = u.mark && this.ents.get(u.mark);
+    if (t && (t.ghost || !this.within(u, t))) t = null;
+    if (!t && now >= u.calm && now % 5 === u.id % 5) {
+      let b = d.sight; for (const w of this.all('unit')) if (w.o < 2 && w.role === 'worker' && !w.ghost && this.food[w.o] > 0 && this.within(u, w)) { const q = this.gap(u, w); if (q < b) { b = q; t = w; } }
+      if (t) { u.path = null; u.ord = null; u.shout = Math.min(u.shout, now); }
+    }
+    if (!t) { if (u.mark) { u.mark = 0; u.path = null; } return false; }
+    u.mark = t.id;
+    if (this.gap(u, t) < .6) {
+      const n = Math.min(STEAL.take, this.food[t.o]); this.food[t.o] -= n; u.loot = (u.loot || 0) + n;
+      this.fx.push([now, 'z', +t.x.toFixed(1), +t.y.toFixed(1), t.o, -n]); this.say(t.o, 'Гадалка обчистила вашего рабочего. Побейте её, и всё вернётся', t.x, t.y);
+      u.mark = 0; u.path = null; u.calm = now + STEAL.rest / DT; return false;
+    }
+    if (!u.path || now % 10 === u.id % 10) this.goPoint(u, t.x, t.y);
+    this.walk(u); return true;
   }
   // Вместо убитых приходят новые, но не на глазах у игроков и не к их зданиям
   stepLost() {
@@ -444,7 +483,7 @@ export class Sim {
     }
     this.lost = this.lost.filter(l => !l.done);
   }
-  strolls(u) { return !!u.post && !u.charmed && u.ord?.k !== 'attack'; }
+  strolls(u) { return !!u.post && !u.charmed && u.ord?.k !== 'attack' && !u.mark; }
   // Можно ли гнаться за целью: у каждого свой участок, а у стартовых баз местные никого не трогают (если их самих не били)
   within(u, t, hit) {
     const p = u.post, L = hit ? Math.max(DEF[u.type].leash, NPC.rage) : DEF[u.type].leash;
@@ -452,6 +491,7 @@ export class Sim {
     if (!hit && this.map.starts.some(([x, y]) => Math.hypot(x + 1.5 - t.x, y + 1.5 - t.y) < NPC.home)) return false;
     if (p.route) return p.route.some(([x, y]) => Math.hypot(x - t.x, y - t.y) < L);
     if (p.zone) { const [x, y, w, h] = p.zone; return t.x > x - L && t.y > y - L && t.x < x + w + L && t.y < y + h + L; }
+    if (p.box) { const [x, y, w, h] = p.box, m = hit ? L : L / 2; return t.x > x - m && t.y > y - m && t.x < x + w + m && t.y < y + h + m; } // большое место: считаем от его края
     return Math.hypot(p.at[0] - t.x, p.at[1] - t.y) < L;
   }
   engage(u, t, hit = false) {
@@ -466,7 +506,7 @@ export class Sim {
   // --- реплики местных ---
   speak(u, text) { this.fx.push([this.tick, 'w', u.id, WORDS.indexOf(text)]); }
   chat(u) {
-    const p = u.post, now = this.tick, fight = u.ord?.k === 'attack', any = l => l[Math.random() * l.length | 0];
+    const p = u.post, now = this.tick, fight = u.ord?.k === 'attack' || !!u.mark, any = l => l[Math.random() * l.length | 0];
     const near = m => this.ents.has(m.id) && this.strolls(m) && Math.hypot(m.x - u.x, m.y - u.y) < 7;
     if (p.talk?.who.some(m => !near(m))) p.talk = null; // напарник ушёл, погиб или дерётся
     const k = p.talk;
@@ -478,20 +518,21 @@ export class Sim {
     }
     if (now < u.shout) return;
     u.shout = now + (fight ? 35 + Math.random() * 35 : u.type === 'granny' ? 120 + Math.random() * 240 : 160 + Math.random() * 320);
-    const mate = !fight && (u.type === 'priest' ? u : p.us.find(m => m !== u && near(m))), line = any(TALK[u.type][fight ? 'fight' : 'calm'].filter(l => mate || typeof l === 'string'));
+    const mate = !fight && (u.type === 'priest' ? u : p.us.find(m => m !== u && near(m))), line = any(TALK[p.say || u.type][fight ? 'fight' : 'calm'].filter(l => mate || typeof l === 'string'));
     if (typeof line === 'string') this.speak(u, line); else p.talk = { lines: line, i: 0, at: now, who: [u, mate] };
   }
   // true — в этом шаге больше делать нечего
   stepLocal(u) {
     const p = u.post, d = DEF[u.type], now = this.tick, any = l => l[Math.random() * l.length | 0];
     this.chat(u);
+    if (d.thief && this.stepThief(u)) return true;
     if (u.ord?.k === 'attack') {
       const t = this.ents.get(u.ord.t);
       if (Math.hypot(u.x - u.from[0], u.y - u.from[1]) > d.chase) u.calm = now + 80; // устал гнаться
       else if (this.hostile(u, t) && this.within(u, t, u.ord.hit)) return false;
       u.ord = null; u.path = null; u.wind = null; u.busy = 0;
     }
-    if (now >= u.calm && now % 5 === u.id % 5) { const t = this.acquire(u, d.sight); if (t) { this.engage(u, t); return false; } }
+    if (!d.thief && now >= u.calm && now % 5 === u.id % 5) { const t = this.acquire(u, d.sight); if (t) { this.engage(u, t); return false; } }
     if (u.ord) return false;
     if (p.route) { // туда и обратно по дороге, вдвоём
       const mate = p.us.find(m => m !== u && this.ents.has(m.id) && this.strolls(m));
@@ -594,7 +635,10 @@ export class Sim {
     if (t.o < 2 && by.o !== t.o && this.tick - this.alarm[t.o] > 300) this.say(t.o, 'На вас напали!', t.s ? t.cx : t.x, t.s ? t.cy : t.y);
     if (t.o < 2 && by.o !== t.o) this.alarm[t.o] = this.tick;
     if (t.post) this.provoke(t, by); // напарник узнаёт, даже если первого убили сразу
-    if (t.hp <= 0) { this.remove(t); return; }
+    if (t.hp <= 0) {
+      if (t.loot && by.o < 2) { this.food[by.o] += t.loot; this.fx.push([this.tick, 'z', +t.x.toFixed(1), +t.y.toFixed(1), by.o, t.loot]); }
+      this.remove(t); return;
+    }
     if (t.post) return;
     if (!t.s && !t.ord && !t.charmed && this.hostile(t, by)) t.ord = { k: 'attack', t: by.id, auto: true, hx: t.x, hy: t.y };
   }
@@ -606,7 +650,7 @@ export class Sim {
   separate() {
     const us = [...this.all('unit')], rad = u => u.role === 'worker' ? .32 : .42;
     for (let i = 0; i < us.length; i++) for (let j = i + 1; j < us.length; j++) {
-      const a = us[i], b = us[j];
+      const a = us[i], b = us[j]; if (a.type === 'ded' || b.type === 'ded') continue;
       // занятые делом стоят на местах, рабочие на маршруте друг друга не задерживают
       if (a.st === 2 || a.st === 3 || b.st === 2 || b.st === 3 || a.ord?.k === 'gather' || b.ord?.k === 'gather') continue;
       if (a.post && a.post === b.post && this.strolls(a) && this.strolls(b)) continue; // на медленном шаге толчок сильнее ходьбы: напарники застряли бы
@@ -641,7 +685,7 @@ export class Sim {
     return o.k === 'gather' ? (o.ph === 'back' ? o.home : o.t) || 0 : 0;
   }
   // --- туман войны ---
-  stepFog() { if (this.fog) for (const o of [0, 1]) look(this.N, this.vis[o], [...this.ents.values()].filter(e => e.o === o)); }
+  stepFog() { if (this.fog) for (const o of [0, 1]) look(this.N, this.vis[o], [...this.ents.values()].filter(e => e.o === o), this.map.kind === 'night' ? SIGHT.night : 1); }
   lit(o, x, y) { return !this.fog || this.over >= 0 || !!this.vis[o][Math.min(this.N - 1, y | 0) * this.N + Math.min(this.N - 1, x | 0)]; }
   litPlace(o, x, y, s) { for (let j = 0; j < s; j++) for (let i = 0; i < s; i++) if (this.lit(o, x + i, y + j)) return true; return false; }
   sees(o, e) { return e.o === o || e.o === 2 || (e.s ? this.litPlace(o, e.x, e.y, e.s) : this.lit(o, e.x, e.y)); }
@@ -657,7 +701,7 @@ export class Sim {
   fxFor(o, l) {
     if (!this.fog || this.over >= 0) return l;
     return l.filter(f => {
-      if (f[1] === 'b') return true; if (f[1] === 'e') return f[4] === o;
+      if (f[1] === 'b') return true; if (f[1] === 'e' || f[1] === 'z') return f[4] === o;
       if (f[1] === 'x') return f[5] === o || this.lit(o, f[3], f[4]);
       if (f[1] === 'w' || f[1] === 's') { const u = this.ents.get(f[f[1] === 'w' ? 2 : 3]); return !!u && this.sees(o, u); }
       return this.lit(o, f[2], f[3]);

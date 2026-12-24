@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Разборки в ПГТ</title>
+<title>Мой район</title>
 <style>
 :root{--ink:#fbe9cd;--dim:#cfae8b;--bg:#35191a;--bg2:#4d2622;--line:#7d4330;--hot:#ff9d3c;--glow:#4ff0dc;
 --cond:"Avenir Next Condensed","Bahnschrift SemiCondensed","Bahnschrift","Arial Narrow",system-ui,sans-serif}
@@ -25,10 +25,10 @@ h1{font-size:clamp(52px,6.6vw,80px);line-height:.88;margin:0 0 14px;font-weight:
 #code{font-size:68px;line-height:1;font-weight:800;letter-spacing:.1em;color:var(--glow);user-select:text;-webkit-user-select:text}
 #err{background:#8c1f2c;border-radius:6px;padding:10px 14px;margin:0 0 16px!important;font-size:17px!important}
 .link{background:none;border:0;padding:8px 0;text-align:left;color:var(--ink);text-decoration:underline;text-underline-offset:4px;font-size:18px}
-#facs,#sizes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-#facs button,#sizes button{border:3px solid transparent;border-radius:8px;background:var(--bg2);padding:4px 4px 8px;display:grid;justify-items:center;line-height:1.15}
-#sizes button{padding:6px 4px}#facs button:hover,#sizes button:hover{background:#66342c}#facs button[aria-pressed=true],#sizes button[aria-pressed=true]{border-color:var(--hot);background:#66342c}
-#facs img{width:min(108px,100%);aspect-ratio:1}#facs b,#sizes b{font-size:19px}#facs span,#sizes span{color:var(--dim);font-size:16px}
+#facs,#sizes,#kinds{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+#facs button,#sizes button,#kinds button{border:3px solid transparent;border-radius:8px;background:var(--bg2);padding:4px 4px 8px;display:grid;justify-items:center;line-height:1.15}
+#sizes button,#kinds button{padding:6px 4px}#facs button:hover,#sizes button:hover,#kinds button:hover{background:#66342c}#facs button[aria-pressed=true],#sizes button[aria-pressed=true],#kinds button[aria-pressed=true]{border-color:var(--hot);background:#66342c}
+#facs img{width:min(108px,100%);aspect-ratio:1}#facs b,#sizes b{font-size:19px}#kinds b{font-size:17px}#facs span,#sizes span{color:var(--dim);font-size:16px}
 #lobby #trait{font-size:17px;min-height:3em}
 #full{position:fixed;top:10px;right:12px;width:44px;height:44px;border:0;border-radius:6px;background:var(--bg);display:grid;place-items:center;z-index:5}#full:hover{background:#66342c}
 #full .b,#full.on .a{display:none}#full.on .b{display:inline}
@@ -110,7 +110,10 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:7px 18px;margin:0}dt{font-wei
     <dt>T, потом щелчок</dt><dd>идти в атаку и бить всех по пути</dd>
     <dt>Q, E, R, X</dt><dd>кнопки внизу справа</dd>
     <dt>Дошик</dt><dd>один на карте. Подойдите к нему любым человеком первым и получите 200. Новый появится через 3 минуты в другом месте. На миникарте это оранжевая точка</dd>
-    <dt>Местные</dt><dd>белые точки на миникарте, нападают на обоих игроков. Полиция ходит по дорогам, рабочие стерегут стройки, бабки — огороды у дач. Поп ходит у церкви и бьёт магией издалека. От своего места далеко не отходят, так что можно убежать. Вместо убитых приходят новые: бабки через минуту, строители через две, поп через две с половиной, полиция через три. Рядом с вашими людьми и зданиями они не появляются</dd>
+    <dt>Местные</dt><dd>белые точки на миникарте, нападают на обоих игроков. Полиция ходит по дорогам, рабочие стерегут стройки, бабки — огороды у дач. Поп ходит у церкви и бьёт магией издалека. От своего места далеко не отходят, так что можно убежать. Вместо убитых приходят новые: бабки через минуту, строители через две, поп через две с половиной, полиция через три. На рынке, стадионе, вокзале, кладбище и у школы тоже есть свои. Рядом с вашими людьми и зданиями они не появляются</dd>
+    <dt>Гадалка</dt><dd>живёт на рынке. Увидит рабочего — подбежит и украдёт часть добычи. Кто её побьёт, забирает украденное</dd>
+    <dt>Дед</dt><dd>катается на «Запорожце» по главной дороге, сбивает и оглушает ваших людей</dd>
+    <dt>Виды карт</dt><dd>выбираются в меню. Ночью все видят ближе, на речке пройти можно только по мостам</dd>
     <dt>Туман войны</dt><dd>только в игре вдвоём. Соперника и местных видно лишь рядом с вашими людьми и зданиями, остальной посёлок тёмный. Увиденные чужие здания остаются на карте такими, какими вы их запомнили. Свалки, дошик и трамвай видно всегда</dd>
     <dt>Трамвай</dt><dd>бывает не на каждой карте. Ездит по кольцу и насмерть сбивает всех, кто на рельсах. Рабочие с добычей пропускают его сами, бойцы — нет. На миникарте рельсы пунктиром, сам трамвай красный</dd>
     <dt>F</dt><dd>следующий рабочий без дела</dd>
@@ -127,13 +130,14 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:7px 18px;margin:0}dt{font-wei
 <div id="giveupbox" class="modal" hidden><div><h2>Сдаться?</h2><p>Партия сразу закончится вашим поражением.</p><div class="row"><button class="btn" id="keep">Играть дальше</button><button class="btn alt" id="surrender">Сдаться</button></div></div></div>
 
 <div id="lobby"><div>
-  <h1>Разборки в ПГТ</h1>
+  <h1>Мой район</h1>
   <p>Стратегия для двоих. Один создаёт игру, второй входит по коду.</p>
   <p id="err" role="alert" hidden></p>
   <section id="start">
     <div id="facs" role="group" aria-label="Фракция"></div>
     <p id="trait"></p>
     <div id="sizes" role="group" aria-label="Размер карты"></div>
+    <div id="kinds" role="group" aria-label="Вид карты"></div>
     <button class="btn" id="create">Создать игру</button>
     <form id="joinform"><input id="codein" placeholder="Код друга" aria-label="Код друга" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="btn alt">Войти</button></form>
     <button class="link" id="solo">Потренироваться одному</button>

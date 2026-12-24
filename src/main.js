@@ -3,11 +3,11 @@ import { UI } from './ui.js';
 import { View } from './view.js';
 import { Sim } from './sim.js';
 import { genMap } from './map.js';
-import { BONUS, DEF, FACS, FACTIONS, INCOME, SIZES, TICK, WORDS, canPlace } from './defs.js';
+import { BONUS, DEF, FACS, FACTIONS, INCOME, KINDS, SIZES, TICK, WORDS, canPlace } from './defs.js';
 import { HostLink, GuestLink, cleanCode } from './net.js';
 
 const $ = s => document.querySelector(s);
-const anyFac = () => FACS[Math.floor(Math.random() * 3)], newMap = size => genMap((Math.random() * 1e9) | 0, size);
+const anyFac = () => FACS[Math.floor(Math.random() * 3)], newMap = (size, kind) => genMap((Math.random() * 1e9) | 0, size, kind); // kind не задан — вид карты случайный
 const MAC = /Mac/.test(navigator.platform);
 
 // Часы в отдельном потоке: игра не замирает, когда создатель сессии свернул окно.
@@ -22,7 +22,7 @@ class Game {
   constructor() {
     this.r = new Renderer($('#c')); this.sel = []; this.groups = {}; this.keys = new Set(); this.mouse = { x: innerWidth / 2, y: innerHeight / 2, in: false };
     this.me = 0; this.mode = 'lobby';
-    this.fac = 'gop'; this.size = 80; this.host(new Sim(newMap(this.size), [anyFac(), anyFac()])); // за меню живёт настоящая карта
+    this.fac = 'gop'; this.size = 80; this.host(new Sim(newMap(this.size, this.kind), [anyFac(), anyFac()])); // за меню живёт настоящая карта
     this.r.dist = 27;
     this.ui = new UI(this); this.ui.setMap(this.map);
     this.input();
@@ -38,6 +38,8 @@ class Game {
     this.r.onCard = (x, y, name, c) => this.ui.float(x, y, name, c);
     this.r.onBonus = (x, y, o) => { if (o === this.me) this.ui.float(x, y, `Дошик +${BONUS.give}`, '#ffb04a'); };
     this.r.onIncome = (x, y, o) => { if (o === this.me) this.ui.float(x, y, `+${INCOME.give}`); };
+    this.r.onLoot = (x, y, o, n) => { if (o === this.me) this.ui.float(x, y, n > 0 ? `Отняли +${n}` : `Украли ${-n}`, n > 0 ? '#ffb04a' : '#ff7a6a'); };
+    this.r.onAlarm = (x, y) => this.ui.float(x, y, ['Виу-виу-виу!', 'Пиу-пиу-пиу!', 'Уа-уа-уа!'][Math.random() * 3 | 0], '#ffb04a');
     this.r.onWord = (id, i) => this.ui.bubble(id, WORDS[i]);
     this.ui.setMap(this.map); $('#lobby').hidden = true; $('#hud').hidden = false; $('#wait').hidden = true;
     this.next = performance.now(); this.home(); this.r.dist = 32;
@@ -50,7 +52,7 @@ class Game {
     this.link = link; let begun = false;
     // Гость сразу после соединения присылает свою фракцию, и только тогда начинаем
     const hello = f => {
-      if (!begun) { begun = true; this.host(new Sim(newMap(this.size), [this.fac, FACS.includes(f) ? f : 'gop'], true)); this.enter(0, 'host'); }
+      if (!begun) { begun = true; this.host(new Sim(newMap(this.size, this.kind), [this.fac, FACS.includes(f) ? f : 'gop'], true)); this.enter(0, 'host'); }
       else this.ui.toast('Соперник вернулся');
       this.sendInit(); this.pause(null);
     };
@@ -59,17 +61,17 @@ class Game {
   }
   sendInit() {
     const m = this.map; this.netFx = [];
-    this.link.send({ k: 'i', N: m.N, seed: m.seed, grid: Array.from(m.grid).join(''), surf: Array.from(m.surf).join(''), props: m.props, starts: m.starts, roads: m.roads, tram: m.tram, tracks: m.tracks, facs: this.facs });
+    this.link.send({ k: 'i', N: m.N, seed: m.seed, grid: Array.from(m.grid).join(''), surf: Array.from(m.surf, v => v.toString(36)).join(''), kind: m.kind, rails: m.rails, props: m.props, starts: m.starts, roads: m.roads, tram: m.tram, tracks: m.tracks, facs: this.facs });
     this.link.send(this.sim.snapFor(1));
   }
   again() {
     if (this.mode === 'guest') { this.link.send({ k: 'again' }); return; }
-    this.host(new Sim(newMap(this.size), this.facs, this.mode === 'host')); if (this.mode === 'host') this.sendInit(); this.enter(0, this.mode);
+    this.host(new Sim(newMap(this.size, this.kind), this.facs, this.mode === 'host')); if (this.mode === 'host') this.sendInit(); this.enter(0, this.mode);
   }
   startGuest(link) {
     this.link = link; this.sim = null; link.send({ k: 'h', f: this.fac });
     link.on.msg = m => {
-      if (m.k === 'i') { this.map = { N: m.N, seed: m.seed, grid: Uint8Array.from(m.grid, Number), surf: Uint8Array.from(m.surf, Number), props: m.props, starts: m.starts, roads: m.roads, tram: m.tram, tracks: m.tracks }; this.facs = m.facs; this.view = new View(170); this.r.setMap(this.map); this.enter(1, 'guest'); this.pause(null); }
+      if (m.k === 'i') { this.map = { N: m.N, seed: m.seed, grid: Uint8Array.from(m.grid, Number), surf: Uint8Array.from(m.surf, v => parseInt(v, 36)), kind: m.kind, rails: m.rails, props: m.props, starts: m.starts, roads: m.roads, tram: m.tram, tracks: m.tracks }; this.facs = m.facs; this.view = new View(170); this.r.setMap(this.map); this.enter(1, 'guest'); this.pause(null); }
       else if (m.k === 's') this.view.push(m, performance.now());
       else if (m.k === 'e') this.notice(m.m, m.x, m.y);
       else if (m.k === 'full') { this.full = true; }
@@ -313,7 +315,7 @@ function boot() {
     catch (x) { if (pending === l) lobbyError(x.message); }
   };
   $('#codein').oninput = e => { e.target.value = cleanCode(e.target.value); };
-  $('#solo').onclick = () => { g.host(new Sim(newMap(g.size), [g.fac, FACS[(FACS.indexOf(g.fac) + 1) % 3]])); g.enter(0, 'solo'); };
+  $('#solo').onclick = () => { g.host(new Sim(newMap(g.size, g.kind), [g.fac, FACS[(FACS.indexOf(g.fac) + 1) % 3]])); g.enter(0, 'solo'); };
   $('#again').onclick = () => g.again();
   // выбор фракции
   const box = $('#facs'), choose = f => { g.fac = f; try { localStorage.fac = f; } catch {} for (const b of box.children) b.setAttribute('aria-pressed', b.dataset.f === f); $('#trait').textContent = FACTIONS[f].trait; };
@@ -326,6 +328,11 @@ function boot() {
   for (const { N, name } of SIZES) { const b = document.createElement('button'), t = document.createElement('b'), s = document.createElement('span'); b.type = 'button'; b.dataset.n = N; t.textContent = name; s.textContent = `${N}×${N}`; b.append(t, s); b.onclick = () => resize(N); sizes.append(b); }
   let was; try { was = +localStorage.size; } catch {}
   resize(SIZES.some(s => s.N === was) ? was : 80);
+  // вид карты: случайный или один из KINDS
+  const kinds = $('#kinds'), setKind = k => { g.kind = k; try { localStorage.kind = k; } catch {} for (const b of kinds.children) b.setAttribute('aria-pressed', b.dataset.k === k); };
+  for (const [k, name] of [['', 'Любая'], ...Object.entries(KINDS)]) { const b = document.createElement('button'), t = document.createElement('b'); b.type = 'button'; b.dataset.k = k; t.textContent = name; b.append(t); b.onclick = () => setKind(k); kinds.append(b); }
+  let kept; try { kept = localStorage.kind; } catch {}
+  setKind(kept in KINDS ? kept : '');
   let saved; try { saved = localStorage.fac; } catch {}
   choose(FACS.includes(saved) ? saved : 'gop');
   for (const b of document.querySelectorAll('.back')) b.onclick = () => { pending?.close(); pending = null; g.link = null; show('start'); };
