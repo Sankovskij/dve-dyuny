@@ -1,9 +1,9 @@
 // Симуляция. Работает только у создателя сессии; оба игрока видят её через снимки.
-import { DEF, TI, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, CARRY, INCOME, AGGRO, RUSH, BONUS, FACTIONS, FX, LOCAL, NPC, TALK, WORDS, TRAM, buildable, canPlace, solid } from './defs.js';
+import { DEF, TI, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, CARRY, INCOME, AGGRO, RUSH, SPLASH, BONUS, FACTIONS, FX, LOCAL, NPC, TALK, WORDS, TRAM, buildable, canPlace, solid } from './defs.js';
 import { Pather } from './path.js';
 
 const DT = TICK / 1000;
-export const tune = { rush: RUSH };
+export const tune = { rush: RUSH, splash: SPLASH };
 const num = v => typeof v === 'number' && Number.isFinite(v);
 
 export class Sim {
@@ -557,7 +557,7 @@ export class Sim {
     if (p.ghost) return;
     if (p.card === 0) { // Башня: урон всем вокруг
       const x = t && !t.s ? t.x : p.x, y = t && !t.s ? t.y : p.y;
-      for (const e of [...this.ents.values()]) if (e.o !== p.u.o && e.o !== 2 && (e === t || Math.hypot((e.s ? e.cx : e.x) - x, (e.s ? e.cy : e.y) - y) < 1.9)) this.hurt(e, p.dmg, p.u);
+      for (const e of [...this.ents.values()]) if (e.o !== p.u.o && e.o !== 2 && (e === t || Math.hypot((e.s ? e.cx : e.x) - x, (e.s ? e.cy : e.y) - y) < 1.9)) this.hurt(e, p.dmg * (e === t ? 1 : tune.splash), p.u);
       return;
     }
     if (!t || t.hp <= 0) return;

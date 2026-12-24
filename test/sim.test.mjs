@@ -50,6 +50,8 @@ if (part !== 'game')
   assert(trams.every(n => n > 30));
 }
 if (part !== 'map') {
+// характер фракций: алкоголики дешевле, быстрее и слабее готов, готы — гопников
+for (const r of ['melee', 'ranged']) for (const k of ['hp', 'dmg', 'cost', 'time']) { const [a, g, p] = ['alco', 'goth', 'gop'].map(f => DEF[`${f}_${r}`][k]); assert(a <= g && g < p, `${r} ${k}: ${a} ${g} ${p}`); }
 // старт: ни одного юнита, денег ровно на двух рабочих, новички сами идут на свалку
 for (const f of FACS) {
   const s = new Sim(genMap(7), [f, f]), home = mine(s, 0, 'base')[0];
