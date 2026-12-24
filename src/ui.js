@@ -1,4 +1,4 @@
-import { DEF, BUILDABLE, UNIT_CAP, QUEUE_MAX } from './defs.js';
+import { DEF, FACTIONS, FX, buildable, UNIT_CAP, QUEUE_MAX } from './defs.js';
 import { TEAM_CSS } from './render.js';
 
 const $ = s => document.querySelector(s);
@@ -26,17 +26,22 @@ export class UI {
   toggleHelp(v) { const h = $('#helpbox'); h.hidden = v === undefined ? !h.hidden : !v; }
   setMap(map) {
     const c = this.base = document.createElement('canvas'); c.width = c.height = map.N;
-    const x = c.getContext('2d'), im = x.createImageData(map.N, map.N), pal = [[214, 164, 108], [134, 70, 50], [47, 160, 155]];
-    map.grid.forEach((v, i) => im.data.set([...pal[v], 255], i * 4)); x.putImageData(im, 0, 0);
-    this.key = '';
+    const x = c.getContext('2d'), im = x.createImageData(map.N, map.N), pal = [[124, 172, 84], [62, 104, 56], [79, 166, 200], [128, 128, 134]], home = [186, 142, 104];
+    const built = new Uint8Array(map.N * map.N); for (const [t, px, py, w, h] of map.props) if (t === 'dacha' || t === 'panel') for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) built[(py + j) * map.N + px + i] = 1;
+    map.grid.forEach((v, i) => im.data.set([...(built[i] ? home : map.surf[i] === 1 ? pal[3] : pal[v]), 255], i * 4)); x.putImageData(im, 0, 0);
+    this.key = ''; this.pings = [];
+    const f = FACTIONS[this.g.facs[this.g.me]]; $('#cur').textContent = f.cur; $('#curi').src = this.g.r.icons[this.g.facs[this.g.me]];
   }
+  ping(x, y) { this.pings.push({ x, y, t: performance.now() }); }
   minimap() {
     const { map, view, me, r } = this.g, c = this.mc, S = this.mm.width, k = S / map.N;
     c.imageSmoothingEnabled = false; c.drawImage(this.base, 0, 0, S, S);
     for (const e of view.list) {
-      c.fillStyle = e.o === 2 ? '#ff5fa8' : TEAM_CSS[e.o];
+      c.fillStyle = e.o === 2 ? '#ffd24a' : TEAM_CSS[e.o];
       if (e.s) c.fillRect(e.x * k, e.y * k, e.s * k, e.s * k); else c.fillRect(e.x * k - 2.5, e.y * k - 2.5, 5, 5);
     }
+    this.pings = this.pings.filter(p => performance.now() - p.t < 4000);
+    for (const p of this.pings) { c.strokeStyle = '#ff2f2f'; c.lineWidth = 4; c.beginPath(); c.arc(p.x * k, p.y * k, 8 + (performance.now() - p.t) / 30 % 30, 0, 7); c.stroke(); }
     c.strokeStyle = '#fff'; c.lineWidth = 2; c.beginPath();
     for (const [x, y] of [[0, 0], [r.w, 0], [r.w, r.h], [0, r.h]]) { const p = r.ground(x, y); if (p) c.lineTo(p.x * k, p.z * k); }
     c.closePath(); c.stroke();
@@ -47,8 +52,9 @@ export class UI {
     const t = el('div', '', m); box.append(t); while (box.children.length > 3) box.firstChild.remove();
     setTimeout(() => t.remove(), 4500);
   }
-  float(x, y, text) {
-    const e = el('span', 'float', text); $('#over').append(e); this.floats.push({ e, x, y, t: 0 });
+  float(x, y, text, color) {
+    if (this.floats.length > 40) return;
+    const e = el('span', 'float', text); if (color) e.style.color = color; $('#over').append(e); this.floats.push({ e, x, y, t: 0 });
   }
   overlay(dt) {
     const r = this.g.r;
@@ -58,7 +64,7 @@ export class UI {
     });
     let n = 0;
     for (const e of this.g.view.list) if (e.kind === 'building' && (e.prog < 100 || e.q.length && e.o === this.g.me)) {
-      const p = r.screen(e.x + e.s / 2, e.prog < 100 ? 1.8 : DEF[e.type].size * .8 + .5, e.y + e.s / 2);
+      const p = r.screen(e.x + e.s / 2, e.prog < 100 ? 1.8 : 3.9, e.y + e.s / 2);
       if (p.x < -60 || p.y < -60 || p.x > r.w + 60 || p.y > r.h) continue;
       let b = this.bars[n]; if (!b) { b = this.bars[n] = el('div', 'bar'); b.append(el('i')); $('#over').append(b); } n++;
       b.hidden = false; b.classList.toggle('train', e.prog >= 100);
@@ -66,12 +72,13 @@ export class UI {
     }
     for (; n < this.bars.length; n++) this.bars[n].hidden = true;
   }
-  icon(type, o) { const i = el('img'); i.src = this.g.r.icons[type + (o === 1 ? 1 : 0)]; i.alt = ''; i.draggable = false; return i; }
+  icon(type, o) { const i = el('img'); i.src = this.g.r.icons[type + (o === 1 && DEF[type].kind === 'building' ? 1 : 0)]; i.alt = ''; i.draggable = false; return i; }
 
   // Кнопки для выделенного: [{id, key, label, hint, cost, icon, run}]
   actions() {
     const { sel, me } = this.g, own = sel.filter(e => e.o === me), a = [];
-    if (own.some(e => e.type === 'worker')) BUILDABLE.forEach((t, i) => a.push({ k: KEYS[i], kn: KN[i], label: DEF[t].name, hint: DEF[t].hint, cost: DEF[t].cost, icon: t, run: () => this.g.startPlace(t) }));
+    if (own.some(e => e.role === 'worker')) buildable(this.g.facs[me]).forEach((t, i) => a.push({ k: KEYS[i], kn: KN[i], label: DEF[t].name, hint: DEF[t].hint, cost: DEF[t].cost, icon: t, run: () => this.g.startPlace(t) }));
+    if (own.some(e => e.kind === 'unit')) a.push({ k: 'KeyT', kn: 'T', label: 'В атаку', hint: 'Идти к точке и бить всех по пути', run: () => this.g.startAttack() });
     if (own.some(e => e.kind === 'unit')) a.push({ k: 'KeyX', kn: 'X', label: 'Стоп', hint: 'Бросить текущее дело', run: () => this.g.send({ c: 'stop', ids: own.map(e => e.id) }) });
     const b = own.length === 1 && own[0].kind === 'building' ? own[0] : null;
     if (b) {
@@ -84,17 +91,20 @@ export class UI {
     return a;
   }
   status(e) {
-    if (e.kind === 'unit') return e.st === 3 ? 'Строит' : e.st === 2 ? 'Собирает еду' : e.carry ? 'Несёт еду' : e.st === 1 ? 'Идёт' : 'Ждёт приказа';
-    if (e.kind === 'resource') return `Осталось еды: ${e.amount}. Рабочих: ${e.workers} из ${DEF[e.type].slots}`;
+    if (e.kind === 'unit' && e.fx & FX.stun) return 'Оглушён';
+    if (e.kind === 'unit' && e.fx & FX.charm) return 'Одурманен, бьёт своих';
+    if (e.kind === 'unit' && e.st === 4) return 'Дерётся';
+    if (e.kind === 'unit') return e.st === 3 ? 'Строит' : e.st === 2 ? 'Набирает добычу' : e.carry ? 'Несёт добычу' : e.st === 1 ? 'Идёт' : 'Ждёт приказа';
+    if (e.kind === 'resource') return `Осталось добра: ${e.amount}. Рабочих: ${e.workers} из ${DEF[e.type].slots}`;
     if (e.prog < 100) return `Строится: ${e.prog}%`;
-    if (e.type === 'farm') return `Рабочих: ${e.workers} из ${DEF.farm.slots}`;
+    if (e.role === 'eco') return `Рабочих: ${e.workers} из ${DEF[e.type].slots}`;
     return e.q.length ? `Нанимается: ${DEF[e.q[0]].name}` : DEF[e.type].hint;
   }
   update() {
     const { sel, me, view } = this.g, food = view.food[me];
     $('#food').textContent = food;
     let n = 0, idle = 0;
-    for (const e of view.list) if (e.o === me && e.kind === 'unit') { n++; if (e.type === 'worker' && !e.busy) idle++; }
+    for (const e of view.list) if (e.o === me && e.kind === 'unit') { if (e.fx & FX.ghost) continue; n++; if (e.role === 'worker' && !e.busy) idle++; }
     $('#pop').textContent = `${n} / ${UNIT_CAP}`;
     $('#idle').hidden = !idle; $('#idlen').textContent = idle;
 
@@ -104,7 +114,7 @@ export class UI {
       this.key = key;
       const info = $('#info'), acts = $('#acts'); info.replaceChildren(); acts.replaceChildren(); this.live = null;
       if (one) {
-        const tx = el('div', 'tx'); tx.append(el('h2', '', DEF[one.type].name), this.live = el('p'));
+        const tx = el('div', 'tx'); tx.append(el('h2', '', DEF[one.type].name), this.live = el('p'), this.hp = el('p', 'hp'));
         const im = this.icon(one.type, one.o); im.className = 'big'; info.append(im, tx);
         if (one.kind === 'building' && one.prog >= 100 && DEF[one.type].trains.length && one.o === me) {
           const q = el('div', 'queue');
@@ -114,7 +124,7 @@ export class UI {
       } else if (sel.length) {
         const by = new Map(); for (const e of sel) by.set(e.type, (by.get(e.type) || 0) + 1);
         for (const [t, c] of by) { const b = el('button', 'grp'); b.append(this.icon(t, me), el('b', '', c), el('span', '', DEF[t].name)); b.onclick = () => this.g.select(this.g.sel.filter(e => e.type === t)); info.append(b); }
-      } else info.append(el('p', 'none', 'Щёлкните по рабочему или дому. Рамкой можно выделить сразу нескольких.'));
+      } else info.append(el('p', 'none', 'Щёлкните по своему человеку или дому. Рамкой можно выделить сразу нескольких.'));
       this.acts = this.actions();
       for (const a of this.acts) {
         const b = el('button', a.icon ? 'act' : 'act plain'); b.title = a.hint;
@@ -124,6 +134,7 @@ export class UI {
       }
     }
     if (one && this.live) this.live.textContent = (one.o === 1 - me ? 'Соперник. ' : '') + this.status(one);
+    if (one && this.hp) this.hp.textContent = one.kind === 'resource' ? '' : `Здоровье ${one.hp} из ${DEF[one.type].hp}` + (one.kind === 'unit' ? `, урон ${DEF[one.type].dmg}` : '');
     if (one?.q?.length && this.prog) this.prog.style.width = one.tp + '%';
     for (const a of this.acts) if (a.cost) a.el.classList.toggle('poor', food < a.cost);
   }

@@ -1,21 +1,22 @@
 // Симуляция. Работает только у создателя сессии; оба игрока видят её через снимки.
-import { DEF, TYPES, TI, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, CARRY, BUILDABLE, canPlace } from './defs.js';
+import { DEF, TI, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, CARRY, AGGRO, RUSH, FACTIONS, FX, buildable, canPlace, solid } from './defs.js';
 import { Pather } from './path.js';
 
 const DT = TICK / 1000;
+export const tune = { rush: RUSH };
 const num = v => typeof v === 'number' && Number.isFinite(v);
 
 export class Sim {
-  constructor(map) {
-    Object.assign(this, { map, N: map.N, tick: 0, nextId: 1, food: [START_FOOD, START_FOOD], ents: new Map(), events: [] });
-    this.blocked = Uint8Array.from(map.grid);
+  constructor(map, facs = ['gop', 'goth']) {
+    Object.assign(this, { facs, over: -1, shots: [], fx: [], alarm: [-999, -999], map, N: map.N, tick: 0, nextId: 1, food: [START_FOOD, START_FOOD], ents: new Map(), events: [] });
+    this.blocked = Uint8Array.from(map.grid, v => solid(v) ? 1 : 0);
     this.occ = new Uint8Array(this.N * this.N);
     this.path = new Pather(this.N, this.blocked);
-    for (const [x, y, n] of map.res) this.addPlace('berries', 2, x, y).amount = n;
+    for (const [x, y, n] of map.res) this.addPlace('dump', 2, x, y).amount = n;
     map.starts.forEach(([x, y], o) => {
-      const b = this.addPlace('town', o, x, y); b.prog = 1;
+      const b = this.addPlace(`${facs[o]}_base`, o, x, y); b.prog = 1;
       for (let i = 0; i < 4; i++) {
-        const u = this.spawn('worker', b);
+        const u = this.spawn(`${facs[o]}_worker`, b);
         this.orderGather(u, this.nearestFood(u, 14)?.id);
       }
     });
@@ -24,7 +25,7 @@ export class Sim {
   // --- сущности ---
   addPlace(type, o, x, y) {
     const s = DEF[type].size;
-    const e = { id: this.nextId++, type, kind: DEF[type].kind, o, x, y, s, cx: x + s / 2, cy: y + s / 2, prog: 0, q: [], tp: 0, rally: null, nb: 0 };
+    const e = { id: this.nextId++, type, role: DEF[type].role, hp: DEF[type].hp, kind: DEF[type].kind, o, x, y, s, cx: x + s / 2, cy: y + s / 2, prog: 0, q: [], tp: 0, rally: null, nb: 0 };
     this.ents.set(e.id, e); this.stampPlace(e, 1);
     return e;
   }
@@ -39,16 +40,16 @@ export class Sim {
     const t = b.rally || { x: this.N / 2, y: this.N / 2 }, a = Math.atan2(t.y - b.cy, t.x - b.cx) + (Math.random() - .5) * .9;
     const r = b.s * .5 + 1;
     const [x, y] = this.path.nearestFree(b.cx + Math.cos(a) * r * 1.15, b.cy + Math.sin(a) * r * 1.15);
-    const u = { id: this.nextId++, type, kind: 'unit', o: b.o, x, y, a: Math.PI / 2, carry: 0, st: 0, ord: null, path: null, stuck: 0, lx: x, ly: y };
+    const u = { id: this.nextId++, type, role: DEF[type].role, hp: DEF[type].hp, kind: 'unit', o: b.o, x, y, a: Math.PI / 2, next: 0, seq: 0, hits: 0, stun: 0, slow: 0, weak: 0, charm: 0, rush: false, carry: 0, st: 0, ord: null, path: null, stuck: 0, lx: x, ly: y };
     this.ents.set(u.id, u);
     return u;
   }
   *all(kind) { for (const e of this.ents.values()) if (e.kind === kind) yield e; }
-  count(kind, o) { let n = 0; for (const e of this.all(kind)) if (e.o === o) n++; return n; }
-  say(o, m) { this.events.push([o, m]); }
+  count(kind, o) { let n = 0; for (const e of this.all(kind)) if (e.o === o && !e.ghost) n++; return n; }
+  say(o, m, x, y) { this.events.push([o, m, x, y]); }
 
   // --- еда ---
-  isFood(e, o) { return !!e && (e.type === 'berries' ? e.amount > 0 : e.type === 'farm' && e.o === o && e.prog >= 1); }
+  isFood(e, o) { return !!e && (e.type === 'dump' ? e.amount > 0 : e.role === 'eco' && e.o === o && e.prog >= 1); }
   slotsTaken(t, except) {
     const s = new Set();
     for (const u of this.all('unit')) if (u !== except && u.ord?.k === 'gather' && u.ord.t === t.id) s.add(u.ord.slot);
@@ -60,7 +61,7 @@ export class Sim {
     return -1;
   }
   slotPos(t, i) {
-    if (t.type === 'farm') return [t.cx + (i % 2 ? .75 : -.75), t.cy + (i < 2 ? -.55 : .75)];
+    if (t.role === 'eco') return [t.x + .3 + i * .8, t.y + t.s + .45]; // очередь к окошку
     const a = (i + .5) / DEF[t.type].slots * Math.PI * 2;
     return [t.cx + Math.cos(a) * 1.55, t.cy + Math.sin(a) * 1.55];
   }
@@ -73,7 +74,7 @@ export class Sim {
     return best;
   }
   orderGather(u, id) {
-    if (u.type !== 'worker') return false;
+    if (u.role !== 'worker' || u.ghost) return false;
     let t = this.ents.get(id);
     if (!this.isFood(t, u.o)) return false;
     let slot = this.freeSlot(t, u);
@@ -89,19 +90,26 @@ export class Sim {
 
   // --- приказы игроков (данные из сети, поэтому проверяем всё) ---
   command(o, c) {
-    if (!c || typeof c !== 'object') return;
+    if (!c || typeof c !== 'object' || this.over >= 0) return;
+    const poor = `Не хватает ${FACTIONS[this.facs[o]].need}`;
     const own = id => { const e = this.ents.get(id); return e && e.o === o ? e : null; };
-    const units = Array.isArray(c.ids) ? [...new Set(c.ids.slice(0, 200))].map(own).filter(e => e?.kind === 'unit') : [];
+    const units = Array.isArray(c.ids) ? [...new Set(c.ids.slice(0, 200))].map(own).filter(e => e?.kind === 'unit' && e.charm <= this.tick) : [];
     const px = num(c.x) ? Math.min(this.N - .01, Math.max(0, c.x)) : null, py = num(c.y) ? Math.min(this.N - .01, Math.max(0, c.y)) : null;
     switch (c.c) {
       case 'move': if (px !== null && py !== null) this.moveGroup(units, px, py); break;
+      case 'amove': if (px !== null && py !== null) this.moveGroup(units, px, py, 'amove'); break;
+      case 'attack': {
+        const t = this.ents.get(c.t);
+        if (t && t.o === 1 - o) for (const u of units) { u.ord = { k: 'attack', t: t.id }; u.path = null; }
+        break;
+      }
       case 'stop': for (const u of units) { u.ord = null; u.path = null; } break;
       case 'gather': {
         const t = this.ents.get(c.t);
         if (!this.isFood(t, o)) break;
         const rest = [];
         let full = false;
-        for (const u of units) if (!this.orderGather(u, t.id)) { rest.push(u); if (u.type === 'worker') full = true; }
+        for (const u of units) if (!this.orderGather(u, t.id)) { rest.push(u); if (u.role === 'worker') full = true; }
         if (full) this.say(o, 'Здесь и рядом уже нет места для рабочих');
         this.moveGroup(rest, t.cx, t.cy + 3);
         break;
@@ -116,11 +124,11 @@ export class Sim {
         break;
       }
       case 'build': {
-        const ws = units.filter(u => u.type === 'worker');
-        if (!ws.length || !BUILDABLE.includes(c.b) || px === null || py === null) break;
+        const ws = units.filter(u => u.role === 'worker' && !u.ghost);
+        if (!ws.length || !buildable(this.facs[o]).includes(c.b) || px === null || py === null) break;
         const d = DEF[c.b], x = Math.floor(px), y = Math.floor(py);
         if (this.count('building', o) >= BUILDING_CAP) { this.say(o, 'Построек уже максимум'); break; }
-        if (this.food[o] < d.cost) { this.say(o, 'Не хватает еды'); break; }
+        if (this.food[o] < d.cost) { this.say(o, poor); break; }
         if (!canPlace(c.b, x, y, this.N, this.map.grid, (i, j) => this.occ[j * this.N + i])) { this.say(o, 'Здесь строить нельзя'); break; }
         this.food[o] -= d.cost;
         this.sendBuilders(ws, this.addPlace(c.b, o, x, y));
@@ -133,7 +141,7 @@ export class Sim {
         if (b.q.length >= QUEUE_MAX) { this.say(o, 'Очередь заполнена'); break; }
         let n = this.count('unit', o); for (const e of this.all('building')) if (e.o === o) n += e.q.length;
         if (n >= UNIT_CAP) { this.say(o, `Больше ${UNIT_CAP} бойцов и рабочих нельзя`); break; }
-        if (this.food[o] < DEF[c.u].cost) { this.say(o, 'Не хватает еды'); break; }
+        if (this.food[o] < DEF[c.u].cost) { this.say(o, poor); break; }
         this.food[o] -= DEF[c.u].cost; b.q.push(c.u);
         break;
       }
@@ -154,12 +162,12 @@ export class Sim {
     }
   }
   sendBuilders(units, b) {
-    for (const u of units) if (u.type === 'worker') {
+    for (const u of units) if (u.role === 'worker' && !u.ghost) {
       const ret = u.ord?.k === 'gather' ? u.ord.t : u.ord?.k === 'build' ? u.ord.ret : 0;
       u.ord = { k: 'build', t: b.id, ret }; u.path = null;
     }
   }
-  moveGroup(us, x, y) {
+  moveGroup(us, x, y, k = 'move') {
     if (!us.length) return;
     // Раздаём каждому своё место вокруг точки, чтобы толпа не толкалась.
     const [bx, by] = this.path.nearestFree(x, y), spots = us.length === 1 ? [this.path.free(x, y) ? [x, y] : [bx, by]] : [];
@@ -172,7 +180,7 @@ export class Sim {
       let best = null, bd = 1e9;
       for (const u of left) { const d = Math.hypot(u.x - s[0], u.y - s[1]); if (d < bd) { bd = d; best = u; } }
       left.delete(best);
-      best.ord = { k: 'move', x: s[0], y: s[1] }; best.path = null;
+      best.ord = { k, x: s[0], y: s[1] }; best.path = null;
     }
   }
 
@@ -182,9 +190,10 @@ export class Sim {
   distPlace(u, b) { return Math.hypot(Math.max(b.x - u.x, u.x - b.x - b.s, 0), Math.max(b.y - u.y, u.y - b.y - b.s, 0)); }
   face(u, x, y) { u.a = Math.atan2(y - u.y, x - u.x); }
 
+  speed(u) { return DEF[u.type].speed * (u.slow > this.tick ? .6 : 1) * (u.rush ? 1.25 : 1); }
   walk(u) { // true — путь закончен
     if (!u.path.length) return true;
-    let left = DEF[u.type].speed * DT;
+    let left = this.speed(u) * DT;
     u.st = 1;
     while (left > 0 && u.path.length) {
       const [tx, ty] = u.path[0], dx = tx - u.x, dy = ty - u.y, d = Math.hypot(dx, dy);
@@ -201,30 +210,47 @@ export class Sim {
 
   stepUnit(u) {
     u.st = 0;
+    if (u.ghost && this.tick >= u.ghost) { this.remove(u); return; }
+    if (u.stun > this.tick) { u.wind = null; return; }
+    if (u.wind && --u.wind.n <= 0) { const t = this.ents.get(u.wind.t); u.wind = null; if (t && this.gap(u, t) < 1.6) this.strike(u, t); }
+    if (u.charmed && u.charm <= this.tick) { u.charmed = false; u.ord = null; u.path = null; }
     if (!this.path.free(u.x, u.y)) { // на этом месте начали стройку — выходим
       const [x, y] = this.path.nearestFree(u.x, u.y), d = Math.hypot(x - u.x, y - u.y), s = Math.min(1, DEF[u.type].speed * DT / d);
       this.face(u, x, y); u.x += (x - u.x) * s; u.y += (y - u.y) * s; u.st = 1; u.path = null;
       return;
     }
     if (u.repath) { u.repath = false; u.path = null; }
+    if (!u.ord) {
+      // без приказа бойцы сами встречают врага, рабочие — только если их одурманили
+      if ((u.role !== 'worker' || u.charmed) && this.tick % 5 === u.id % 5) {
+        const t = this.acquire(u, AGGRO);
+        if (t) u.ord = { k: 'attack', t: t.id, auto: true, hx: u.x, hy: u.y };
+      }
+      if (!u.ord) return;
+    }
     const o = u.ord;
-    if (!o) return;
     if (u.path?.length && this.tick % 10 === u.id % 10) { // застрял — ищем путь заново
-      if (Math.hypot(u.x - u.lx, u.y - u.ly) < .25) { if (++u.stuck >= 3) { const n = (u.fails = (u.fails || 0) + 1); u.path = null; u.stuck = 0; if (n > 4) { u.fails = 0; u.ord = null; return; } } }
+      if (Math.hypot(u.x - u.lx, u.y - u.ly) < .25) { if (++u.stuck >= 3) { const n = (u.fails = (u.fails || 0) + 1); u.path = null; u.stuck = 0; if (n > 4) { u.fails = 0; u.ord = o.back || null; return; } } }
       else { u.stuck = 0; u.fails = 0; }
       u.lx = u.x; u.ly = u.y;
     }
     if (o.k === 'move') {
       if (!u.path) this.goPoint(u, o.x, o.y);
       if (this.walk(u)) { u.ord = null; u.path = null; }
-    } else if (o.k === 'build') this.stepBuild(u, o);
+    } else if (o.k === 'amove') {
+      const t = this.tick % 5 === u.id % 5 && this.acquire(u, AGGRO);
+      if (t) { u.ord = { k: 'attack', t: t.id, auto: true, back: o }; u.path = null; return; }
+      if (!u.path) this.goPoint(u, o.x, o.y);
+      if (this.walk(u)) { u.ord = null; u.path = null; }
+    } else if (o.k === 'attack') this.stepAttack(u, o);
+    else if (o.k === 'build') this.stepBuild(u, o);
     else this.stepGather(u, o);
   }
   stepBuild(u, o) {
     const b = this.ents.get(o.t);
     if (!b || b.prog >= 1) {
       u.ord = null; u.path = null;
-      if (b?.type === 'farm' && this.freeSlot(b, u) >= 0 && this.orderGather(u, b.id)) return;
+      if (b?.role === 'eco' && this.freeSlot(b, u) >= 0 && this.orderGather(u, b.id)) return;
       this.orderGather(u, o.ret);
       return;
     }
@@ -243,7 +269,7 @@ export class Sim {
   // Ближайшая клетка у стены, которую не занял другой строитель.
   buildSpot(u, b) {
     const used = new Set();
-    for (const w of this.all('unit')) if (w !== u && w.ord?.k === 'build' && w.ord.t === b.id && w.ord.spot) used.add(w.ord.spot.join());
+    for (const w of this.all('unit')) if (w !== u && w.ord && w.ord.t === b.id && w.ord.spot) used.add(w.ord.spot.join());
     let best = null, bd = 1e9;
     for (let j = -1; j <= b.s; j++) for (let i = -1; i <= b.s; i++) {
       if (i >= 0 && j >= 0 && i < b.s && j < b.s) continue;
@@ -258,7 +284,7 @@ export class Sim {
       let b = this.ents.get(o.home);
       if (!b) {
         let bd = 1e9; b = null;
-        for (const e of this.all('building')) if (e.type === 'town' && e.o === u.o && e.prog >= 1) {
+        for (const e of this.all('building')) if (e.role === 'base' && e.o === u.o && e.prog >= 1) {
           const d = Math.hypot(e.cx - u.x, e.cy - u.y); if (d < bd) { bd = d; b = e; }
         }
         if (!b) { u.ord = null; this.say(u.o, 'Некуда нести еду: нужен Дом рабочих'); return; }
@@ -288,7 +314,7 @@ export class Sim {
     u.path = null; u.st = 2; this.face(u, t.cx, t.cy);
     if ((o.tm += DT) < DEF[t.type].gather) return;
     o.tm = 0;
-    if (t.type === 'berries') {
+    if (t.type === 'dump') {
       u.carry = Math.min(CARRY, t.amount); t.amount -= u.carry;
       if (t.amount <= 0) this.remove(t);
     } else u.carry = CARRY;
@@ -308,12 +334,104 @@ export class Sim {
     const u = this.spawn(b.q.shift(), b);
     if (b.rally && !(b.rally.f && this.orderGather(u, b.rally.f))) this.moveGroup([u], b.rally.x, b.rally.y);
   }
+  // --- бой ---
+  hostile(u, t) { return !!t && t.hp > 0 && t.o !== 2 && (u.charmed ? t.o === u.o && t !== u : t.o !== u.o); }
+  gap(u, t) { return t.s ? this.distPlace(u, t) : Math.max(0, Math.hypot(t.x - u.x, t.y - u.y) - .5); }
+  acquire(u, r) {
+    let best = null, bd = r;
+    for (const t of this.ents.values()) {
+      if (!this.hostile(u, t) || t.charmed || u.charmed && t.s) continue;
+      const d = this.gap(u, t) + (t.s ? 3 : t.role === 'worker' ? 1 : 0); // сначала бойцы, потом рабочие, потом дома
+      if (d < bd) { bd = d; best = t; }
+    }
+    return best;
+  }
+  stepAttack(u, o) {
+    const t = this.ents.get(o.t), d = DEF[u.type];
+    if (!this.hostile(u, t) || t.charmed && o.auto) {
+      const n = this.acquire(u, AGGRO);
+      u.path = null;
+      if (n) u.ord = { k: 'attack', t: n.id, auto: true, back: o.back, hx: o.hx ?? u.x, hy: o.hy ?? u.y };
+      else if (o.back) u.ord = o.back;
+      else u.ord = o.auto && !u.charmed && Math.hypot(u.x - o.hx, u.y - o.hy) > 2 ? { k: 'amove', x: o.hx, y: o.hy } : null;
+      return;
+    }
+    if (this.gap(u, t) <= d.range) {
+      u.path = null; u.st = 4; this.face(u, t.s ? t.cx : t.x, t.s ? t.cy : t.y);
+      if (this.tick < u.next) return;
+      u.next = this.tick + Math.round(d.cd / DT / (u.rush ? tune.rush : 1)); u.seq = (u.seq + 1) % 100;
+      if (u.role === 'ranged') this.shoot(u, t); else u.wind = { t: t.id, n: 5 };
+      return;
+    }
+    // догоняем; если увели слишком далеко от поста — возвращаемся
+    if (o.auto && !o.back && Math.hypot(u.x - o.hx, u.y - o.hy) > 13) { u.ord = { k: 'move', x: o.hx, y: o.hy }; u.path = null; return; }
+    if (o.auto && t.s && this.tick % 20 === u.id % 20) { const n = this.acquire(u, 5); if (n && !n.s) { o.t = n.id; u.path = null; return; } }
+    if (!u.path || !t.s && this.tick % 10 === u.id % 10 && Math.hypot(t.x - o.lx, t.y - o.ly) > .8) {
+      if (t.s && u.role !== 'ranged') { const p = o.spot = this.buildSpot(u, t); if (p) this.goPoint(u, p[0], p[1]); else this.goPlace(u, t); }
+      else if (t.s) this.goPlace(u, t);
+      else { this.goPoint(u, t.x, t.y); o.lx = t.x; o.ly = t.y; }
+    }
+    if (this.walk(u)) { u.path = null; if ((o.miss = (o.miss || 0) + 1) > 30) u.ord = o.back || null; }
+  }
+  power(u) { return u.ghost ? 0 : DEF[u.type].dmg * (u.weak > this.tick ? .5 : 1); }
+  strike(u, t) {
+    this.fx.push([this.tick, 'h', +(t.s ? u.x + Math.cos(u.a) * .7 : t.x).toFixed(1), +(t.s ? u.y + Math.sin(u.a) * .7 : t.y).toFixed(1)]);
+    if (u.type === 'goth_melee' && !u.ghost && ++u.hits % 4 === 0 && !t.s) t.stun = this.tick + 16;
+    this.hurt(t, this.power(u), u);
+  }
+  shoot(u, t) {
+    const x = t.s ? t.cx : t.x, y = t.s ? t.cy : t.y, n = Math.max(5, Math.round(Math.hypot(x - u.x, y - u.y) / 11 / DT)) + 4;
+    let card = -1;
+    if (u.type === 'goth_ranged') {
+      const r = Math.random(); card = r < .4 ? 0 : r < .7 ? 1 : r < .85 ? 2 : 3;
+      if (card === 3 && !u.ghost) this.illusion(u);
+    }
+    this.shots.push({ at: this.tick + n, t: t.id, x, y, u, dmg: this.power(u), card, ghost: !!u.ghost });
+    this.fx.push([this.tick, 's', TI[u.type], u.id, t.id, +x.toFixed(1), +y.toFixed(1), n, card]);
+  }
+  illusion(u) {
+    let n = 0; for (const e of this.all('unit')) if (e.master === u.id) n++;
+    if (n >= 2) return;
+    const [x, y] = this.path.nearestFree(u.x + Math.random() * 2 - 1, u.y + Math.random() * 2 - 1);
+    const g = { id: this.nextId++, type: u.type, role: u.role, kind: 'unit', o: u.o, hp: u.hp, x, y, a: u.a, carry: 0, st: 0, ord: u.ord ? { k: 'attack', t: u.ord.t, auto: true, hx: x, hy: y } : null, path: null, stuck: 0, lx: x, ly: y, next: this.tick + 15, seq: 0, hits: 0, stun: 0, slow: 0, weak: 0, charm: 0, rush: false, ghost: this.tick + 200, master: u.id };
+    this.ents.set(g.id, g);
+    this.fx.push([this.tick, 'm', +x.toFixed(1), +y.toFixed(1)]);
+  }
+  land(p) {
+    const t = this.ents.get(p.t);
+    if (p.ghost) return;
+    if (p.card === 0) { // Башня: урон всем вокруг
+      const x = t && !t.s ? t.x : p.x, y = t && !t.s ? t.y : p.y;
+      for (const e of [...this.ents.values()]) if (e.o === 1 - p.u.o && (e === t || Math.hypot((e.s ? e.cx : e.x) - x, (e.s ? e.cy : e.y) - y) < 1.9)) this.hurt(e, p.dmg, p.u);
+      return;
+    }
+    if (!t || t.hp <= 0) return;
+    if (!t.s) {
+      if (p.card === 1) t.weak = this.tick + 120;
+      if (p.card === 2 && !t.ghost) { t.charm = this.tick + 60; t.charmed = true; t.ord = null; t.path = null; }
+      if (p.u.type === 'alco_ranged') t.slow = this.tick + 30;
+    }
+    this.hurt(t, p.dmg, p.u);
+  }
+  hurt(t, dmg, by) {
+    if (t.hp <= 0 || !dmg) return;
+    t.hp -= t.ghost ? dmg * 2 : dmg;
+    if (by.o !== t.o && this.tick - this.alarm[t.o] > 300) this.say(t.o, 'На вас напали!', t.s ? t.cx : t.x, t.s ? t.cy : t.y);
+    if (by.o !== t.o) this.alarm[t.o] = this.tick;
+    if (t.hp <= 0) { this.remove(t); return; }
+    if (!t.s && !t.ord && !t.charmed && this.hostile(t, by)) t.ord = { k: 'attack', t: by.id, auto: true, hx: t.x, hy: t.y };
+  }
+  // Гопники: четверо бойцов рядом — и все бегут быстрее
+  crowd() {
+    const g = [...this.all('unit')].filter(u => u.role !== 'worker' && DEF[u.type].f === 'gop');
+    for (const u of g) { let n = 0; for (const v of g) if (v.o === u.o && Math.hypot(v.x - u.x, v.y - u.y) < 5) n++; u.rush = n >= 4; }
+  }
   separate() {
-    const us = [...this.all('unit')], rad = u => u.type === 'worker' ? .32 : .5;
+    const us = [...this.all('unit')], rad = u => u.role === 'worker' ? .32 : .42;
     for (let i = 0; i < us.length; i++) for (let j = i + 1; j < us.length; j++) {
       const a = us[i], b = us[j];
       // занятые делом стоят на местах, рабочие на маршруте друг друга не задерживают
-      if (a.st > 1 || b.st > 1 || a.ord?.k === 'gather' || b.ord?.k === 'gather') continue;
+      if (a.st === 2 || a.st === 3 || b.st === 2 || b.st === 3 || a.ord?.k === 'gather' || b.ord?.k === 'gather') continue;
       const R = rad(a) + rad(b);
       let dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
       if (d >= R) continue;
@@ -325,10 +443,15 @@ export class Sim {
   }
   step() {
     this.tick++;
-    for (const u of [...this.all('unit')]) this.stepUnit(u);
+    if (this.tick % 10 === 0) this.crowd();
+    for (const u of [...this.all('unit')]) if (this.ents.has(u.id)) this.stepUnit(u);
+    const land = this.shots.filter(p => p.at <= this.tick);
+    if (land.length) { this.shots = this.shots.filter(p => p.at > this.tick); for (const p of land) this.land(p); }
     for (const b of [...this.all('building')]) this.stepBuilding(b);
     this.separate();
+    if (this.over < 0) for (const o of [0, 1]) if (!this.count('building', o)) this.over = 1 - o; // без зданий — проигрыш
   }
+  mask(u) { const t = this.tick; return (u.stun > t ? FX.stun : 0) | (u.slow > t ? FX.slow : 0) | (u.weak > t ? FX.weak : 0) | (u.charm > t ? FX.charm : 0) | (u.rush ? FX.rush : 0) | (u.ghost ? FX.ghost : 0); }
 
   // --- снимок для показа и сети ---
   snapshot() {
@@ -337,11 +460,10 @@ export class Sim {
     const e = [];
     for (const u of this.ents.values()) {
       const t = TI[u.type];
-      if (u.kind === 'unit') e.push([u.id, t, u.o, Math.round(u.x * 100), Math.round(u.y * 100), Math.round(u.a * 40), u.st, u.carry, u.ord ? 1 : 0]);
+      if (u.kind === 'unit') e.push([u.id, t, u.o, Math.round(u.x * 100), Math.round(u.y * 100), Math.round(u.a * 40), u.st, u.carry, u.ord ? 1 : 0, Math.ceil(u.hp), this.mask(u), u.seq]);
       else if (u.kind === 'resource') e.push([u.id, t, u.o, u.x, u.y, u.amount, w.get(u.id) || 0]);
-      else e.push([u.id, t, u.o, u.x, u.y, Math.floor(u.prog * 100), u.q.map(k => TI[k]), u.q.length ? Math.floor(u.tp / DEF[u.q[0]].time * 100) : 0, u.rally ? [+u.rally.x.toFixed(1), +u.rally.y.toFixed(1)] : 0, w.get(u.id) || 0]);
+      else e.push([u.id, t, u.o, u.x, u.y, Math.floor(u.prog * 100), u.q.map(k => TI[k]), u.q.length ? Math.floor(u.tp / DEF[u.q[0]].time * 100) : 0, u.rally ? [+u.rally.x.toFixed(1), +u.rally.y.toFixed(1)] : 0, w.get(u.id) || 0, Math.ceil(u.hp)]);
     }
-    return { k: 's', t: this.tick, f: this.food, e };
+    return { k: 's', t: this.tick, f: this.food, w: this.over, e };
   }
 }
-export { TYPES };

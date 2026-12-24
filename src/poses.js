@@ -1,0 +1,68 @@
+// Анимации: у каждого персонажа свои ожидание, ходьба и удар.
+// Углы конечностей: минус — вперёд и вверх. На выходе [ногаЛ, ногаП, рукаЛ, рукаП, наклон, крен, поворот, высота, голова].
+const { sin, cos, abs, max, min, PI } = Math;
+const bump = (t, a, b) => t < a || t > b ? 0 : sin((t - a) / (b - a) * PI);      // плавный всплеск
+const ease = (t, a, b) => { const k = min(1, max(0, (t - a) / (b - a))); return k * k * (3 - 2 * k); };
+const swing = (s, up, down) => s < .35 ? up * ease(s, 0, .35) : up + (down - up) * ease(s, .35, .55) - down * ease(s, .7, 1); // замах, удар, возврат
+const walk = (p, k, arms = k) => [sin(p) * k, -sin(p) * k, -sin(p) * arms, sin(p) * arms];
+
+const STYLE = {
+  gop_worker: {
+    idle(t) { // сидит на корточках и щёлкает семечки
+      const q = ease(t, 2.5, 3.1), c = t % 1.5, eat = bump(c, 0, .7);
+      return [-1.45 * q, -1.45 * q, -.5 - .3 * q, -.4 - 1.9 * eat, .1 + .25 * q, 0, sin(t * .7) * .15, -.2 * q, -.12 * eat + bump(c, .8, 1.1) * .25];
+    },
+    walk(p) { const w = walk(p, .75, .9); return [...w, -.08, sin(p) * .09, sin(p) * .28, abs(cos(p)) * .05, 0]; }, // вразвалочку
+    hit(s) { return [.3, -.3, -.9, swing(s, .7, -1.9), .1, 0, swing(s, .5, -.5), 0, 0]; },
+  },
+  gop_melee: {
+    idle(t) { const b = abs(sin(t * 3)); return [0, 0, .15, -2.35 + b * .22, -.04, 0, sin(t * .8) * .12, 0, sin(t * 1.6) * .06]; }, // постукивает битой по плечу
+    walk(p) { const w = walk(p, .7, .5); return [w[0], w[1], w[2], -2.2 + sin(p) * .15, .12, sin(p) * .07, sin(p) * .2, abs(cos(p)) * .06, -.08]; },
+    hit(s) { return [-.35, .45, -.6, s < .35 ? -2.2 - ease(s, 0, .35) * .8 : -3 + 3.1 * ease(s, .35, .55) - 2.3 * ease(s, .7, 1), swing(s, -.35, .55), 0, swing(s, .7, -.7), 0, 0]; },
+  },
+  gop_ranged: {
+    idle(t) { const c = t % 1.2; return [0, 0, -.1, -1.1 - bump(c, 0, .35) * .6, 0, sin(t * 1.2) * .03, 0, 0, -bump(c, .2, .9) * .35]; }, // подбрасывает кирпич
+    walk(p) { const w = walk(p, .95, .7); return [...w, .22, 0, sin(p) * .12, abs(cos(p)) * .08, -.15]; },
+    hit(s) { return [.5, -.5, -1.2, swing(s, 1.2, -2.7), swing(s, -.4, .5), 0, swing(s, .9, -.6), bump(s, .3, .6) * .08, 0]; },
+  },
+  goth_worker: {
+    idle(t) { return [0, 0, .05, .05, .22 + sin(t * 1.1) * .04, sin(t * .6) * .05, 0, 0, .4 + bump(t % 5, 3.6, 4.2) * -.5]; }, // вздыхает, глядя в пол
+    walk(p) { const w = walk(p, .5, .12); return [w[0], w[1], w[2], w[3], .28, sin(p) * .04, 0, abs(cos(p)) * .02, .35]; },
+    hit(s) { return [0, 0, swing(s, .4, -1.8), swing(1 - s, .4, -1.8), .2, 0, sin(s * PI * 4) * .2, 0, -.3]; }, // машет руками зажмурившись
+  },
+  goth_melee: {
+    idle(t) { const b = sin(t * 5); return [0, 0, -.5, -.5, .05, b * .05, b * .12, abs(b) * .04, abs(b) * .55]; }, // трясёт головой под музыку
+    walk(p) { const w = walk(p, 1.05, 1.2); return [...w, .3, 0, sin(p) * .15, abs(cos(p)) * .1, -.2]; },
+    hit(s) { const k = s < .3 ? .7 * ease(s, 0, .3) : .7 - 2.6 * ease(s, .3, .5) + 1.9 * ease(s, .7, 1); return [.1, k, -1.2 * bump(s, 0, 1), .9 * bump(s, 0, 1), -.55 * bump(s, .2, .95), 0, 0, .1 * bump(s, .3, .7), .1]; }, // удар ботинком
+  },
+  goth_ranged: {
+    idle(t) { return [0, 0, -1.1 + sin(t * 1.5) * .15, -.9 + sin(t * 1.5 + 1) * .15, 0, 0, sin(t * .8) * .25, .08 + sin(t * 1.7) * .05, 0]; }, // парит с картами
+    walk(p) { return [0, 0, .35, .35, .24, sin(p * .5) * .06, 0, .1 + sin(p * .6) * .03, -.15]; },
+    hit(s) { return [0, 0, -2.4 * bump(s, 0, .9), swing(s, .5, -2.0), swing(s, -.25, .25), 0, swing(s, .9, -.5), .12 + bump(s, .1, .8) * .15, 0]; },
+  },
+  alco_worker: {
+    idle(t) { return [0, 0, .05, .1 - bump(t % 4, 1, 2) * 2.1, .08 + sin(t * .9) * .1, sin(t * 1.3) * .13, sin(t * .5) * .2, 0, sin(t * .9 + 1) * .2]; }, // покачивается и чешет голову
+    walk(p) { const w = walk(p, .45, .3); return [...w, .2, sin(p * .5) * .17, sin(p) * .1, 0, .1]; },
+    hit(s) { return [0, 0, swing(s, .9, -2), -.3, .15, sin(s * PI * 2) * .15, swing(s, -.8, .8), 0, 0]; }, // бьёт пакетом
+  },
+  alco_melee: {
+    idle(t) { const c = bump(t % 4.5, 1, 3.2); return [0, 0, .1, -.2 - c * 2.1, -.05 - c * .18, sin(t * 1.5) * .09, 0, 0, -c * .5]; }, // прикладывается к бутылке
+    walk(p) { const w = walk(p, .65, .5); return [w[0], w[1], w[2], -1.5 + sin(p) * .25, .1, sin(p * .5) * .2, sin(p) * .15, abs(cos(p)) * .04, 0]; },
+    hit(s) { return [-.2, .3, .6, swing(s, -2.8, .1), swing(s, -.25, .5), .12 * sin(s * PI * 2), 0, 0, 0]; },
+  },
+  alco_ranged: {
+    idle(t) { const j = sin(t * 2.2); return [0, 0, -.4 + j * .3, -.4 - j * .3, 0, sin(t * 1.1) * .1, sin(t * 1.1) * .15, 0, j * .08]; }, // взвешивает бутылки в руках
+    walk(p) { const w = walk(p, .8, .35); return [w[0], w[1], -.5 + w[2], -.5 + w[3], .15, sin(p * .5) * .12, 0, abs(cos(p)) * .06, 0]; },
+    hit(s) { return [.3, -.4, 1.1 * bump(s, 0, 1), swing(s, 1.7, -2.3), swing(s, -.2, .45), .18 * bump(s, .3, 1), s < .3 ? s * 3 : .9 - 7.18 * ease(s, .3, .85) + (s > .85 ? 2 * PI : 0), 0, 0]; }, // бросок с разворотом
+  },
+};
+const work = t => [0, 0, -.7 - .5 * sin(t * 7), -1.3 - .9 * sin(t * 7), .22, 0, sin(t * 7) * .1, 0, .15]; // добыча и стройка
+const mix = (a, b, k) => k <= 0 ? a : k >= 1 ? b : a.map((v, i) => v + (b[i] - v) * k);
+
+export function pose(type, p, idleT, w, k, s) {
+  const S = STYLE[type];
+  let r = S.idle(idleT);
+  r = mix(r, S.walk(p), w); r = mix(r, work(p / 7), k);
+  if (s >= 0 && s < 1) r = mix(r, S.hit(s), min(1, s * 10, (1 - s) * 8));
+  return r;
+}

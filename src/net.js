@@ -1,7 +1,7 @@
 // Соединение двух игроков напрямую (WebRTC). Публичный сервер PeerJS нужен только чтобы найти друг друга по коду.
 import { Peer } from 'peerjs';
 
-const PREFIX = 'dve-dyuny-v1-';
+const PREFIX = 'dve-dyuny-v2-';
 const ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const cleanCode = s => s.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
 const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(5)), b => ABC[b % ABC.length]).join('');
@@ -27,7 +27,7 @@ class Link {
   get open() { return !!this.conn?.open; }
   send(m) { if (this.open) try { this.conn.send(JSON.stringify(m)); } catch {} }
   // Снимки можно пропускать: если канал забит, не копим очередь.
-  sendSoft(m) { if (this.open && (this.conn.dataChannel?.bufferedAmount || 0) < 65536) this.send(m); }
+  sendSoft(m) { if (this.open && (this.conn.dataChannel?.bufferedAmount || 0) < 65536) { this.send(m); return true; } return false; }
   beat() { // раз в секунду
     if (!this.conn) return;
     if (performance.now() - this.last > TIMEOUT) this.drop(this.conn);

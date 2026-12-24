@@ -3,10 +3,11 @@ import { UI } from './ui.js';
 import { View } from './view.js';
 import { Sim } from './sim.js';
 import { genMap } from './map.js';
-import { DEF, TICK, canPlace } from './defs.js';
+import { DEF, FACS, FACTIONS, TICK, canPlace } from './defs.js';
 import { HostLink, GuestLink, cleanCode } from './net.js';
 
 const $ = s => document.querySelector(s);
+const anyFac = () => FACS[Math.floor(Math.random() * 3)], newMap = () => genMap((Math.random() * 1e9) | 0);
 const MAC = /Mac/.test(navigator.platform);
 
 // Часы в отдельном потоке: игра не замирает, когда создатель сессии свернул окно.
@@ -21,7 +22,7 @@ class Game {
   constructor() {
     this.r = new Renderer($('#c')); this.sel = []; this.groups = {}; this.keys = new Set(); this.mouse = { x: innerWidth / 2, y: innerHeight / 2, in: false };
     this.me = 0; this.mode = 'lobby';
-    this.host(new Sim(genMap((Math.random() * 1e9) | 0))); // за меню живёт настоящая карта
+    this.fac = 'gop'; this.host(new Sim(newMap(), [anyFac(), anyFac()])); // за меню живёт настоящая карта
     this.r.moveCam(20, 20); this.r.dist = 27;
     this.ui = new UI(this); this.ui.setMap(this.map);
     this.input();
@@ -31,33 +32,42 @@ class Game {
     const loop = () => { requestAnimationFrame(loop); this.frame(); }; loop();
   }
   // --- запуск ---
-  host(sim) { this.sim = sim; this.map = sim.map; this.view = new View(TICK * 1.5); this.r.setMap(this.map); this.view.push(sim.snapshot(), performance.now()); }
+  host(sim) { this.sim = sim; this.map = sim.map; this.facs = sim.facs; this.netFx = []; this.view = new View(TICK * 1.5); this.r.setMap(this.map); this.view.push(sim.snapshot(), performance.now()); }
   enter(me, mode) {
-    this.me = me; this.mode = mode; this.sel = []; this.groups = {}; this.place = null;
+    this.me = me; this.mode = mode; this.sel = []; this.groups = {}; this.place = null; this.aim = false; this.ended = false; $('#over2').hidden = true;
+    this.r.onCard = (x, y, name, c) => this.ui.float(x, y, name, c);
     this.ui.setMap(this.map); $('#lobby').hidden = true; $('#hud').hidden = false; $('#wait').hidden = true;
     this.next = performance.now(); this.home(); this.r.dist = 32;
     $('#side').textContent = me ? 'Вы за красных' : 'Вы за синих'; $('#side').dataset.o = me;
-    this.ui.toast('Рабочие уже собирают ягоды. Выделите их и нажмите R, чтобы поставить ферму');
+    this.ui.toast(`${DEF[this.facs[me] + '_worker'].name} уже копается на свалке. Выделите рабочих и поставьте здание «${DEF[this.facs[me] + '_army'].name}», чтобы нанять бойцов`);
   }
   home() { const [x, y] = this.map.starts[this.me]; this.r.moveCam(x + 2, y + 3); }
   startHost(link) {
     this.link = link; let begun = false;
-    link.on.join = () => {
-      if (!begun) { begun = true; this.host(new Sim(genMap((Math.random() * 1e9) | 0))); this.enter(0, 'host'); }
+    // Гость сразу после соединения присылает свою фракцию, и только тогда начинаем
+    const hello = f => {
+      if (!begun) { begun = true; this.host(new Sim(newMap(), [this.fac, FACS.includes(f) ? f : 'gop'])); this.enter(0, 'host'); }
       else this.ui.toast('Соперник вернулся');
-      const m = this.map;
-      link.send({ k: 'i', N: m.N, seed: m.seed, grid: Array.from(m.grid).join(''), starts: m.starts });
-      link.send(this.sim.snapshot()); this.pause(null);
+      this.sendInit(); this.pause(null);
     };
-    link.on.msg = m => { if (m.k === 'c') this.sim.command(1, m.d); };
+    link.on.msg = m => { if (m.k === 'c') { if (begun) this.sim.command(1, m.d); } else if (m.k === 'h') hello(m.f); else if (m.k === 'again' && begun && this.sim.over >= 0) this.again(); };
     link.on.lost = () => this.pause(`Соперник отключился. Игра на паузе, он может вернуться по коду ${link.code}`);
   }
+  sendInit() {
+    const m = this.map; this.netFx = [];
+    this.link.send({ k: 'i', N: m.N, seed: m.seed, grid: Array.from(m.grid).join(''), surf: Array.from(m.surf).join(''), props: m.props, starts: m.starts, facs: this.facs });
+    this.link.send(this.sim.snapshot());
+  }
+  again() {
+    if (this.mode === 'guest') { this.link.send({ k: 'again' }); return; }
+    this.host(new Sim(newMap(), this.facs)); if (this.mode === 'host') this.sendInit(); this.enter(0, this.mode);
+  }
   startGuest(link) {
-    this.link = link; this.sim = null;
+    this.link = link; this.sim = null; link.send({ k: 'h', f: this.fac });
     link.on.msg = m => {
-      if (m.k === 'i') { this.map = { N: m.N, seed: m.seed, grid: Uint8Array.from(m.grid, Number), starts: m.starts }; this.view = new View(170); this.r.setMap(this.map); this.enter(1, 'guest'); this.pause(null); }
+      if (m.k === 'i') { this.map = { N: m.N, seed: m.seed, grid: Uint8Array.from(m.grid, Number), surf: Uint8Array.from(m.surf, Number), props: m.props, starts: m.starts }; this.facs = m.facs; this.view = new View(170); this.r.setMap(this.map); this.enter(1, 'guest'); this.pause(null); }
       else if (m.k === 's') this.view.push(m, performance.now());
-      else if (m.k === 'e') this.ui.toast(m.m);
+      else if (m.k === 'e') this.notice(m.m, m.x, m.y);
       else if (m.k === 'full') { this.full = true; }
     };
     link.on.lost = () => {
@@ -73,6 +83,7 @@ class Game {
     this.paused = !!text; $('#wait').hidden = !text; $('#waittext').textContent = text || '';
     const b = $('#retry'); b.hidden = !retry; b.onclick = retry || null; b.textContent = 'Подключиться снова';
   }
+  notice(m, x, y) { this.ui.toast(m); if (x !== undefined) this.ui.ping(x, y); }
   askQuit() { $('#quitbox').hidden = false; }
 
   tick() {
@@ -82,11 +93,11 @@ class Game {
       if (now - this.next > 1000) this.next = now - 1000;
       while (this.next <= now) {
         this.sim.step(); this.next += TICK;
-        if (this.mode !== 'lobby') for (const [o, m] of this.sim.events) if (o === this.me) this.ui.toast(m); else this.link?.send({ k: 'e', m });
+        if (this.mode !== 'lobby') for (const [o, m, x, y] of this.sim.events) if (o === this.me) this.notice(m, x, y); else this.link?.send({ k: 'e', m, x, y });
         this.sim.events.length = 0;
-        const s = this.sim.snapshot();
-        if (this.mode === 'host' && this.sim.tick % 2 === 0) this.link.sendSoft(s);
-        this.view.push(s, now);
+        const s = this.sim.snapshot(), fx = this.sim.fx.splice(0);
+        if (this.mode === 'host') { this.netFx.push(...fx); if (this.sim.tick % 2 === 0 && this.link.sendSoft({ ...s, x: this.netFx })) this.netFx = []; }
+        s.x = fx; this.view.push(s, now);
       }
     }
     if (now - this.beat > 1000) { this.beat = now; this.link?.beat(); $('#ping').textContent = this.mode === 'solo' ? 'Тренировка' : this.link?.open ? `Связь ${this.link.ping} мс` : 'Нет связи'; }
@@ -94,24 +105,26 @@ class Game {
   send(d) { if (this.mode === 'guest') this.link.send({ k: 'c', d }); else this.sim?.command(this.me, d); }
 
   // --- выделение и приказы ---
-  select(l) { this.sel = l; this.place = null; }
+  select(l) { this.sel = l; this.place = null; this.aim = false; }
   own(kind) { return this.sel.filter(e => e.o === this.me && (!kind || e.kind === kind)); }
   orderAt(x, y, t) {
     const us = this.own('unit'), ids = us.map(e => e.id), b = this.own('building');
     if (us.length) {
-      const ws = us.some(e => e.type === 'worker');
-      if (ws && t && (t.type === 'berries' || t.type === 'farm' && t.o === this.me && t.prog >= 100)) { this.send({ c: 'gather', ids, t: t.id }); this.r.mark(t.x + t.s / 2, t.y + t.s / 2, 0xffe27a); }
+      const ws = us.some(e => e.role === 'worker');
+      if (t && t.o === 1 - this.me) { this.send({ c: 'attack', ids, t: t.id }); this.r.mark(t.s ? t.x + t.s / 2 : t.x, t.s ? t.y + t.s / 2 : t.y, 0xff4a3a); }
+      else if (ws && t && (t.type === 'dump' || t.role === 'eco' && t.o === this.me && t.prog >= 100)) { this.send({ c: 'gather', ids, t: t.id }); this.r.mark(t.x + t.s / 2, t.y + t.s / 2, 0xffe27a); }
       else if (ws && t?.kind === 'building' && t.o === this.me && t.prog < 100) { this.send({ c: 'help', ids, t: t.id }); this.r.mark(t.x + t.s / 2, t.y + t.s / 2, 0xffe27a); }
-      else if (t?.type === 'town' && t.o === this.me && us.some(e => e.carry)) { this.send({ c: 'return', ids }); this.r.mark(t.x + 1.5, t.y + 1.5, 0xffe27a); }
+      else if (t?.role === 'base' && t.o === this.me && us.some(e => e.carry)) { this.send({ c: 'return', ids }); this.r.mark(t.x + 1.5, t.y + 1.5, 0xffe27a); }
       else { this.send({ c: 'move', ids, x, y }); this.r.mark(x, y, 0x8dff7a); }
     } else if (b.length === 1 && DEF[b[0].type].trains.length) {
       this.send({ c: 'rally', t: b[0].id, x, y, f: t?.id }); this.r.mark(x, y, 0xffd27a);
     }
   }
   startPlace(type) {
-    if (this.view.food[this.me] < DEF[type].cost) return this.ui.toast('Не хватает еды');
-    this.place = { type };
+    if (this.view.food[this.me] < DEF[type].cost) return this.ui.toast(`Не хватает ${FACTIONS[this.facs[this.me]].need}`);
+    this.aim = false; this.place = { type };
   }
+  startAttack() { this.place = null; this.aim = true; }
   placeSpot() {
     const g = this.r.ground(this.mouse.x, this.mouse.y); if (!g) return null;
     const { type } = this.place, s = DEF[type].size, x = Math.round(g.x - s / 2), y = Math.round(g.z - s / 2), m = this.map;
@@ -119,7 +132,7 @@ class Game {
     return { x, y, ok, s };
   }
   nextIdle() {
-    const l = this.view.list.filter(e => e.o === this.me && e.type === 'worker' && !e.busy); if (!l.length) return;
+    const l = this.view.list.filter(e => e.o === this.me && e.role === 'worker' && !e.busy); if (!l.length) return;
     const e = l[(this.ii = (this.ii ?? -1) + 1) % l.length]; this.select([e]); this.r.moveCam(e.x, e.y + 2);
   }
 
@@ -137,15 +150,22 @@ class Game {
       if (e.button === 1) { e.preventDefault(); pan = this.r.ground(e.clientX, e.clientY); c.setPointerCapture(e.pointerId); return; }
       const right = e.button === 2 || MAC && e.ctrlKey;
       if (right) {
-        if (this.place) { this.place = null; return; }
+        if (this.place || this.aim) { this.place = null; this.aim = false; return; }
         const g = this.r.ground(e.clientX, e.clientY); if (g) this.orderAt(g.x, g.z, this.r.pick(e.clientX, e.clientY, this.view.list));
         return;
       }
       if (e.button) return;
+      if (this.aim) {
+        const g = this.r.ground(e.clientX, e.clientY), t = this.r.pick(e.clientX, e.clientY, this.view.list), ids = this.own('unit').map(u => u.id);
+        if (!e.shiftKey) this.aim = false;
+        if (t && t.o === 1 - this.me) { this.send({ c: 'attack', ids, t: t.id }); this.r.mark(g.x, g.z, 0xff4a3a); }
+        else if (g) { this.send({ c: 'amove', ids, x: g.x, y: g.z }); this.r.mark(g.x, g.z, 0xff4a3a); }
+        return;
+      }
       if (this.place) {
         const p = this.placeSpot(); if (!p) return;
         if (!p.ok) return this.ui.toast('Здесь строить нельзя');
-        const ids = this.own('unit').filter(u => u.type === 'worker').map(u => u.id);
+        const ids = this.own('unit').filter(u => u.role === 'worker').map(u => u.id);
         this.send({ c: 'build', ids, b: this.place.type, x: p.x, y: p.y });
         if (!e.shiftKey) this.place = null;
         return;
@@ -184,7 +204,7 @@ class Game {
       if (!playing() || e.target.tagName === 'INPUT' || e.metaKey || e.ctrlKey || e.altKey) return;
       this.keys.add(e.code);
       const dg = /^Digit([1-9])$/.exec(e.code);
-      if (e.code === 'Escape') { if (!$('#quitbox').hidden) $('#quitbox').hidden = true; else if (!$('#helpbox').hidden) this.ui.toggleHelp(false); else if (this.place) this.place = null; else this.select([]); }
+      if (e.code === 'Escape') { if (!$('#quitbox').hidden) $('#quitbox').hidden = true; else if (!$('#helpbox').hidden) this.ui.toggleHelp(false); else if (this.place || this.aim) { this.place = null; this.aim = false; } else this.select([]); }
       else if (e.code === 'Space') { e.preventDefault(); this.home(); }
       else if (e.code === 'KeyF') this.nextIdle();
       else if (e.code === 'KeyH') this.ui.toggleHelp();
@@ -211,19 +231,40 @@ class Game {
     const r = this.r;
     for (const t in r.ghost) r.ghost[t].visible = false;
     if (this.place) {
-      if (!this.own('unit').some(u => u.type === 'worker')) this.place = null;
+      if (!this.own('unit').some(u => u.role === 'worker')) this.place = null;
       else { const p = this.placeSpot(); if (p) { const g = r.ghost[this.place.type], c = p.ok ? 0x8dff7a : 0xff5a4a; g.visible = true; g.position.set(p.x + p.s / 2, 0, p.y + p.s / 2); r.ghostMat.color.set(c); g.userData.plate.material.color.set(c); } }
     }
     const b = this.own('building'); r.flag.visible = b.length === 1 && !!b[0].rally; if (r.flag.visible) r.flag.position.set(b[0].rally[0], 0, b[0].rally[1]);
+    r.live = this.view.ents;
+    for (const f of this.view.fx) r.effect(f, this.view.ents);
+    for (const e of this.view.gone) { r.phase.delete(e.id); if (e.fx & 32) r.puff(e.x, .8, e.y, 14, 1.4, 0x6fb4ff); else if (e.s ? e.hp > 0 || e.prog > 0 : true) r.dead.push({ type: e.type, s: e.s, o: e.o, x: e.x, y: e.y, a: e.a, t: 0 }); }
+    this.view.fx.length = this.view.gone.length = 0;
     r.draw(list, new Set(this.sel.map(e => e.id)), dt, now, this.me);
     if (raw > .2) r.acc = r.frames = 0;
     if (this.mode !== 'lobby') {
       for (const d of this.view.drops) if (d.o === this.me) this.ui.float(d.x, d.y, '+' + d.n);
       this.ui.overlay(dt); this.ui.update(); if ((this.fn = (this.fn || 0) + 1) % 5 === 0) this.ui.minimap();
-      $('#c').style.cursor = this.place ? 'none' : 'default';
+      $('#c').style.cursor = this.place ? 'none' : this.aim ? 'crosshair' : 'default';
+      const w = this.view.last?.w ?? -1;
+      if (w >= 0 && !this.ended) { this.ended = true; this.place = null; const win = w === this.me; setTimeout(() => { if (!this.ended) return; $('#overtext').textContent = win ? 'Победа! Район ваш' : 'Поражение. Район потерян'; $('#oversub').textContent = win ? 'У соперника не осталось ни одного здания.' : 'Соперник снёс все ваши здания.'; $('#over2').hidden = false; }, 1500); }
     }
     this.view.drops.length = 0;
   }
+}
+
+// --- полный экран ---
+{
+  const d = document, r = d.documentElement, b = $('#full'), on = () => d.fullscreenElement || d.webkitFullscreenElement, req = r.requestFullscreen || r.webkitRequestFullscreen;
+  if (!req) b.hidden = true;
+  b.onclick = async () => {
+    try {
+      if (on()) await (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+      else { await req.call(r); await navigator.keyboard?.lock?.(['Escape']); } // в Chrome Esc остаётся игре, выход — долгое нажатие или кнопка
+    } catch {}
+    b.blur();
+  };
+  const upd = () => { const f = !!on(); b.classList.toggle('on', f); b.title = b.ariaLabel = f ? 'Выйти из полного экрана' : 'На весь экран'; };
+  d.addEventListener('fullscreenchange', upd); d.addEventListener('webkitfullscreenchange', upd); upd();
 }
 
 // --- меню ---
@@ -255,10 +296,19 @@ function boot() {
     catch (x) { if (pending === l) lobbyError(x.message); }
   };
   $('#codein').oninput = e => { e.target.value = cleanCode(e.target.value); };
-  $('#solo').onclick = () => { g.host(new Sim(genMap((Math.random() * 1e9) | 0))); g.enter(0, 'solo'); };
+  $('#solo').onclick = () => { g.host(new Sim(newMap(), [g.fac, FACS[(FACS.indexOf(g.fac) + 1) % 3]])); g.enter(0, 'solo'); };
+  $('#again').onclick = () => g.again();
+  // выбор фракции
+  const box = $('#facs'), choose = f => { g.fac = f; try { localStorage.fac = f; } catch {} for (const b of box.children) b.setAttribute('aria-pressed', b.dataset.f === f); $('#trait').textContent = FACTIONS[f].trait; };
+  for (const f of FACS) {
+    const b = document.createElement('button'), im = document.createElement('img'), n = document.createElement('b'), c = document.createElement('span');
+    b.type = 'button'; b.dataset.f = f; im.src = g.r.icons[f + '_melee0']; im.alt = ''; n.textContent = FACTIONS[f].name; c.textContent = FACTIONS[f].cur; b.append(im, n, c); b.onclick = () => choose(f); box.append(b);
+  }
+  let saved; try { saved = localStorage.fac; } catch {}
+  choose(FACS.includes(saved) ? saved : 'gop');
   for (const b of document.querySelectorAll('.back')) b.onclick = () => { pending?.close(); pending = null; g.link = null; show('start'); };
   $('#stay').onclick = () => { $('#quitbox').hidden = true; };
-  for (const b of [$('#leave'), $('#waitquit')]) b.onclick = () => { g.leaving = true; g.link?.close(); location.reload(); };
+  for (const b of [$('#leave'), $('#waitquit'), $('#overquit')]) b.onclick = () => { g.leaving = true; g.link?.close(); location.reload(); };
   show('start');
 }
 boot();
