@@ -38,6 +38,7 @@ export class UI {
     const { map, view, me, r } = this.g, c = this.mc, S = this.mm.width, k = S / map.N;
     c.imageSmoothingEnabled = false; c.drawImage(this.base, 0, 0, S, S);
     for (const e of view.list) {
+      if (e.kind === 'bonus') { const q = 6 + Math.sin(performance.now() / 200) * 1.5; c.fillStyle = '#35191a'; c.beginPath(); c.arc(e.x * k, e.y * k, q + 2, 0, 7); c.fill(); c.fillStyle = '#ff7a2c'; c.beginPath(); c.arc(e.x * k, e.y * k, q, 0, 7); c.fill(); continue; }
       c.fillStyle = e.o === 2 ? '#ffd24a' : TEAM_CSS[e.o];
       if (e.s) c.fillRect(e.x * k, e.y * k, e.s * k, e.s * k); else c.fillRect(e.x * k - 2.5, e.y * k - 2.5, 5, 5);
     }

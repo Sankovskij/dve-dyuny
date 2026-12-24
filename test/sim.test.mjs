@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { genMap } from '../src/map.js';
 import { Sim } from '../src/sim.js';
-import { DEF, DUMP, FACS } from '../src/defs.js';
+import { BONUS, DEF, DUMP, FACS } from '../src/defs.js';
 
 // пустырь в центре карты: бои не зависят от застройки
 const arena = () => { const m = genMap(3); m.grid.fill(0); return m; };
@@ -16,6 +16,8 @@ const spot = (s, type, o, near) => {
   }
 };
 const hire = (s, n) => { for (const o of [0, 1]) for (let i = 0; i < n; i++) { const b = mine(s, o, 'base')[0], u = s.spawn(`${s.facs[o]}_worker`, b); s.orderGather(u, b.rally.f); } };
+const part = process.argv[2]; // map или game, без аргумента — всё
+if (part !== 'game')
 // карта: равные условия, далёкие свалки, всё обязательное на месте, повторов нет
 {
   const looks = new Set();
@@ -34,6 +36,7 @@ const hire = (s, n) => { for (const o of [0, 1]) for (let i = 0; i < n; i++) { c
   }
   assert.equal(looks.size, 300, 'карты не повторяются');
 }
+if (part !== 'map') {
 // старт: ни одного юнита, денег ровно на двух рабочих, новички сами идут на свалку
 for (const f of FACS) {
   const s = new Sim(genMap(7), [f, f]), home = mine(s, 0, 'base')[0];
@@ -66,6 +69,28 @@ for (const f of FACS) {
   const foe = mine(s, 0, 'melee')[0], fx = foe.x;
   s.command(1, { c: 'move', ids: [foe.id], x: 5, y: 5 }); run(s, 2); assert(Math.abs(foe.x - fx) < .5);
   for (const bad of [null, 5, {}, { c: 'move', ids: 'x' }, { c: 'move', ids: [1, null, {}], x: NaN, y: 1 }, { c: 'build', ids: [], b: '__proto__' }, { c: 'train', t: {}, u: 1 }, { c: 'rally', t: 9999 }, { c: 'attack', t: null, ids: [1] }, { c: 'amove' }]) s.command(1, bad);
+}
+// дошик: один на карте, путь до него примерно равный, новый через 3 минуты и в другом месте
+{
+  const walk = (s, o, b) => { const p = s.map.starts[o]; let [x, y] = s.path.nearestFree(p[0] + 1.5, p[1] + 3.5), d = 0; for (const q of s.path.find(x, y, b.x | 0, b.y | 0, b.x | 0, b.y | 0, 0)) { d += Math.hypot(q[0] - x, q[1] - y); [x, y] = q; } assert(Math.hypot(x - b.x, y - b.y) < .1); return d; };
+  for (let seed = 1; seed <= 40; seed++) {
+    const s = new Sim(genMap(seed)), list = () => [...s.all('bonus')], home = mine(s, 0, 'base')[0];
+    run(s, BONUS.first - 1); assert.equal(list().length, 0);
+    run(s, 4); assert.equal(list().length, 1, 'место нашлось, карта ' + seed);
+    run(s, BONUS.every + 20); assert.equal(list().length, 1, 'пока не забрали, второго нет');
+    const b = list()[0], l = [walk(s, 0, b), walk(s, 1, b)]; assert(Math.min(...l) / Math.max(...l) >= BONUS.fair - .001 && Math.min(...l) > 14);
+    const u = s.spawn('goth_worker', home); [u.x, u.y] = [b.x, b.y]; s.step();
+    assert.equal(list().length, 0); assert.deepEqual(s.food, [100 + BONUS.give, 100]);
+    s.remove(u); run(s, BONUS.every - 1); assert.equal(list().length, 0, 'раньше трёх минут нового нет');
+    run(s, 4); const n = list()[0]; assert(n, 'новый появился'); assert(Math.hypot(n.x - b.x, n.y - b.y) >= 14, 'в другом месте');
+  }
+}
+// снимок говорит, к какой стройке идёт рабочий
+{
+  const s = new Sim(genMap(5)), home = mine(s, 0, 'base')[0]; hire(s, 1); s.food[0] = 1000;
+  const b = spot(s, 'gop_eco', 0, home), w = mine(s, 0, 'worker')[0];
+  [w.x, w.y] = s.path.nearestFree(home.cx + (home.cx > 40 ? -9 : 9), home.cy); w.path = null; run(s, .2);
+  assert.equal(s.snapshot().e.find(q => q[0] === w.id)[12], -b.id);
 }
 // толпа через весь посёлок
 {
@@ -102,5 +127,6 @@ for (const f of FACS) {
   };
   console.log('бои на равную сумму: гопники–готы', fight('gop', 'goth'), ' готы–алкоголики', fight('goth', 'alco'), ' алкоголики–гопники', fight('alco', 'gop'));
   assert.deepEqual([...seen].sort(), ['charm', 'ghost', 'rush', 'slow', 'stun', 'weak']);
+}
 }
 console.log('OK');

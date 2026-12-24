@@ -47,7 +47,7 @@ export class Renderer {
       sun.position.set(4, 7, 6);
       b.add(0, 0, 0, u ? .5 : .45, 1, TEAM[o], u ? pose(t, 0, 1.2, 0, 0, -1) : null); b.end(); sc.add(b.obj);
       const c = new THREE.PerspectiveCamera(28, 1, .1, 60);
-      const [k, y] = { worker: [2.9, .6], melee: [3.1, .64], ranged: [3.2, .7], base: [8.6, 1.05], eco: [9.2, 1.35], army: [11, 1.2], dump: [8.6, .35], carry: [1.35, 0] }[role];
+      const [k, y] = { worker: [2.9, .6], melee: [3.1, .64], ranged: [3.2, .7], base: [8.6, 1.05], eco: [9.2, 1.35], army: [11, 1.2], dump: [8.6, .35], carry: [1.35, 0], bonus: [3, .3] }[role];
       c.position.set(0, y + k * (u ? .25 : .5), k * (u ? .97 : .86)); c.lookAt(0, y, 0);
       r.render(sc, c);
       const url = this.canvas.toDataURL();
@@ -104,10 +104,14 @@ export class Renderer {
       if (outer.some(q => Math.abs(q[0] - x) < 11 && Math.abs(q[1] - y) < 5)) continue;
       outer.push([x, y]); put('panel', x, y, 0, 1, pick(COL.panel), pick([1, 1.22, 1.7]));
     }
+    // бетонный забор по краю карты, на выездах дорог — запертые ворота
+    for (let i = 0; i < N; i += 2) for (const [x, y, ry, a, b] of [[i + 1, -.1, 0, [i, 0], [i + 1, 0]], [i + 1, N + .1, 0, [i, N - 1], [i + 1, N - 1]], [-.1, i + 1, 1, [0, i], [0, i + 1]], [N + .1, i + 1, 1, [N - 1, i], [N - 1, i + 1]]])
+      put(sf(...a) === 9 || sf(...b) === 9 ? 'gate' : 'border', x, y, ry * Math.PI / 2, 1);
     // лес вокруг посёлка
     for (let y = -9; y < N + 9; y += 1.5) for (let x = -9; x < N + 9; x += 1.5) {
       const d = Math.max(-x, -y, x - N, y - N); if (d < -2 || R() < .62) continue;
       const px = x + R(), py = y + R(); if (px > 1.7 && py > 1.7 && px < N - 1.7 && py < N - 1.7) continue;
+      const edge = Math.max(-px, -py, px - N, py - N); if (edge > -1 && edge < 1) continue; // не сквозь забор
       if (sf(Math.min(N - 1, Math.max(0, px | 0)), Math.min(N - 1, Math.max(0, py | 0))) === 9 || outer.some(q => Math.abs(q[0] - px) < 5.6 && Math.abs(q[1] - py) < 2.2)) continue;
       const t = pick(['birch', 'poplar', 'bare', 'bare', 'apple']); put(t, px, py, R() * 6.3, .95 + R() * .6, LEAF[t] && pick(LEAF[t]));
     }
@@ -126,8 +130,8 @@ export class Renderer {
     // Подвижные объекты
     this.b = {};
     for (const t of TYPES) sc.add((this.b[t] = new Batch(t, DEF[t].kind === 'unit' ? 130 : t === 'dump' ? 24 : 84, this.mat, true, DEF[t].kind === 'building')).obj);
-    for (const [t, n] of [['gop_carry', 110], ['goth_carry', 110], ['alco_carry', 110], ['scaffold', 60], ['spark', 300], ['brick', 80], ['card', 80], ['flask', 80]]) sc.add((this.b[t] = new Batch(t, n, this.mat)).obj);
-    this.dead = []; this.shots = [];
+    for (const [t, n] of [['gop_carry', 110], ['goth_carry', 110], ['alco_carry', 110], ['scaffold', 60], ['spark', 300], ['brick', 80], ['card', 80], ['flask', 80], ['dot', 400]]) sc.add((this.b[t] = new Batch(t, n, this.mat)).obj);
+    this.dead = []; this.shots = []; this.flashes = new Map(); this.ordered = 0;
 
     const flat = (g, m, n, ord) => { const q = new THREE.InstancedMesh(g, m, n); q.frustumCulled = false; q.renderOrder = ord; q.count = 0; q.setColorAt(0, c.set(0xffffff)); sc.add(q); return q; };
     const disc = new THREE.CircleGeometry(.44, 18); disc.rotateX(-Math.PI / 2);
@@ -138,6 +142,9 @@ export class Renderer {
     const rg = new THREE.RingGeometry(.86, 1, 28); rg.rotateX(-Math.PI / 2);
     this.rings = new THREE.InstancedMesh(rg, new THREE.MeshBasicMaterial({ transparent: true, opacity: .95, depthWrite: false }), 160);
     this.rings.frustumCulled = false; this.rings.renderOrder = 2; this.rings.setColorAt(0, c.set(0xffffff)); sc.add(this.rings);
+
+    const thin = new THREE.RingGeometry(.955, 1, 48); thin.rotateX(-Math.PI / 2);
+    this.pulse = flat(thin, new THREE.MeshBasicMaterial({ transparent: true, opacity: .85, depthWrite: false }), 60, 3);
 
     this.marks = [0, 1, 2].map(() => { const m = new THREE.Mesh(rg, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false })); m.visible = false; sc.add(m); return m; });
     this.flag = new THREE.Group();
@@ -159,6 +166,8 @@ export class Renderer {
     this.dust.o = new THREE.Points(dg, new THREE.PointsMaterial({ vertexColors: true, size: .24, transparent: true, opacity: .7, depthWrite: false })); this.dust.o.frustumCulled = false; sc.add(this.dust.o);
     this.phase.clear();
   }
+  // Здание или свалка откликается на приказ: подпрыгивает, вокруг сходятся кольца
+  flash(id, color) { this.flashes.set(id, { t: 0, color }); this.ordered = performance.now(); }
   puff(x, y, z, n = 1, sp = 1, color = 0xd8cdb0) {
     const d = this.dust, k = (this.pc ||= new THREE.Color()).set(color);
     while (n--) {
@@ -170,6 +179,7 @@ export class Renderer {
   effect(f, ents) {
     if (f[1] === 'h') this.puff(f[2], .9, f[3], 5, 1.4, 0xfff2b0);
     else if (f[1] === 'm') this.puff(f[2], .8, f[3], 16, 1.6, 0x6fb4ff);
+    else if (f[1] === 'b') { this.puff(f[2], .5, f[3], 22, 1.8, 0xffd24a); this.onBonus?.(f[2], f[3], f[4]); }
     else if (f[1] === 's') {
       const [, , ti, from, to, x, y, n, card] = f, a = ents.get(from), type = TYPES[ti];
       const kind = type === 'goth_ranged' ? 'card' : type === 'alco_ranged' ? 'flask' : 'brick', wait = .2;
@@ -287,8 +297,27 @@ export class Renderer {
       d.position.x = x - w * (1 - k) / 2; d.scale.set(Math.max(.01, w * k), .1, 1); d.updateMatrix(); this.hpF.setMatrixAt(hn, d.matrix); this.hpF.setColorAt(hn, col.set(k > .6 ? 0x62e04a : k > .3 ? 0xffc62e : 0xff4433)); hn++;
       d.rotation.set(0, 0, 0);
     };
+    let pn = 0;
+    const ring = (x, z, k, c) => { if (pn >= 60) return; d.rotation.set(0, 0, 0); d.position.set(x, .08, z); d.scale.set(k, 1, k); d.updateMatrix(); this.pulse.setMatrixAt(pn, d.matrix); this.pulse.setColorAt(pn, col.set(c)); pn++; };
+    // выделенные рабочие показывают, куда идут: бегущие точки и пульсирующее кольцо вокруг цели
+    const aim = new Map();
+    for (const e of ents) if (e.kind === 'unit' && e.o === me && e.to && sel.has(e.id) && (e.build || now - this.ordered < 5000)) {
+      const g = this.live?.get(e.to); if (!g?.s) continue;
+      const c = e.build ? 0x5ff0ff : 0xffe27a, gx = g.x + g.s / 2, gy = g.y + g.s / 2, L = Math.hypot(gx - e.x, gy - e.y), end = L - g.s * .62;
+      aim.set(e.to, [g, c]);
+      for (let q = .7 + t * 2.2 % .9; q < end; q += .9) B.dot.add(e.x + (gx - e.x) * q / L, .1, e.y + (gy - e.y) * q / L, 0, 1, col.set(c));
+    }
+    for (const [g, c] of aim.values()) ring(g.x + g.s / 2, g.y + g.s / 2, g.s * (.78 + Math.sin(t * 6) * .05), c);
+    for (const [id, f] of this.flashes) {
+      const g = this.live?.get(id); if ((f.t += dt) > 1.1 || !g?.s) { this.flashes.delete(id); continue; }
+      for (const o of [0, .18, .36]) { const k = (f.t - o) / .7; if (k > 0 && k < 1) ring(g.x + g.s / 2, g.y + g.s / 2, g.s * (1.2 - k * .45), f.color); }
+    }
+    const hop = id => { const f = this.flashes.get(id); return f ? Math.abs(Math.sin(f.t * 9)) * Math.max(0, .7 - f.t) * .28 : 0; };
     for (const e of ents) {
-      if (e.kind === 'unit') {
+      if (e.kind === 'bonus') {
+        B.bonus.add(e.x, .12 + Math.abs(Math.sin(t * 2.4 + e.id)) * .22, e.y, t * 1.1 + e.id, 1.25);
+        ring(e.x, e.y, .95 + Math.sin(t * 4) * .1, 0xffd24a);
+      } else if (e.kind === 'unit') {
         let p = this.phase.get(e.id); if (!p) this.phase.set(e.id, p = { ph: Math.random() * 6, w: 0, k: 0, a: e.a, i: Math.random() * 3, s: 9, q: e.seq });
         const stun = e.fx & FX.stun, sp = DEF[e.type].speed * (e.fx & FX.slow ? .6 : 1) * (e.fx & FX.rush ? 1.25 : 1);
         if (p.q !== e.seq) { p.q = e.seq; p.s = 0; }
@@ -309,10 +338,10 @@ export class Renderer {
         if (e.st === 1 && Math.random() < dt * (e.fx & FX.rush ? 5 : 1)) this.puff(e.x, .05, e.y, 1, .4);
       } else {
         const cx = e.x + e.s / 2, cy = e.y + e.s / 2;
-        if (e.type === 'dump') { const k = .45 + .55 * Math.min(1, e.amount / 1500); B.dump.add(cx, 0, cy, e.id, 1, null, null, k); }
+        if (e.type === 'dump') { const k = .45 + .55 * Math.min(1, e.amount / 1500); B.dump.add(cx, 0, cy, e.id, 1, null, null, k * (1 + hop(e.id))); }
         else {
           const k = e.prog / 100, busy = e.q.length ? Math.sin(t * 6) * .012 : 0, H = 3.6, m = DEF[e.type].hp;
-          B[e.type].add(cx, -(1 - k) * H, cy, 0, 1 - busy * .4, TEAM[e.o], null, 1 + busy);
+          B[e.type].add(cx, -(1 - k) * H, cy, 0, 1 - busy * .4, TEAM[e.o], null, 1 + busy + hop(e.id));
           if (k < 1) B.scaffold.add(cx, 0, cy, 0, e.s, null, null, 1.2);
           if (e.hp < m || sel.has(e.id)) life(cx, 3.4, cy, e.hp / m, 2);
           if (e.hp < m * .5 && Math.random() < dt * 5) this.puff(cx + Math.random() * 1.6 - .8, 1.6, cy + Math.random() - .5, 1, .5, Math.random() < .4 ? 0xff8a2c : 0x55505a);
@@ -340,7 +369,7 @@ export class Renderer {
       B[q.kind].add(x, h, y, q.kind === 'card' ? t * 16 : q.r, 1.2, q.card >= 0 ? CARD_COL[q.card] : null, null, 1.2, q.kind === 'card' ? .3 : t * 13);
       if (q.kind === 'card' && Math.random() < .5) this.puff(x, h, y, 1, .2, CARD_COL[q.card].getHex());
     }
-    for (const [m, n] of [[this.rings, rn], [this.discs, dn], [this.hpB, hn], [this.hpF, hn]]) { m.count = n; m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true; }
+    for (const [m, n] of [[this.rings, rn], [this.pulse, pn], [this.discs, dn], [this.hpB, hn], [this.hpF, hn]]) { m.count = n; m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true; }
     for (const k in B) B[k].end();
 
     for (const m of this.marks) if (m.visible) { const q = m.userData.t += dt * 2.6; if (q >= 1) m.visible = false; const s = .9 - q * .6; m.scale.set(s, 1, s); m.material.opacity = 1 - q; }

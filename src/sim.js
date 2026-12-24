@@ -1,5 +1,5 @@
 // Симуляция. Работает только у создателя сессии; оба игрока видят её через снимки.
-import { DEF, TI, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, CARRY, AGGRO, RUSH, FACTIONS, FX, buildable, canPlace, solid } from './defs.js';
+import { DEF, TI, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, CARRY, AGGRO, RUSH, BONUS, FACTIONS, FX, buildable, canPlace, solid } from './defs.js';
 import { Pather } from './path.js';
 
 const DT = TICK / 1000;
@@ -8,7 +8,7 @@ const num = v => typeof v === 'number' && Number.isFinite(v);
 
 export class Sim {
   constructor(map, facs = ['gop', 'goth']) {
-    Object.assign(this, { facs, over: -1, shots: [], fx: [], alarm: [-999, -999], map, N: map.N, tick: 0, nextId: 1, food: [START_FOOD, START_FOOD], ents: new Map(), events: [] });
+    Object.assign(this, { facs, over: -1, shots: [], fx: [], alarm: [-999, -999], map, N: map.N, tick: 0, nextId: 1, bonusAt: BONUS.first / DT, food: [START_FOOD, START_FOOD], ents: new Map(), events: [] });
     this.blocked = Uint8Array.from(map.grid, v => solid(v) ? 1 : 0);
     this.occ = new Uint8Array(this.N * this.N);
     this.path = new Pather(this.N, this.blocked);
@@ -332,6 +332,41 @@ export class Sim {
     const u = this.spawn(b.q.shift(), b);
     if (b.rally && !(b.rally.f && this.orderGather(u, b.rally.f))) this.moveGroup([u], b.rally.x, b.rally.y);
   }
+  // --- дошик ---
+  bonusSpot() {
+    const from = this.map.starts.map(([x, y]) => this.path.nearestFree(x + 1.5, y + 3.5)), last = this.bonusLast;
+    for (let k = 0; k < 80; k++) {
+      const x = 3 + Math.random() * (this.N - 6) | 0, y = 3 + Math.random() * (this.N - 6) | 0, c = y * this.N + x;
+      if (this.blocked[c] || this.occ[c] || last && Math.hypot(last[0] - x, last[1] - y) < 15) continue; // каждый раз в другом месте
+      // длина пути пешком от каждой базы
+      const [a, b] = from.map(p => {
+        let [px, py] = p, d = 0;
+        for (const q of this.path.find(px, py, x, y, x, y, 0)) { d += Math.hypot(q[0] - px, q[1] - py); [px, py] = q; }
+        return Math.hypot(px - x - .5, py - y - .5) < .1 ? d : 0;
+      });
+      if (Math.min(a, b) > 14 && Math.min(a, b) / Math.max(a, b) >= BONUS.fair) return this.bonusLast = [x + .5, y + .5];
+    }
+    return null; // места не нашлось, попробуем через секунду
+  }
+  stepBonus() {
+    const l = [...this.all('bonus')];
+    if (l.length) this.bonusAt = this.tick + BONUS.every / DT; // отсчёт до нового пойдёт, когда этот заберут
+    else if (this.tick >= this.bonusAt) {
+      const p = this.bonusSpot();
+      if (p) {
+        const e = { id: this.nextId++, type: 'bonus', role: 'bonus', kind: 'bonus', hp: 1, o: 2, x: p[0], y: p[1] }; this.ents.set(e.id, e);
+        for (const o of [0, 1]) this.say(o, `На районе появился дошик. Кто первый дойдёт, тому +${BONUS.give}`, e.x, e.y);
+      } else this.bonusAt = this.tick + 20;
+    }
+    for (const e of l) {
+      if (!this.path.free(e.x, e.y)) [e.x, e.y] = this.path.nearestFree(e.x, e.y); // сверху построили здание
+      for (const u of this.all('unit')) if (!u.ghost && !u.charmed && Math.hypot(u.x - e.x, u.y - e.y) < .9) {
+        this.food[u.o] += BONUS.give; this.remove(e);
+        this.say(u.o, `Дошик ваш: +${BONUS.give}. Новый появится через ${BONUS.every / 60} минуты`); this.say(1 - u.o, `Соперник забрал дошик. Новый появится через ${BONUS.every / 60} минуты`);
+        this.fx.push([this.tick, 'b', +e.x.toFixed(1), +e.y.toFixed(1), u.o]); break;
+      }
+    }
+  }
   // --- бой ---
   hostile(u, t) { return !!t && t.hp > 0 && t.o !== 2 && (u.charmed ? t.o === u.o && t !== u : t.o !== u.o); }
   gap(u, t) { return t.s ? this.distPlace(u, t) : Math.max(0, Math.hypot(t.x - u.x, t.y - u.y) - .5); }
@@ -446,11 +481,18 @@ export class Sim {
     const land = this.shots.filter(p => p.at <= this.tick);
     if (land.length) { this.shots = this.shots.filter(p => p.at > this.tick); for (const p of land) this.land(p); }
     for (const b of [...this.all('building')]) this.stepBuilding(b);
-    this.separate();
+    this.separate(); this.stepBonus();
     if (this.over < 0) for (const o of [0, 1]) if (!this.count('building', o)) this.over = 1 - o; // без зданий — проигрыш
   }
   mask(u) { const t = this.tick; return (u.stun > t ? FX.stun : 0) | (u.slow > t ? FX.slow : 0) | (u.weak > t ? FX.weak : 0) | (u.charm > t ? FX.charm : 0) | (u.rush ? FX.rush : 0) | (u.ghost ? FX.ghost : 0); }
 
+  // Куда юнит идёт по делу: номер здания или свалки, со знаком минус — на стройку
+  target(u) {
+    const o = u.ord;
+    if (!o || u.st !== 1) return 0;
+    if (o.k === 'build') return -o.t;
+    return o.k === 'gather' ? (o.ph === 'back' ? o.home : o.t) || 0 : 0;
+  }
   // --- снимок для показа и сети ---
   snapshot() {
     const w = new Map();
@@ -458,7 +500,8 @@ export class Sim {
     const e = [];
     for (const u of this.ents.values()) {
       const t = TI[u.type];
-      if (u.kind === 'unit') e.push([u.id, t, u.o, Math.round(u.x * 100), Math.round(u.y * 100), Math.round(u.a * 40), u.st, u.carry, u.ord ? 1 : 0, Math.ceil(u.hp), this.mask(u), u.seq]);
+      if (u.kind === 'unit') e.push([u.id, t, u.o, Math.round(u.x * 100), Math.round(u.y * 100), Math.round(u.a * 40), u.st, u.carry, u.ord ? 1 : 0, Math.ceil(u.hp), this.mask(u), u.seq, this.target(u)]);
+      else if (u.kind === 'bonus') e.push([u.id, t, u.o, Math.round(u.x * 100), Math.round(u.y * 100)]);
       else if (u.kind === 'resource') e.push([u.id, t, u.o, u.x, u.y, u.amount, w.get(u.id) || 0]);
       else e.push([u.id, t, u.o, u.x, u.y, Math.floor(u.prog * 100), u.q.map(k => TI[k]), u.q.length ? Math.floor(u.tp / DEF[u.q[0]].time * 100) : 0, u.rally ? [+u.rally.x.toFixed(1), +u.rally.y.toFixed(1)] : 0, w.get(u.id) || 0, Math.ceil(u.hp)]);
     }

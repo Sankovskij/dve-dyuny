@@ -25,14 +25,14 @@ const STYLE = {
     walk(p) { const w = walk(p, .95, .7); return [...w, .22, 0, sin(p) * .12, abs(cos(p)) * .08, -.15]; },
     hit(s) { return [.5, -.5, -1.2, swing(s, 1.2, -2.7), swing(s, -.4, .5), 0, swing(s, .9, -.6), bump(s, .3, .6) * .08, 0]; },
   },
-  goth_worker: {
-    idle(t) { return [0, 0, .05, .05, .22 + sin(t * 1.1) * .04, sin(t * .6) * .05, 0, 0, .4 + bump(t % 5, 3.6, 4.2) * -.5]; }, // вздыхает, глядя в пол
-    walk(p) { const w = walk(p, .5, .12); return [w[0], w[1], w[2], w[3], .28, sin(p) * .04, 0, abs(cos(p)) * .02, .35]; },
+  goth_worker: { // Альтушка
+    idle(t) { const b = sin(t * 5); return [0, 0, -.5, -.5, .05, b * .05, b * .12, abs(b) * .04, abs(b) * .55]; }, // трясёт головой под музыку
+    walk(p) { const w = walk(p, .95, 1.1); return [...w, .2, 0, sin(p) * .15, abs(cos(p)) * .1, -.1]; },
     hit(s) { return [0, 0, swing(s, .4, -1.8), swing(1 - s, .4, -1.8), .2, 0, sin(s * PI * 4) * .2, 0, -.3]; }, // машет руками зажмурившись
   },
-  goth_melee: {
-    idle(t) { const b = sin(t * 5); return [0, 0, -.5, -.5, .05, b * .05, b * .12, abs(b) * .04, abs(b) * .55]; }, // трясёт головой под музыку
-    walk(p) { const w = walk(p, 1.05, 1.2); return [...w, .3, 0, sin(p) * .15, abs(cos(p)) * .1, -.2]; },
+  goth_melee: { // Гот
+    idle(t) { return [0, 0, .05, .05, .22 + sin(t * 1.1) * .04, sin(t * .6) * .05, 0, 0, .4 + bump(t % 5, 3.6, 4.2) * -.5]; }, // вздыхает, глядя в пол
+    walk(p) { const w = walk(p, .95, .35); return [w[0], w[1], w[2], w[3], .34, sin(p) * .05, sin(p) * .12, abs(cos(p)) * .06, .15]; }, // бежит, ссутулившись
     hit(s) { const k = s < .3 ? .7 * ease(s, 0, .3) : .7 - 2.6 * ease(s, .3, .5) + 1.9 * ease(s, .7, 1); return [.1, k, -1.2 * bump(s, 0, 1), .9 * bump(s, 0, 1), -.55 * bump(s, .2, .95), 0, 0, .1 * bump(s, .3, .7), .1]; }, // удар ботинком
   },
   goth_ranged: {

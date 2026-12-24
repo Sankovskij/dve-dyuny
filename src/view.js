@@ -25,10 +25,11 @@ export class View {
       if (d.kind === 'unit') {
         const p = A.map.get(q[0]) || q;
         e.x = (p[3] + (q[3] - p[3]) * k) / 100; e.y = (p[4] + (q[4] - p[4]) * k) / 100;
-        e.a = q[5] / 40; e.st = q[6]; e.busy = q[8]; e.hp = q[9]; e.fx = q[10]; e.seq = q[11];
+        e.a = q[5] / 40; e.st = q[6]; e.busy = q[8]; e.hp = q[9]; e.fx = q[10]; e.seq = q[11]; e.to = Math.abs(q[12]); e.build = q[12] < 0;
         if (e.carry && !q[7]) this.drops.push({ o: e.o, n: e.carry, x: e.x, y: e.y });
         e.carry = q[7];
-      } else {
+      } else if (d.kind === 'bonus') { e.x = q[3] / 100; e.y = q[4] / 100; }
+      else {
         e.x = q[3]; e.y = q[4];
         if (d.kind === 'resource') { e.amount = q[5]; e.workers = q[6]; }
         else { e.prog = q[5]; e.q = q[6].map(i => TYPES[i]); e.tp = q[7]; e.rally = q[8]; e.workers = q[9]; e.hp = q[10]; }
