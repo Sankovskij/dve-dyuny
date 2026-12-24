@@ -7,7 +7,10 @@ const WEB = 'https://sankovskij.github.io/dve-dyuny/sound/'; // игру отк�
 const BASE = /^https?:$/.test(location.protocol) ? 'sound/' : WEB;
 const TINY = 'T2dnUwACAAAAAAAAAABTMGO/AAAAAABM7CMBE09wdXNIZWFkAQE4AYC7AAAAAABPZ2dTAAAAAAAAAAAAAFMwY78BAAAATD90fwE+T3B1c1RhZ3MNAAAATGF2ZjYwLjE2LjEwMAEAAAAdAAAAZW5jb2Rlcj1MYXZjNjAuMzEuMTAyIGxpYm9wdXNPZ2dTAAT4BAAAAAAAAFMwY78CAAAAJ3gKmgIHBggL5jsjq2AICKyzDsY='; // пустой opus: проверяем, понимает ли его браузер, иначе берём mp3
 const MUSIC = .5, FADE = 1.5; // музыка вдвое тише голосов при одинаковых ползунках; секунд на затухание
-const MAX = 16; // звуков одновременно
+const MAX = 10; // звуков одновременно
+// Чтобы драка не превращалась в кашу: сколько ударов и бросков звучит разом, сколько из них одинаковых, секунд между любыми двумя и между одинаковыми
+const BRAWL = { all: 3, same: 1, gap: .13, again: .3 }, DUCK = .45; // DUCK — насколько тише шумы, пока кто-то говорит
+const FIGHT = new Set(['bat', 'bottle', 'punch', 'brick', 'throw', 'card', 'magic', 'shot', 'fall'].map(k => 'fx.' + k));
 // Уведомления игры, у которых есть системный голос
 const SAY = [[/^На вас напали/, 'alarm'], [/^Менты/, 'cops'], [/^Мент (дозвонился|вызвал)|едет бобик/i, 'squad'], [/^На районе появился дошик/, 'bonus'], [/^Дошик ваш/, 'bonus_mine'], [/^Дошик достался/, 'bonus_lost'], [/^Гадалка/, 'thief'],
   [/^Подмога разбита|^Трамвай снёс/, 'squad_beaten'], [/переехал трамвай/, 'tram'], [/выбывает|сдаётся/, 'out'], [/^Здесь строить нельзя|нет места/, 'no_place'], [/^Построек уже|^Очередь заполнена|^Больше .* нельзя/, 'limit'], [/не может дойти|^Некуда нести/, 'stuck']];
@@ -22,11 +25,14 @@ export class Sound {
     const go = () => this.unlock(); for (const e of ['pointerdown', 'keydown']) addEventListener(e, go, { capture: true });
   }
   get empty() { return !Object.keys(SOUNDS.list).length && !SOUNDS.music.play.length && !SOUNDS.music.menu.length; }
+  get voiced() { return Object.keys(SOUNDS.list).some(k => k.startsWith('sys.')); }
   // Браузер разрешает звук только после первого щелчка или клавиши
   unlock() {
     if (!this.ctx) {
       if (this.empty) return; const C = window.AudioContext || window.webkitAudioContext; if (!C) return;
-      this.ctx = new C(); this.out = this.ctx.createGain(); this.out.connect(this.ctx.destination); this.apply(); this.load();
+      this.ctx = new C(); this.out = this.ctx.createGain(); this.fx = this.ctx.createGain(); this.fx.connect(this.out);
+      const e = this.end = this.ctx.createDynamicsCompressor(); e.threshold.value = -9; e.knee.value = 4; e.ratio.value = 14; e.attack.value = .003; e.release.value = .18; this.out.connect(e); e.connect(this.ctx.destination); // не даёт сумме звуков хрипеть
+      this.apply(); this.load();
     }
     if (this.ctx.state === 'suspended') this.ctx.resume(); this.music.kick();
   }
@@ -50,40 +56,46 @@ export class Sound {
     const p = this.ctx.decodeAudioData(b.slice(o, o + n)).catch(() => null); this.bufs.set(v, p); return p;
   }
   has(id) { return !!SOUNDS.list[id]; }
+  // Кто-то говорит: шумы и музыка тише
+  duck() { const v = [...this.live].some(s => !s.fx); if (v === !!this.ducked) return; this.ducked = v; this.fx.gain.setTargetAtTime(v ? DUCK : 1, this.ctx.currentTime, v ? .04 : .25); this.music.level(); }
+  crowded(id, now) { if (now - (this.hitAt ?? -9) < BRAWL.gap) return true; let n = 0, m = 0; for (const s of this.live) if (FIGHT.has(s.id)) { n++; if (s.id === id) m++; } return n >= BRAWL.all || m >= BRAWL.same; }
 
   // --- проиграть ---
   // o: x, y — место на карте (дальше от камеры тише), vol, gap — не чаще, чем раз в столько секунд, text — запись именно этой реплики
   play(id, o = {}) {
     const sys = id.startsWith('sys.'), l = SOUNDS.list[id]; if (!l || !this.ctx || this.ctx.state !== 'running' || this.set.only && !sys || !this.set.sfx) return null;
-    const now = this.ctx.currentTime; if (now - (this.at[id] ?? -99) < (o.gap ?? .07)) return null;
+    const now = this.ctx.currentTime, fight = FIGHT.has(id); if (now - (this.at[id] ?? -99) < (o.gap ?? (fight ? BRAWL.again : .07)) || fight && this.crowded(id, now)) return null;
     const pos = o.x === undefined ? { v: 1, p: 0 } : this.spot(o.x, o.y); if (pos.v < .03 || !sys && this.live.size >= MAX) return null;
     const v = o.text ? l.find(q => q[6] === o.text) : pickOne(l, this.last[id]); if (!v || !this.bytes[v[0]]) return null;
-    this.at[id] = now; this.last[id] = v;
-    const s = { sys, id, loop: !!(o.loop && v[5]), stop: () => { s.dead = true; this.live.delete(s); if (s.n) { s.g.gain.setTargetAtTime(0, this.ctx.currentTime, .03); try { s.n.stop(this.ctx.currentTime + .15); } catch {} } o.end?.(); o.end = null; } };
-    this.live.add(s);
+    this.at[id] = now; this.last[id] = v; if (fight) this.hitAt = now;
+    const s = { sys, id, fx: id.startsWith('fx.'), loop: !!(o.loop && v[5]), stop: () => { s.dead = true; this.live.delete(s); this.duck(); if (s.n) { s.g.gain.setTargetAtTime(0, this.ctx.currentTime, .03); try { s.n.stop(this.ctx.currentTime + .15); } catch {} } o.end?.(); o.end = null; } };
+    this.live.add(s); this.duck(); const bus = s.fx ? this.fx : this.out;
     this.buf(v).then(b => {
       if (s.dead) return; if (!b) return s.stop();
       const n = s.n = this.ctx.createBufferSource(), g = s.g = this.ctx.createGain(); n.buffer = b; n.loop = s.loop; g.gain.value = pos.v * (o.vol ?? 1); n.connect(g);
-      if (this.ctx.createStereoPanner) { s.p = this.ctx.createStereoPanner(); s.p.pan.value = pos.p; g.connect(s.p); s.p.connect(this.out); } else g.connect(this.out);
-      n.onended = () => { this.live.delete(s); o.end?.(); o.end = null; }; n.start();
+      if (this.ctx.createStereoPanner) { s.p = this.ctx.createStereoPanner(); s.p.pan.value = pos.p; g.connect(s.p); s.p.connect(bus); } else g.connect(bus);
+      n.onended = () => { this.live.delete(s); this.duck(); o.end?.(); o.end = null; }; n.start();
     });
     return s;
   }
   spot(x, y) { const c = this.cam || { x, z: y, d: 30 }, dx = x - c.x, d = Math.hypot(dx, y - c.z) / c.d; return { v: Math.max(0, 1 - d / 1.25) ** 1.4, p: Math.max(-.8, Math.min(.8, dx / c.d)) }; }
+  // Два голоса разом не звучат никогда: ответ на приказ обрывает прежний ответ, крики и системный голос ждут или пропускаются.
   // Свой человек отвечает на щелчок или приказ: новый ответ перебивает прошлый
   reply(role, gap = .25) {
-    const id = `${this.fac}.${role}`; if (!this.has(id) || this.ctx?.currentTime - this.said < gap) return; const s = this.play(id, { gap }); if (!s) return;
-    this.talk?.stop(); this.talk = s; this.said = this.ctx.currentTime;
+    const id = `${this.fac}.${role}`; if (!this.has(id) || this.voice || this.ctx?.currentTime - this.said < gap) return; const s = this.play(id, { gap, end: () => this.after() }); if (!s) return;
+    const old = this.talk; this.talk = s; old?.stop(); this.hushLocal(); this.said = this.ctx.currentTime;
   }
   // Крик своих сам по себе: не перебивает ответ и не частит
   shout(role, gap) {
-    if (!this.ctx || this.ctx.currentTime - (this.cried ?? -9) < 2.5 || this.live.has(this.talk)) return; const s = this.play(`${this.fac}.${role}`, { gap }); if (s) { this.cried = this.ctx.currentTime; this.talk = s; }
+    if (!this.ctx || this.ctx.currentTime - (this.cried ?? -9) < 2.5 || this.voice || this.live.has(this.talk)) return; const s = this.play(`${this.fac}.${role}`, { gap, end: () => this.after() }); if (s) { this.cried = this.ctx.currentTime; this.talk = s; this.hushLocal(); }
   }
+  hushLocal() { for (const s of [...this.live]) if (s.id.startsWith('local.')) s.stop(); }
+  after() { setTimeout(() => this.nextSys(), 150); }
   // Системный голос: по одному, остальные ждут, устаревшие пропускаем
   sys(k) { const id = 'sys.' + k; if (!this.has(id) || !this.ctx || this.queue.some(q => q.id === id)) return; this.queue.push({ id, t: performance.now() }); if (this.queue.length > 3) this.queue.shift(); this.nextSys(); }
   nextSys() {
-    if (this.voice) return; let q; while ((q = this.queue.shift()) && performance.now() - q.t > 6000); if (!q) return;
-    this.voice = this.play(q.id, { gap: 2, end: () => { this.voice = null; this.music.level(); setTimeout(() => this.nextSys(), 150); } }); if (this.voice) this.music.level();
+    if (this.voice || this.live.has(this.talk)) return; let q; while ((q = this.queue.shift()) && performance.now() - q.t > 6000); if (!q) return;
+    this.voice = this.play(q.id, { gap: 2, end: () => { this.voice = null; this.music.level(); setTimeout(() => this.nextSys(), 150); } }); if (this.voice) { this.hushLocal(); this.music.level(); }
   }
   notice(m) {
     const k = SAY.find(([r]) => r.test(m))?.[1]; if (k) this.sys(k);
@@ -146,7 +158,7 @@ export class Sound {
     if (t > (this.airAt ||= t + 15)) { this.airAt = t + 25 + Math.random() * 35; const c = g.map.props.find(p => p[0] === 'church' && near(p[1], p[2])), x = close(r.xing.map(q => [q[0], q[2]])); if (c && Math.random() < .6) this.play('fx.church', { x: c[1], y: c[2], vol: .7 }); else if (x && near(...x)) this.play('fx.crossing', { x: x[0], y: x[1], vol: .5 }); else this.play(Math.random() < .5 ? 'fx.dogs' : 'fx.crows', { vol: .25 }); }
   }
   // Реплика из облачка: голос есть, только если записали именно её
-  word(e, text) { if (!e || !text) return; for (const id of this.lines(e.type)) if (this.play(id, { x: e.x, y: e.y, text, gap: 0 })) return; }
+  word(e, text) { if (!e || !text || [...this.live].some(s => !s.fx)) return; for (const id of this.lines(e.type)) if (this.play(id, { x: e.x, y: e.y, text, gap: 0 })) return; }
   lines(type) { return (this.lineOf ||= {})[type] ||= Object.keys(SOUNDS.list).filter(k => k.startsWith(`local.${type}.`) || type === 'granny' && k.startsWith('local.grave.')); }
 }
 
@@ -171,6 +183,6 @@ class Music {
     a.onerror = () => { if (this.el === a) { this.el = null; this.drop(); if (!this.mp3) this.mp3 = true; else this.bad = (this.bad || 0) + 1; setTimeout(() => this.kick(), (this.bad ? Math.min(60, 3 * 2 ** this.bad) : .1) * 1000); } };
     a.play().catch(() => {});
   }
-  level() { const v = (this.s.set.music ** 2) * MUSIC * (this.s.voice ? .5 : 1); if (this.el) { this.el.volume = v; if (!v) this.el.pause(); else if (this.el.paused && this.ready) this.el.play().catch(() => {}); } else if (v) this.kick(); }
+  level() { const v = (this.s.set.music ** 2) * MUSIC * (this.s.ducked ? .5 : 1); if (this.el) { this.el.volume = v; if (!v) this.el.pause(); else if (this.el.paused && this.ready) this.el.play().catch(() => {}); } else if (v) this.kick(); }
   fade(a) { const v = a.volume; let i = 0; a.ontimeupdate = a.onended = a.onerror = null; const h = setInterval(() => { if (++i >= 20) { clearInterval(h); a.pause(); a.removeAttribute('src'); a.load(); } else a.volume = v * (1 - i / 20); }, FADE * 50); }
 }

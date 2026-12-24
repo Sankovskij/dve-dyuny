@@ -380,7 +380,7 @@ function settings(snd) {
   const draw = () => {
     for (const k of ['sfx', 'music']) { $('#v' + k).value = pct(snd.set[k]); $(`#v${k}+output`).textContent = snd.set[k] ? pct(snd.set[k]) + '%' : 'выкл.'; }
     for (const b of $('#vmode').children) b.setAttribute('aria-pressed', (b.dataset.m === 'sys') === snd.set.only);
-    $('#vhint').textContent = snd.empty ? 'Звуков в этой версии игры пока нет, настройки сохранятся.' : snd.set.only ? 'Слышны только объявления: на вас напали, едет подмога, появился дошик. Музыка играет.' : 'Слышно всё: голоса, драки, трамвай и объявления.';
+    $('#vhint').textContent = snd.empty ? 'Звуков в этой версии игры пока нет, настройки сохранятся.' : snd.set.only && !snd.voiced ? 'Системные голоса ещё не записаны, поэтому пока слышна только музыка.' : snd.set.only ? 'Слышны только объявления: на вас напали, едет подмога, появился дошик. Музыка играет.' : 'Слышно всё: голоса, драки, трамвай и объявления.';
   };
   const show = v => { box.hidden = !v; $('#gear').setAttribute('aria-expanded', v); if (v) draw(); };
   $('#gear').onclick = () => { show(box.hidden); $('#gear').blur(); };
