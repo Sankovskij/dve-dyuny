@@ -163,7 +163,7 @@ export class Renderer {
     // Подвижные объекты
     this.b = {};
     for (const t of TYPES) sc.add((this.b[t] = new Batch(t, DEF[t].kind === 'unit' ? 130 : t === 'dump' ? 24 : 84, this.mat, true, DEF[t].kind === 'building')).obj);
-    for (const [t, n] of [['gop_carry', 110], ['goth_carry', 110], ['alco_carry', 110], ['scaffold', 60], ['spark', 300], ['brick', 80], ['card', 80], ['flask', 80], ['dot', 400], ['tram', 4]]) sc.add((this.b[t] = new Batch(t, n, this.mat)).obj);
+    for (const [t, n] of [['gop_carry', 110], ['goth_carry', 110], ['alco_carry', 110], ['scaffold', 60], ['spark', 300], ['brick', 80], ['card', 80], ['flask', 80], ['orb', 40], ['dot', 400], ['tram', 4]]) sc.add((this.b[t] = new Batch(t, n, this.mat)).obj);
     this.dead = []; this.shots = []; this.flashes = new Map(); this.ordered = 0;
 
     const flat = (g, m, n, ord) => { const q = new THREE.InstancedMesh(g, m, n); q.frustumCulled = false; q.renderOrder = ord; q.count = 0; q.setColorAt(0, c.set(0xffffff)); sc.add(q); return q; };
@@ -217,13 +217,13 @@ export class Renderer {
     else if (f[1] === 'e') this.onIncome?.(f[2], f[3], f[4]);
     else if (f[1] === 's') {
       const [, , ti, from, to, x, y, n, card] = f, a = ents.get(from), type = TYPES[ti];
-      const kind = type === 'goth_ranged' ? 'card' : type === 'alco_ranged' ? 'flask' : 'brick', wait = .2;
+      const kind = type === 'goth_ranged' ? 'card' : type === 'alco_ranged' ? 'flask' : type === 'priest' ? 'orb' : 'brick', wait = .2;
       if (a) this.shots.push({ kind, card, to, x0: a.x, y0: a.y, x1: x, y1: y, t: -wait, d: Math.max(.12, n * .05 - wait), r: Math.random() * 6 });
     }
   }
   impact(q) {
-    const c = q.kind === 'card' ? CARD_COL[q.card].getHex() : q.kind === 'flask' ? 0x7fe08a : 0xd06a40;
-    this.puff(q.x1, .8, q.y1, q.card === 0 ? 26 : 7, q.card === 0 ? 3 : 1.5, c);
+    const c = q.kind === 'card' ? CARD_COL[q.card].getHex() : q.kind === 'flask' ? 0x7fe08a : q.kind === 'orb' ? 0xffd84a : 0xd06a40;
+    this.puff(q.x1, .8, q.y1, q.card === 0 ? 26 : q.kind === 'orb' ? 18 : 7, q.card === 0 ? 3 : 1.5, c);
     if (q.card >= 0) this.onCard?.(q.x1, q.y1, CARDS[q.card], '#' + c.toString(16).padStart(6, '0'));
   }
   // Рисуем землю: вытоптанная трава, тропинки, асфальт с заплатками, стоянки, плитка, лужи и мусор
@@ -431,8 +431,9 @@ export class Renderer {
     for (const q of this.shots) {
       const g = q.to && this.live?.get(q.to); if (g && !g.s) { q.x1 = g.x; q.y1 = g.y; }
       const k = q.t / q.d; if (k < 0) continue;
-      const x = q.x0 + (q.x1 - q.x0) * k, y = q.y0 + (q.y1 - q.y0) * k, h = 1 + Math.sin(k * Math.PI) * (q.kind === 'card' ? .4 : 1.5);
+      const x = q.x0 + (q.x1 - q.x0) * k, y = q.y0 + (q.y1 - q.y0) * k, h = 1 + Math.sin(k * Math.PI) * (q.kind === 'card' || q.kind === 'orb' ? .4 : 1.5);
       B[q.kind].add(x, h, y, q.kind === 'card' ? t * 16 : q.r, 1.2, q.card >= 0 ? CARD_COL[q.card] : null, null, 1.2, q.kind === 'card' ? .3 : t * 13);
+      if (q.kind === 'orb') this.puff(x, h, y, 1, .25, 0xffe27a);
       if (q.kind === 'card' && Math.random() < .5) this.puff(x, h, y, 1, .2, CARD_COL[q.card].getHex());
     }
     for (const [m, n] of [[this.rings, rn], [this.pulse, pn], [this.discs, dn], [this.hpB, hn], [this.hpF, hn]]) { m.count = n; m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true; }

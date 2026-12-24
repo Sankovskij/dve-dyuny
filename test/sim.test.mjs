@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { genMap } from '../src/map.js';
 import { Sim } from '../src/sim.js';
 import { MODELS } from '../src/models.js';
-import { BONUS, DEF, DUMP, FACS, INCOME } from '../src/defs.js';
+import { BONUS, DEF, DUMP, FACS, INCOME, TALK, WORDS } from '../src/defs.js';
 
 // пустырь в центре карты: бои не зависят от застройки
 const arena = () => { const m = genMap(3); m.grid.fill(0); m.posts = []; m.tram = null; return m; };
@@ -113,12 +113,13 @@ for (const f of FACS) {
 }
 // местные: стоят поровну, базы не трогают, со своих мест не уходят, от полиции можно убежать
 {
-  const n = { cop: [], builder: [], granny: [] };
+  const n = { cop: [], builder: [], granny: [], priest: [] };
   for (let seed = 1; seed <= 25; seed++) {
     const m = genMap(seed), s = new Sim(m), all = [...s.all('unit')], by = k => all.filter(u => u.type === k);
     for (const k in n) n[k].push(by(k).length);
     assert.equal(by('cop').length, 4); 
     assert.equal(by('builder').length, m.posts.filter(p => p.k === 'builder').length * 2);
+    assert.equal(by('priest').length, m.props.filter(p => p[0] === 'church').length, 'у каждой церкви поп');
     const from = by('cop').map(u => [u.x, u.y]), far = by('cop').map(() => 0);
     hire(s, 2);
     for (let i = 0; i < 1200; i++) {
@@ -129,15 +130,28 @@ for (const f of FACS) {
     assert.equal(mine(s, 0, 'worker').length + mine(s, 1, 'worker').length, 4, 'у домашней свалки спокойно, карта ' + seed);
   }
   console.log('местных на карте:', Object.entries(n).map(([k, l]) => `${k} ${Math.min(...l)}–${Math.max(...l)}`).join(', '));
-  for (const k of ['cop', 'builder', 'granny']) {
+  for (const k of ['cop', 'builder', 'granny', 'priest']) {
     let s, u; for (let seed = 1; !u; seed++) { s = new Sim({ ...genMap(seed), tram: null }); u = [...s.all('unit')].find(e => e.type === k && s.map.starts.every(([x, y]) => Math.hypot(x - e.x, y - e.y) > 16)); }
     const home = mine(s, 0, 'base')[0], v = s.spawn('gop_worker', home);
     [v.x, v.y] = s.path.nearestFree(u.x + .6, u.y); v.path = null; run(s, 1.5); assert(v.hp < 70, k + ' нападает'); s.snapshot();
-    if (k === 'granny') assert(s.fx.some(f => f[1] === 'w'), 'бабка ругается');
+    assert(s.fx.some(f => f[1] === 'w' && TALK[k].fight.includes(WORDS[f[3]])), k + ' кричит в драке');
+    if (k === 'priest') { // бьёт издалека: отводим цель на 5 клеток, он стреляет, не подходя вплотную
+      const goes = q => { const l = s.path.find(...q, home.cx | 0, home.cy + 3 | 0, home.cx | 0, home.cy + 3 | 0, 0).at(-1); return !!l && Math.hypot(l[0] - home.cx, l[1] - home.cy - 3) < 3; }; // не за глухой оградой
+      const p = [...Array(24)].map((_, i) => [u.x + Math.cos(i / 24 * 6.28) * 5, u.y + Math.sin(i / 24 * 6.28) * 5]).find(q => s.path.free(...q) && Math.hypot(q[0] - u.post.at[0], q[1] - u.post.at[1]) < 9 && goes(q)); assert(p);
+      [v.x, v.y] = p; v.hp = 70; v.ord = v.path = null; v.stun = s.tick + 100; s.fx = []; run(s, 3); assert(v.hp < 70); assert(s.fx.some(f => f[1] === 's' && f[3] === u.id)); assert(Math.hypot(v.x - u.x, v.y - u.y) > 3);
+    }
     s.command(0, { c: 'attack', ids: [v.id], t: u.id }); assert.equal(v.ord.k, 'attack', 'местных можно бить');
     v.hp = 1e4; s.command(0, { c: 'move', ids: [v.id], x: home.cx, y: home.cy + 3 }); run(s, 40);
     const hp = v.hp; run(s, 5); assert.equal(v.hp, hp, 'отстали: ' + k); assert(u.ord?.k !== 'attack');
   }
+}
+// местные разговаривают: напарники договаривают диалоги по очереди, все реплики из своего списка
+for (const k of ['cop', 'builder', 'priest']) {
+  let s; for (let seed = 1; !s; seed++) { const m = genMap(seed); if (m.posts.some(p => p.k === k)) s = new Sim({ ...m, posts: [m.posts.find(p => p.k === k)], tram: null }); }
+  const who = new Map([...s.all('unit')].map(u => [u.id, u.type])), said = [], own = new Set([...TALK[k].calm, ...TALK[k].fight].flat());
+  for (let i = 0; i < 20 * 600; i++) { s.step(); for (const f of s.fx.splice(0)) if (f[1] === 'w') { assert.equal(who.get(f[2]), k); assert(own.has(WORDS[f[3]])); said.push([f[2], WORDS[f[3]]]); } }
+  const full = TALK[k].calm.filter(l => typeof l !== 'string' && said.some((_, i) => l.every((t, j) => said[i + j]?.[1] === t && (!j || k === 'priest' || said[i + j][0] !== said[i + j - 1][0]))));
+  console.log(`${k}: реплик за 10 минут ${said.length}, разных разговоров ${full.length}`); assert(said.length > 30 && full.length > 1);
 }
 // трамвай: ездит по всему кольцу, стоит на остановках, давит стоящих, рабочие с добычей его пропускают
 {

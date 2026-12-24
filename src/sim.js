@@ -1,5 +1,5 @@
 // Симуляция. Работает только у создателя сессии; оба игрока видят её через снимки.
-import { DEF, TI, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, CARRY, INCOME, AGGRO, RUSH, BONUS, FACTIONS, FX, LOCAL, NPC, CURSES, TRAM, buildable, canPlace, solid } from './defs.js';
+import { DEF, TI, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, CARRY, INCOME, AGGRO, RUSH, BONUS, FACTIONS, FX, LOCAL, NPC, TALK, WORDS, TRAM, buildable, canPlace, solid } from './defs.js';
 import { Pather } from './path.js';
 
 const DT = TICK / 1000;
@@ -20,6 +20,7 @@ export class Sim {
       if (d) b.rally = { x: d.cx, y: d.cy, f: d.id };
     });
     for (const p of map.posts || []) this.addPost(p);
+    for (let i = 0; this.tram && i < 50 && this.underTram(4).length; i++) this.tram.s = Math.random() * this.tram.L; // трамвай не появляется на людях
   }
 
   // --- трамвай ---
@@ -38,13 +39,15 @@ export class Sim {
     t.v = Math.min(TRAM.speed, t.v + TRAM.accel * DT, Math.sqrt(2 * TRAM.accel * d) + .2);
     if (t.v * DT >= d - .03) { t.s = (t.s + d) % t.L; t.v = 0; t.hold = TRAM.stop / DT; return; }
     t.s = (t.s + t.v * DT) % t.L;
-    const n = t.pts.length, body = [];
-    for (const o of t.n > 1 ? [0, H] : [0]) for (let q = 0; q <= TRAM.len; q += .5) body.push(t.pts[Math.floor((t.s + o - q + t.L) % t.L / t.L * n) % n]);
-    for (const u of [...this.all('unit')]) {
-      if (!this.rail[(u.y | 0) * this.N + (u.x | 0)] || !body.some(([x, y]) => Math.hypot(x - u.x, y - u.y) < TRAM.half)) continue;
+    for (const u of this.underTram()) {
       this.fx.push([this.tick, 'h', +u.x.toFixed(1), +u.y.toFixed(1)]); this.remove(u);
       if (u.o < 2 && !u.ghost) this.say(u.o, 'Вашего человека переехал трамвай', u.x, u.y);
     }
+  }
+  underTram(half = TRAM.half) {
+    const t = this.tram, n = t.pts.length, body = [];
+    for (const o of t.n > 1 ? [0, t.L / 2] : [0]) for (let q = 0; q <= TRAM.len; q += .5) body.push(t.pts[Math.floor((t.s + o - q + t.L) % t.L / t.L * n) % n]);
+    return [...this.all('unit')].filter(u => this.rail[(u.y | 0) * this.N + (u.x | 0)] && body.some(([x, y]) => Math.hypot(x - u.x, y - u.y) < half));
   }
   // Рабочие с делом и местные на прогулке смотрят по сторонам и пропускают трамвай, остальные лезут на рельсы
   waitsTram(u) {
@@ -442,13 +445,28 @@ export class Sim {
   provoke(t, by) {
     for (const u of this.all('unit')) if (u.post && !u.charmed && u.ord?.k !== 'attack' && this.hostile(u, by) && (u.post === t.post || u.type === 'granny' && t.type === 'granny' && Math.hypot(u.x - t.x, u.y - t.y) < 8) && this.within(u, by, true)) this.engage(u, by, true);
   }
+  // --- реплики местных ---
+  speak(u, text) { this.fx.push([this.tick, 'w', u.id, WORDS.indexOf(text)]); }
+  chat(u) {
+    const p = u.post, now = this.tick, fight = u.ord?.k === 'attack', any = l => l[Math.random() * l.length | 0];
+    const near = m => this.ents.has(m.id) && this.strolls(m) && Math.hypot(m.x - u.x, m.y - u.y) < 7;
+    if (p.talk?.who.some(m => !near(m))) p.talk = null; // напарник ушёл, погиб или дерётся
+    const k = p.talk;
+    if (k) { // разговор идёт: облачко висит чуть больше двух секунд, потом отвечает другой
+      if (now < k.at || k.who[k.i % 2] !== u) return;
+      this.speak(u, k.lines[k.i++]); k.at = now + 46;
+      if (k.i >= k.lines.length) { p.talk = null; for (const m of k.who) m.shout = now + 160 + Math.random() * 320; }
+      return;
+    }
+    if (now < u.shout) return;
+    u.shout = now + (fight ? 35 + Math.random() * 35 : u.type === 'granny' ? 120 + Math.random() * 240 : 160 + Math.random() * 320);
+    const mate = !fight && (u.type === 'priest' ? u : p.us.find(m => m !== u && near(m))), line = any(TALK[u.type][fight ? 'fight' : 'calm'].filter(l => mate || typeof l === 'string'));
+    if (typeof line === 'string') this.speak(u, line); else p.talk = { lines: line, i: 0, at: now, who: [u, mate] };
+  }
   // true — в этом шаге больше делать нечего
   stepLocal(u) {
     const p = u.post, d = DEF[u.type], now = this.tick, any = l => l[Math.random() * l.length | 0];
-    if (u.type === 'granny' && now >= u.shout) {
-      u.shout = now + (u.ord?.k === 'attack' ? 35 + Math.random() * 35 : 120 + Math.random() * 240);
-      this.fx.push([now, 'w', u.id, Math.random() * CURSES.length | 0]);
-    }
+    this.chat(u);
     if (u.ord?.k === 'attack') {
       const t = this.ents.get(u.ord.t);
       if (Math.hypot(u.x - u.from[0], u.y - u.from[1]) > d.chase) u.calm = now + 80; // устал гнаться
@@ -497,7 +515,7 @@ export class Sim {
       u.path = null; u.st = 4; this.face(u, t.s ? t.cx : t.x, t.s ? t.cy : t.y);
       if (this.tick < u.next) return;
       u.next = this.tick + Math.round(d.cd / DT / (u.rush ? tune.rush : 1)); u.seq = (u.seq + 1) % 100;
-      if (u.role === 'ranged') this.shoot(u, t); else u.wind = { t: t.id, n: 5 };
+      if (u.role === 'ranged' || d.shoots) this.shoot(u, t); else u.wind = { t: t.id, n: 5 };
       return;
     }
     // догоняем; если увели слишком далеко от поста — возвращаемся

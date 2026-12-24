@@ -3,7 +3,7 @@ import { UI } from './ui.js';
 import { View } from './view.js';
 import { Sim } from './sim.js';
 import { genMap } from './map.js';
-import { BONUS, CURSES, DEF, FACS, FACTIONS, INCOME, TICK, canPlace } from './defs.js';
+import { BONUS, DEF, FACS, FACTIONS, INCOME, TICK, WORDS, canPlace } from './defs.js';
 import { HostLink, GuestLink, cleanCode } from './net.js';
 
 const $ = s => document.querySelector(s);
@@ -38,7 +38,7 @@ class Game {
     this.r.onCard = (x, y, name, c) => this.ui.float(x, y, name, c);
     this.r.onBonus = (x, y, o) => { if (o === this.me) this.ui.float(x, y, `Дошик +${BONUS.give}`, '#ffb04a'); };
     this.r.onIncome = (x, y, o) => { if (o === this.me) this.ui.float(x, y, `+${INCOME.give}`); };
-    this.r.onWord = (id, i) => this.ui.bubble(id, CURSES[i]);
+    this.r.onWord = (id, i) => this.ui.bubble(id, WORDS[i]);
     this.ui.setMap(this.map); $('#lobby').hidden = true; $('#hud').hidden = false; $('#wait').hidden = true;
     this.next = performance.now(); this.home(); this.r.dist = 32;
     $('#side').textContent = me ? 'Вы за красных' : 'Вы за синих'; $('#side').dataset.o = me;

@@ -68,7 +68,7 @@ function attempt(seed) {
   const grid = new Uint8Array(N * N), surf = new Uint8Array(N * N);
   const keep = new Uint8Array(N * N); // здесь нельзя ставить предметы
   const used = new Uint8Array(N * N); // здесь уже есть двор, стоянка и т. п.
-  const posts = [], sites = [], gardens = []; // стройки [x, y, ширина, высота, куда смотреть] и огороды [x, y]
+  const posts = [], sites = [], gardens = [], churches = []; // стройки [x, y, ширина, высота, куда смотреть] и огороды [x, y]
   const props = [], res = [], roads = [], tracks = [];
   const int = (a, b) => a + Math.floor(R() * (b - a + 1)), rnd = (a, b) => a + R() * (b - a), pick = a => a[int(0, a.length - 1)];
   const inside = (x, y) => x >= 0 && y >= 0 && x < N && y < N;
@@ -283,7 +283,7 @@ function attempt(seed) {
     }),
     church: () => place(9, 8, (x, y) => {
       for (let i = 0; i < 9; i++) add('fence', x + i, y); for (let j = 1; j < 7; j++) { add('fence', x, y + j, 1, 1, 1); add('fence', x + 8, y + j, 1, 1, 1); }
-      add('church', x + 2, y + 1, 5, 5); area(surf, x + 4, y + 6, 1, 2, 2, lawn); tree(x + 1, y + 6); tree(x + 7, y + 6);
+      add('church', x + 2, y + 1, 5, 5); churches.push([x, y]); area(surf, x + 4, y + 6, 1, 2, 2, lawn); tree(x + 1, y + 6); tree(x + 7, y + 6);
     }),
     ruin: () => place(8, 7, (x, y) => { area(surf, x, y, 8, 7, 8, lawn); add('ruin', x + 1, y + 1, 6, 4); if (R() < .6) add('tyres', x, y + 6, 1, 1, 0, P); add('bush', x + 7, y + 5, 1, 1, 0, P); add('bare', x + 7, y); }),
     brutal: () => place(8, 8, (x, y) => { area(surf, x, y + 5, 8, 3, 7, lawn); add('brutal', x + 1, y, 6, 5); for (const i of [0, 7]) add('lamp', x + i, y + 6, 1, 1, 0, P); }),
@@ -363,6 +363,10 @@ function attempt(seed) {
     const spots = cells(x + 1, y + 1, 6, 6); if (!spots.length) continue;
     const at = [x + 5, y + 2.5];
     posts.push({ k: 'granny', n: 1, spots, at }, { k: 'granny', n: 1, spots: back(spots), at: back([at])[0] });
+  }
+  for (const [x, y] of churches) { // поп ходит вокруг церкви, и внутри ограды, и снаружи
+    const spots = cells(x - 1, y - 1, 11, 11), at = [x + 4.5, y + 4.5]; if (!spots.length) continue;
+    posts.push({ k: 'priest', n: 1, spots, at }, { k: 'priest', n: 1, spots: back(spots), at: back([at])[0] });
   }
   const short = l => l.map(p => p.map(n => +n.toFixed(2)));
   return { N, seed, grid, surf, props, posts, res, starts, roads: roads.map(short), tram: !loop ? null : { n: trams, pts: short(loop.pts), L: +loop.L.toFixed(3), stops: loop.stops.map(s => +s.toFixed(2)) }, tracks: tracks.map(short) };

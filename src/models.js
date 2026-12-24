@@ -156,6 +156,16 @@ Object.assign(UNITS, {
       ...h.T({ g: cyl(.262, .262, .05, 8), p: [0, .5, 0], s: [1, 1, .82], c: 0xf3f6c0, glow: .4 }, { g: cyl(.266, .266, .05, 8), p: [0, .64, 0], s: [1, 1, .82], c: 0xf3f6c0, glow: .4 }),
       ...h.R({ g: cyl(.026, .026, .95, 6), p: [h.ax, h.hand[1], .2], r: [H, 0, 0], c: 0xa87444 }, B(h.ax, h.hand[1], .78, .24, .04, .3, 0x8f98a3), B(h.ax, h.hand[1], -.28, .16, .04, .04, 0xa87444))];
   },
+  priest() {
+    const robe = 0x2a2530, h = human({ hip: .38, th: .5, top: [.21, .27], head: .2, arm: .11, armLen: .38, skin: 0xeab48e, nose: 0xdd8068, shirt: robe, sleeve: robe, noLegs: true });
+    return [...h.parts,
+      ...h.T({ g: cyl(.27, .4, .44, 9), p: [0, .24, 0], c: robe }, { g: cyl(.405, .42, .05, 9), p: [0, .04, 0], c: GOLD }, { g: ball(.23, 1), p: [0, .5, .06], c: robe }, // пузо
+        B(0, .42, .33, .13, .76, .03, GOLD, { r: [-.16, 0, 0] }), ...seq(3, i => B(0, .2 + i * .2, .375 - i * .03, .06, .06, .02, 0x9a2030, { r: [-.16, 0, 0] })),
+        B(0, .68, .3, .05, .24, .04, 0xfff0b0, { glow: .5 }), B(0, .72, .3, .16, .05, .04, 0xfff0b0, { glow: .5 })),
+      ...h.H({ g: ball(.17), p: [0, h.hy - .17, .1], s: [1, 1.35, .65], c: 0x6a4a34 }, { g: ball(.215), p: [0, h.hy + .02, -.05], c: 0x6a4a34 }, { g: cyl(.24, .2, .3, 10), p: [0, h.hy + .27, -.02], c: 0x1d1922 }, B(0, h.hy + .28, .2, .035, .15, .03, GOLD, { glow: .4 }), B(0, h.hy + .3, .2, .1, .035, .03, GOLD, { glow: .4 })),
+      ...h.R({ g: cyl(.012, .012, .34, 4), p: [h.ax, h.hand[1] - .16, .05], c: GOLD }, { g: ball(.09, 1), p: [h.ax, h.hand[1] - .35, .05], c: GOLD, glow: .3 }, { g: cone(.05, .1, 6), p: [h.ax, h.hand[1] - .24, .05], c: GOLD }), // кадило
+      ...h.L({ g: ball(.08, 1), p: [-h.ax, h.hand[1] - .08, .05], c: 0xffe27a, glow: 1 })];
+  },
   granny() {
     const scarf = 0xc9363c, h = human({ hip: .26, gap: .1, leg: .1, th: .44, top: [.22, .27], head: .2, arm: .09, armLen: .34, skin: 0xe9b795, nose: 0xdc8a72, pants: 0x8a6b58, shirt: 0x6d4f7c, shoe: 0x4a4440, shoeS: 1.15 });
     return [...h.parts,
@@ -382,6 +392,7 @@ const PROPS = {
   alco_carry: () => [...bottle(-.06, -.2, 0, 0xbfe9f5, 1.35, [0, 0, .12]), ...bottle(.1, -.2, 0, 0xbfe9f5, 1.35, [0, 0, -.15]), B(-.07, -.06, .06, .09, .1, .04, WHITE), B(.1, -.06, .06, .09, .1, .04, 0x2f66c4)],
   brick: () => [B(0, 0, 0, .34, .15, .18, 0xc4552f)],
   card: () => [B(0, 0, 0, .26, .4, .03, 0xfff0c0, { glow: .4 }), B(0, 0, 0, .19, .32, .045, 0, { team: 1, glow: .7 })],
+  orb: () => [{ g: ball(.15, 1), p: [0, 0, 0], c: 0xffe27a, glow: 1 }, B(0, 0, 0, .07, .56, .07, 0xfff6cf, { glow: 1 }), B(0, .08, 0, .38, .07, .07, 0xfff6cf, { glow: 1 })], // магия попа: светящийся крест
   flask: () => bottle(0, -.2, 0, 0x3f9a4a, 1.4, [0, 0, 0]),
 };
 export const MODELS = Object.fromEntries(Object.entries({ ...UNITS, ...HOUSES, ...PROPS }).map(([k, f]) => [k, () => build(f())]));

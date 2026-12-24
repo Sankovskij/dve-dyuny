@@ -72,6 +72,11 @@ STYLE.granny = {
   walk(p) { const w = walk(p, .5, .5); return [w[0], w[1], w[2] - .4, -1.9 + sin(p) * .5, .38, sin(p) * .12, sin(p) * .18, abs(cos(p)) * .06, -.3]; },
   hit(s) { return [0, .2, -1, swing(s, -2.8, .1), swing(s, .05, .6), 0, swing(s, .6, -.6), 0, -.2]; },
 };
+STYLE.priest = {
+  idle(t) { return [0, 0, .1, -.5 + sin(t * 2.4) * .55, .04, 0, sin(t * .8) * .25, 0, bump(t % 5, 3, 4.4) * .3]; }, // машет кадилом
+  walk(p) { return [0, 0, sin(p) * .3, -.4 + sin(p * .8) * .6, .08, sin(p) * .1, sin(p) * .1, abs(cos(p)) * .04, 0]; }, // переваливается
+  hit(s) { return [0, 0, swing(s, .5, -2.1), -1.9 * bump(s, 0, .95), swing(s, -.3, .3), 0, swing(s, -.6, .4), bump(s, .1, .8) * .14, -.15]; }, // выпускает магию из руки
+};
 const work = t => [0, 0, -.7 - .5 * sin(t * 7), -1.3 - .9 * sin(t * 7), .22, 0, sin(t * 7) * .1, 0, .15]; // добыча и стройка
 const mix = (a, b, k) => k <= 0 ? a : k >= 1 ? b : a.map((v, i) => v + (b[i] - v) * k);
 
