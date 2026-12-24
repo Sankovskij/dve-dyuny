@@ -20,7 +20,7 @@ const arena = () => { const m = genMap(3); m.grid.fill(0); m.posts = []; m.tram 
 export const duel = (...a) => .5 + Math.sign(duelScore(...a)) / 2;
 // какая доля войска уцелела у победителя: от 1 (A разгромил) до -1 (B разгромил)
 export function duelScore(A, B, budget, swap, mix = any([.4, .6, .8, 1])) {
-  const s = new Sim(arena(), swap ? [B, A] : [A, B]), b = [...s.all('building')][0];
+  const s = new Sim(arena(), swap ? [B, A] : [A, B], false, 0), b = [...s.all('building')][0];
   s.facs.forEach((f, o) => {
     let m = budget, near = 0; const l = [];
     for (let i = 0; ; i++) {

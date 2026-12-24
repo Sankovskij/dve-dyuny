@@ -1,5 +1,5 @@
 // Симуляция. Работает только у создателя сессии; оба игрока видят её через снимки.
-import { DEF, TI, TYPES, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, CARRY, INCOME, AGGRO, RUSH, SPLASH, BONUS, STEAL, REST, SIGHT, FACTIONS, FX, LOCAL, NPC, TALK, WORDS, TRAM, buildable, canPlace, solid } from './defs.js';
+import { DEF, TI, TYPES, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, START_CREW, CARRY, INCOME, AGGRO, RUSH, SPLASH, BONUS, STEAL, REST, SIGHT, FACTIONS, FX, LOCAL, NPC, TALK, WORDS, TRAM, buildable, canPlace, solid } from './defs.js';
 import { Pather } from './path.js';
 import { look } from './fog.js';
 
@@ -8,7 +8,7 @@ export const tune = { rush: RUSH, splash: SPLASH };
 const num = v => typeof v === 'number' && Number.isFinite(v);
 
 export class Sim {
-  constructor(map, facs = ['gop', 'goth'], fog = false) {
+  constructor(map, facs = ['gop', 'goth'], fog = false, crew = START_CREW) {
     Object.assign(this, { facs, over: -1, gaveUp: -1, shots: [], fx: [], lost: [], alarm: [-999, -999], map, N: map.N, tick: 0, nextId: 1, bonusAt: BONUS.first / DT, food: [START_FOOD, START_FOOD], ents: new Map(), events: [] });
     this.blocked = Uint8Array.from(map.grid, v => solid(v) ? 1 : 0);
     this.occ = new Uint8Array(this.N * this.N);
@@ -19,6 +19,7 @@ export class Sim {
       const b = this.addPlace(`${facs[o]}_base`, o, x, y); b.prog = 1;
       const d = this.nearestFood({ x: b.cx, y: b.cy, o }, 14); // новички сами идут на домашнюю свалку
       if (d) b.rally = { x: d.cx, y: d.cy, f: d.id };
+      for (let i = 0; i < crew; i++) { const u = this.spawn(`${facs[o]}_worker`, b); if (d) this.orderGather(u, d.id); }
     });
     this.fog = fog; this.vis = [0, 1].map(() => new Uint8Array(this.N * this.N)); this.mem = [new Map(), new Map()]; // что видно сейчас и какие чужие здания игрок помнит
     this.stepFog(); this.patrols = [];
@@ -178,7 +179,7 @@ export class Sim {
       } break;
       case 'help': {
         const b = own(c.t);
-        if (b?.kind === 'building' && b.prog < 1) this.sendBuilders(units, b);
+        if (b?.kind === 'building' && b.prog < 1) this.sendBuilders(units, b, true);
         break;
       }
       case 'build': {
@@ -219,11 +220,19 @@ export class Sim {
       }
     }
   }
-  sendBuilders(units, b) {
+  // Кто уже строит, ставит новую стройку в очередь (ord.next). first — бросить всё и сначала сюда, остальное потом.
+  sendBuilders(units, b, first) {
     for (const u of units) if (u.role === 'worker' && !u.ghost) {
+      const o = u.ord?.k === 'build' ? u.ord : null;
+      if (o?.t === b.id) continue;
+      if (o && !first) { if (!o.next.includes(b.id)) o.next.push(b.id); continue; }
       const ret = u.ord?.k === 'gather' ? u.ord.t : u.ord?.k === 'build' ? u.ord.ret : 0;
-      u.ord = { k: 'build', t: b.id, ret }; u.path = null;
+      u.ord = { k: 'build', t: b.id, ret, next: o ? [o.t, ...o.next].filter(i => i !== b.id) : [] }; u.path = null;
     }
+  }
+  nextBuild(u, o) { // следующая недостроенная стройка из очереди рабочего
+    const next = o.next.filter(i => this.ents.get(i)?.prog < 1); if (!next.length) return false;
+    u.ord = { k: 'build', t: next[0], ret: o.ret, next: next.slice(1) }; u.path = null; return true;
   }
   moveGroup(us, x, y, k = 'move') {
     if (!us.length) return;
@@ -300,7 +309,7 @@ export class Sim {
     u.rest = 0;
     const o = u.ord;
     if (u.path?.length && this.tick % 10 === u.id % 10) { // застрял — ищем путь заново
-      if (Math.hypot(u.x - u.lx, u.y - u.ly) < .25) { if (++u.stuck >= 3) { const n = (u.fails = (u.fails || 0) + 1); u.path = null; u.stuck = 0; if (n > 4) { u.fails = 0; u.ord = o.back || null; return; } } }
+      if (Math.hypot(u.x - u.lx, u.y - u.ly) < .25) { if (++u.stuck >= 3) { const n = (u.fails = (u.fails || 0) + 1); u.path = null; u.stuck = 0; if (n > 4) { u.fails = 0; if (o.k !== 'build' || !this.nextBuild(u, o)) u.ord = o.back || null; return; } } }
       else { u.stuck = 0; u.fails = 0; }
       u.lx = u.x; u.ly = u.y;
     }
@@ -319,6 +328,7 @@ export class Sim {
   stepBuild(u, o) {
     const b = this.ents.get(o.t);
     if (!b || b.prog >= 1) {
+      if (this.nextBuild(u, o)) return;
       u.ord = null; u.path = null;
       if (b?.role === 'eco' && this.freeSlot(b, u) >= 0 && this.orderGather(u, b.id)) return;
       this.orderGather(u, o.ret);
@@ -334,7 +344,7 @@ export class Sim {
     }
     if (!this.walk(u)) return;
     if (this.distPlace(u, b) < 1) o.at = true;
-    else { u.ord = null; u.path = null; this.say(u.o, 'Рабочий не может дойти до стройки'); }
+    else { this.say(u.o, 'Рабочий не может дойти до стройки'); if (!this.nextBuild(u, o)) { u.ord = null; u.path = null; } }
   }
   // Ближайшая клетка у стены, которую не занял другой строитель.
   buildSpot(u, b) {

@@ -8,7 +8,7 @@ export const KEYS = ['KeyQ', 'KeyE', 'KeyR'], KN = ['Q', 'E', 'R'];
 // Панели внизу и вверху экрана. Все действия уходят наружу через g.act(...)
 export class UI {
   constructor(g) {
-    this.g = g; this.key = ''; this.floats = []; this.bars = []; this.words = new Map();
+    this.g = g; this.key = ''; this.floats = []; this.bars = []; this.words = new Map(); this.sent = new Map();
     this.mm = $('#mini'); this.mc = this.mm.getContext('2d');
     const at = e => { const r = this.mm.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * g.map.N, (e.clientY - r.top) / r.height * g.map.N]; };
     this.mm.addEventListener('pointerdown', e => {
@@ -106,8 +106,8 @@ export class UI {
   actions() {
     const { sel, me } = this.g, own = sel.filter(e => e.o === me), a = [];
     if (own.some(e => e.role === 'worker')) buildable(this.g.facs[me]).forEach((t, i) => a.push({ k: KEYS[i], kn: KN[i], label: DEF[t].name, hint: DEF[t].hint, cost: DEF[t].cost, icon: t, run: () => this.g.startPlace(t) }));
-    if (own.some(e => e.kind === 'unit')) a.push({ k: 'KeyT', kn: 'T', label: 'В атаку', hint: 'Идти к точке и бить всех по пути', run: () => this.g.startAttack() });
-    if (own.some(e => e.kind === 'unit')) a.push({ k: 'KeyX', kn: 'X', label: 'Стоп', hint: 'Бросить текущее дело', run: () => this.g.send({ c: 'stop', ids: own.map(e => e.id) }) });
+    if (own.some(e => e.kind === 'unit')) a.push({ k: 'KeyA', kn: 'A', label: 'В атаку', hint: 'Идти к точке и бить всех по пути', run: () => this.g.startAttack() });
+    if (own.some(e => e.kind === 'unit')) a.push({ k: 'KeyS', kn: 'S', label: 'Стоп', hint: 'Бросить текущее дело', run: () => this.g.send({ c: 'stop', ids: own.map(e => e.id) }) });
     const b = own.length === 1 && own[0].kind === 'building' ? own[0] : null;
     if (b) {
       if (b.prog < 100) a.push({ k: 'KeyX', kn: 'X', label: 'Отменить стройку', hint: 'Вся еда вернётся', run: () => this.g.send({ c: 'cancel', t: b.id }) });
@@ -115,6 +115,16 @@ export class UI {
         DEF[b.type].trains.forEach((t, i) => a.push({ k: KEYS[i], kn: KN[i], label: DEF[t].name, hint: DEF[t].hint, cost: DEF[t].cost, icon: t, run: () => this.g.send({ c: 'train', t: b.id, u: t }) }));
         if (DEF[b.type].trains.length) a.push({ k: 'KeyX', kn: 'X', label: 'Отменить найм', hint: 'Последний в очереди', off: () => !this.g.sel[0]?.q?.length, run: () => this.g.send({ c: 'cancel', t: b.id }) });
       }
+    }
+    // несколько одинаковых зданий: нанимает то, где очередь короче, отменяет то, где длиннее
+    const type = own[0]?.type, many = own.length > 1 && own[0].kind === 'building' && DEF[type].trains.length && own.every(e => e.type === type);
+    if (many && own.some(e => e.prog >= 100)) {
+      const ready = () => this.g.own('building').filter(e => e.type === type && e.prog >= 100), used = e => this.sent.get(e.id) || 0;
+      DEF[type].trains.forEach((t, i) => a.push({ k: KEYS[i], kn: KN[i], label: DEF[t].name, hint: `${DEF[t].hint}. Наймёт здание с самой короткой очередью`, cost: DEF[t].cost, icon: t, run: () => {
+        const e = ready().sort((p, q) => p.q.length - q.q.length || used(p) - used(q))[0]; if (!e) return;
+        this.sent.set(e.id, performance.now()); this.g.send({ c: 'train', t: e.id, u: t });
+      } }));
+      a.push({ k: 'KeyX', kn: 'X', label: 'Отменить найм', hint: 'Последний в самой длинной очереди', off: () => !ready().some(e => e.q.length), run: () => { const e = ready().sort((p, q) => q.q.length - p.q.length)[0]; if (e?.q.length) this.g.send({ c: 'cancel', t: e.id }); } });
     }
     return a;
   }
@@ -156,7 +166,7 @@ export class UI {
       } else info.append(el('p', 'none', 'Щёлкните по своему человеку или дому. Рамкой можно выделить сразу нескольких.'));
     }
     // Кнопки не пересоздаём, когда меняется только очередь: иначе они выскакивают из-под мыши и быстрый щелчок теряется
-    const akey = sel.map(e => e.id).join() + '|' + (one?.kind === 'building' && one.prog < 100);
+    const akey = sel.map(e => e.id).join() + '|' + sel.map(e => e.kind === 'building' && e.prog < 100 ? 1 : 0).join('');
     if (akey !== this.akey || !this.acts) {
       this.akey = akey; const acts = $('#acts'); acts.replaceChildren();
       this.acts = this.actions();

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { genMap } from '../src/map.js';
-import { Sim } from '../src/sim.js';
+import { Sim as Game } from '../src/sim.js';
 import { MODELS } from '../src/models.js';
 import { AGGRO, BIG, BONUS, DEF, KINDS, STEAL, solid, SIGHT, SIZES, DUMP, FACS, INCOME, NPC, TALK, WORDS } from '../src/defs.js';
+
+class Sim extends Game { constructor(map, facs, fog) { super(map, facs, fog, 0); } } // без стартовых рабочих: их каждая проверка нанимает сама
 
 // пустырь в центре карты: бои не зависят от застройки
 const arena = () => { const m = genMap(3); m.grid.fill(0); m.posts = []; m.tram = null; return m; };
@@ -93,13 +95,13 @@ if (part('map'))
 if (part('game')) {
 // характер фракций: алкоголики дешевле, быстрее и слабее готов, готы — гопников
 for (const r of ['melee', 'ranged']) for (const k of ['hp', 'dmg', 'cost', 'time']) { const [a, g, p] = ['alco', 'goth', 'gop'].map(f => DEF[`${f}_${r}`][k]); assert(a <= g && g < p, `${r} ${k}: ${a} ${g} ${p}`); }
-// старт: ни одного юнита, денег ровно на двух рабочих, новички сами идут на свалку
-for (const f of FACS) {
-  const s = new Sim(genMap(7), [f, f]), home = mine(s, 0, 'base')[0];
-  assert.equal([...s.all('unit')].filter(u => u.o < 2).length, 0);
+// старт: двое рабочих сразу идут на свалку, денег ещё на двоих, новички идут туда же
+for (const f of FACS) for (const seed of [7, 8, 9]) {
+  const s = new Game(genMap(seed), [f, f]), home = mine(s, 0, 'base')[0];
+  for (const o of [0, 1]) { const ws = mine(s, o, 'worker'); assert.equal([...s.all('unit')].filter(u => u.o === o).length, 2); assert(ws.length === 2 && ws.every(u => u.ord?.t === mine(s, o, 'base')[0].rally.f), 'рабочие сразу при деле'); }
   for (let i = 0; i < 3; i++) s.command(0, { c: 'train', t: home.id, u: `${f}_worker` });
   assert.equal(home.q.length, 2); assert.equal(s.food[0], 0);
-  run(s, 60); assert.equal(mine(s, 0, 'worker').length, 2); assert(s.food[0] >= 50, 'двое рабочих приносят добычу: ' + s.food[0]);
+  run(s, 60); assert.equal(mine(s, 0, 'worker').length, 4); assert.equal(mine(s, 1, 'worker').length, 2); assert(s.food[0] >= 100 && s.food[1] >= 150, 'рабочие приносят добычу: ' + s.food);
 }
 // рабочий без дела сам идёт за добычей; куда послали — там немного ждёт; без базы стоит молча; к дальним свалкам не ходит
 {
@@ -110,6 +112,17 @@ for (const f of FACS) {
   run(s, 4); assert(!u.ord && Math.hypot(u.x - x, u.y - y) < 1, 'куда послали, там и ждёт'); run(s, 2); assert.equal(u.ord?.k, 'gather');
   s.remove(s.ents.get(d0)); run(s, 6); assert(!u.ord, 'на дальнюю свалку сам не идёт');
   u.carry = 5; s.remove(home); s.events.length = 0; run(s, 10); assert(!u.ord && !s.events.length, 'без базы стоит молча');
+}
+// очередь строек: сначала первая, потом вторая; «помочь» — сначала эта; отменённую пропускают; «стоп» стирает очередь
+{
+  const start = () => { const s = new Sim({ ...genMap(5), posts: [], tram: null }), home = mine(s, 0, 'base')[0]; hire(s, 2); s.food[0] = 5000; return { s, home, ws: mine(s, 0, 'worker'), put: () => spot(s, 'gop_army', 0, home) }; };
+  { const { s, ws, put } = start(), a = put(), b = put(), c = put(); assert(a !== b && b !== c);
+    while (a.prog < 1 && s.tick < 4000) { s.step(); assert(!b.prog && !c.prog, 'вторая ждёт первую'); } assert.equal(a.prog, 1);
+    while (b.prog < 1 && s.tick < 8000) { s.step(); assert(!c.prog, 'третья ждёт вторую'); } assert.equal(b.prog, 1);
+    run(s, 60); assert.equal(c.prog, 1); assert(ws.every(u => u.ord?.k === 'gather'), 'после строек снова за добычей'); }
+  { const { s, ws, put } = start(), a = put(), b = put(); run(s, 3); s.command(0, { c: 'help', t: b.id, ids: ids(ws) }); const was = a.prog; while (b.prog < 1 && s.tick < 4000) s.step(); assert.equal(b.prog, 1); assert(a.prog - was < .01, 'сначала та, куда позвали'); run(s, 60); assert.equal(a.prog, 1, 'потом первая'); }
+  { const { s, put } = start(), a = put(), b = put(), c = put(); s.command(0, { c: 'cancel', t: b.id }); s.command(0, { c: 'cancel', t: a.id }); run(s, 60); assert.equal(c.prog, 1, 'отменённые пропустили'); }
+  { const { s, ws, put } = start(), a = put(), b = put(); s.command(0, { c: 'stop', ids: ids(ws) }); run(s, 60); assert(a.prog < 1 && !b.prog, 'после «стоп» не строят'); }
 }
 // экономика и стройка у каждой фракции
 for (const f of FACS) {

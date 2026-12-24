@@ -7,7 +7,8 @@ export const TICK = 50;            // мс на шаг симуляции
 export const UNIT_CAP = 50;
 export const BUILDING_CAP = 40;
 export const QUEUE_MAX = 5;
-export const START_FOOD = 100;      // ровно на двух рабочих: на старте юнитов нет
+export const START_CREW = 2;        // рабочих на старте, сразу идут на домашнюю свалку
+export const START_FOOD = 100;      // ещё на двух рабочих
 // Запасы свалок. Домашней хватает, чтобы спокойно развиться и отбиться от местных, но она всё равно меньше остальных.
 export const DUMP = { home: 1250, center: 3000, side: 2000 };
 export const CARRY = 10;

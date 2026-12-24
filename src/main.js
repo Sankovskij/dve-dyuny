@@ -45,7 +45,7 @@ class Game {
     this.next = performance.now(); this.home(); this.r.dist = 32;
     $('#side').textContent = me ? 'Вы за красных' : 'Вы за синих'; $('#side').dataset.o = me;
     const nm = r => DEF[`${this.facs[me]}_${r}`].name;
-    this.ui.toast(`Щёлкните по зданию «${nm('base')}» и наймите двух рабочих, они сами пойдут на свалку. Когда освоитесь, стройте «${nm('army')}» и забирайте остальные`);
+    this.ui.toast(`Щёлкните по зданию «${nm('base')}» и наймите ещё рабочих, они сами пойдут на свалку. Когда освоитесь, стройте «${nm('army')}» и забирайте остальные`);
   }
   home() { const [x, y] = this.map.starts[this.me]; this.r.moveCam(x + 2, y + 3); }
   startHost(link) {
@@ -124,8 +124,8 @@ class Game {
       else if (ws && t?.kind === 'building' && t.o === this.me && t.prog < 100) { this.send({ c: 'help', ids, t: t.id }); this.r.mark(t.x + t.s / 2, t.y + t.s / 2, 0xffe27a); }
       else if (t?.role === 'base' && t.o === this.me && us.some(e => e.carry)) { this.send({ c: 'return', ids }); this.r.mark(t.x + 1.5, t.y + 1.5, 0xffe27a); }
       else { this.send({ c: 'move', ids, x, y }); this.r.mark(x, y, 0x8dff7a); }
-    } else if (b.length === 1 && DEF[b[0].type].trains.length) {
-      this.send({ c: 'rally', t: b[0].id, x, y, f: t?.id }); this.r.mark(x, y, 0xffd27a);
+    } else if (b.length && b.every(e => DEF[e.type].trains.length)) {
+      for (const e of b) this.send({ c: 'rally', t: e.id, x, y, f: t?.id }); this.r.mark(x, y, 0xffd27a);
     }
   }
   startPlace(type) {
@@ -198,8 +198,8 @@ class Game {
         got = this.view.list.filter(u => { if (u.kind !== 'unit' || u.o !== this.me) return false; const p = this.r.screen(u.x, .5, u.y); return p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1; });
       } else {
         const t = this.r.pick(e.clientX, e.clientY, this.view.list), now = performance.now();
-        if (t && t.kind === 'unit' && t.o === this.me && this.lastClick?.id === t.id && now - this.lastClick.t < 350)
-          got = this.view.list.filter(u => { if (u.type !== t.type || u.o !== this.me) return false; const p = this.r.screen(u.x, .5, u.y); return p.x > 0 && p.y > 0 && p.x < this.r.w && p.y < this.r.h; });
+        if (t && (t.kind === 'unit' || t.kind === 'building') && t.o === this.me && this.lastClick?.id === t.id && now - this.lastClick.t < 350)
+          got = this.view.list.filter(u => { if (u.type !== t.type || u.o !== this.me) return false; if (u === t) return true; const h = u.s / 2, p = this.r.screen(u.x + h, .5, u.y + h); return p.x > 0 && p.y > 0 && p.x < this.r.w && p.y < this.r.h; });
         else got = t ? [t] : [];
         this.lastClick = t && { id: t.id, t: now };
         if (add.length && t && add.includes(t)) return this.select(add.filter(u => u !== t));
@@ -227,7 +227,8 @@ class Game {
   }
   scroll(dt) {
     const k = this.keys, m = this.mouse, E = 10, edge = m.in && document.hasFocus();
-    let x = (k.has('ArrowRight') || k.has('KeyD')) - (k.has('ArrowLeft') || k.has('KeyA')), z = (k.has('ArrowDown') || k.has('KeyS')) - (k.has('ArrowUp') || k.has('KeyW'));
+    const free = !this.own('unit').length; // у выделенных людей A и S — атака и стоп
+    let x = (k.has('ArrowRight') || k.has('KeyD')) - (k.has('ArrowLeft') || free && k.has('KeyA')), z = (k.has('ArrowDown') || free && k.has('KeyS')) - (k.has('ArrowUp') || k.has('KeyW'));
     if (edge) { x ||= (m.x > innerWidth - E) - (m.x < E); z ||= (m.y > innerHeight - E) - (m.y < E); }
     if (x || z) { const s = this.r.dist * .85 * dt / Math.hypot(x, z); this.r.moveCam(this.r.look.x + x * s, this.r.look.z + z * s); }
   }
