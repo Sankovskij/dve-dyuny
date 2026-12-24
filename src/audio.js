@@ -162,13 +162,13 @@ class Music {
     if (l.length) this.start();
   }
   take() { const l = this.list(); this.bag = this.bag.filter(x => l.includes(x)); if (!this.bag.length) { this.bag = [...l].sort(() => Math.random() - .5); if (l.length > 1 && this.bag[0] === this.was) this.bag.push(this.bag.shift()); } return this.was = this.bag.shift(); }
-  make(song) { const a = new Audio(); a.preload = 'auto'; a.song = song; a.src = `${BASE}${song.f}.${a.canPlayType('audio/ogg; codecs=opus') ? 'opus' : 'mp3'}`; return a; }
+  make(song) { const a = new Audio(); a.preload = 'auto'; a.song = song; a.src = `${BASE}${song.f}.${!this.mp3 && a.canPlayType('audio/ogg; codecs=opus') ? 'opus' : 'mp3'}`; return a; }
   drop() { if (this.next) { this.next.removeAttribute('src'); this.next.load(); this.next = null; } }
   start() {
     const a = this.el = this.next || this.make(this.take()); this.next = null; a.k = 1; this.level();
     a.ontimeupdate = () => { if (this.el === a && !this.next && a.duration - a.currentTime < 40) this.next = this.make(this.take()); };
     a.onended = () => { if (this.el === a) { this.el = null; this.bad = 0; this.kick(); } };
-    a.onerror = () => { if (this.el === a) { this.el = null; this.drop(); this.bad = (this.bad || 0) + 1; setTimeout(() => this.kick(), Math.min(60, 3 * 2 ** this.bad) * 1000); } };
+    a.onerror = () => { if (this.el === a) { this.el = null; this.drop(); if (!this.mp3) this.mp3 = true; else this.bad = (this.bad || 0) + 1; setTimeout(() => this.kick(), (this.bad ? Math.min(60, 3 * 2 ** this.bad) : .1) * 1000); } };
     a.play().catch(() => {});
   }
   level() { const v = (this.s.set.music ** 2) * MUSIC * (this.s.voice ? .5 : 1); if (this.el) { this.el.volume = v; if (!v) this.el.pause(); else if (this.el.paused && this.ready) this.el.play().catch(() => {}); } else if (v) this.kick(); }
