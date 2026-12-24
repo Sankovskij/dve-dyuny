@@ -58,7 +58,7 @@ class Game {
   }
   sendInit() {
     const m = this.map; this.netFx = [];
-    this.link.send({ k: 'i', N: m.N, seed: m.seed, grid: Array.from(m.grid).join(''), surf: Array.from(m.surf).join(''), props: m.props, starts: m.starts, roads: m.roads, tracks: m.tracks, facs: this.facs });
+    this.link.send({ k: 'i', N: m.N, seed: m.seed, grid: Array.from(m.grid).join(''), surf: Array.from(m.surf).join(''), props: m.props, starts: m.starts, roads: m.roads, tram: m.tram, tracks: m.tracks, facs: this.facs });
     this.link.send(this.sim.snapshot());
   }
   again() {
@@ -68,7 +68,7 @@ class Game {
   startGuest(link) {
     this.link = link; this.sim = null; link.send({ k: 'h', f: this.fac });
     link.on.msg = m => {
-      if (m.k === 'i') { this.map = { N: m.N, seed: m.seed, grid: Uint8Array.from(m.grid, Number), surf: Uint8Array.from(m.surf, Number), props: m.props, starts: m.starts, roads: m.roads, tracks: m.tracks }; this.facs = m.facs; this.view = new View(170); this.r.setMap(this.map); this.enter(1, 'guest'); this.pause(null); }
+      if (m.k === 'i') { this.map = { N: m.N, seed: m.seed, grid: Uint8Array.from(m.grid, Number), surf: Uint8Array.from(m.surf, Number), props: m.props, starts: m.starts, roads: m.roads, tram: m.tram, tracks: m.tracks }; this.facs = m.facs; this.view = new View(170); this.r.setMap(this.map); this.enter(1, 'guest'); this.pause(null); }
       else if (m.k === 's') this.view.push(m, performance.now());
       else if (m.k === 'e') this.notice(m.m, m.x, m.y);
       else if (m.k === 'full') { this.full = true; }
@@ -240,7 +240,7 @@ class Game {
       else { const p = this.placeSpot(); if (p) { const g = r.ghost[this.place.type], c = p.ok ? 0x8dff7a : 0xff5a4a; g.visible = true; g.position.set(p.x + p.s / 2, 0, p.y + p.s / 2); r.ghostMat.color.set(c); g.userData.plate.material.color.set(c); } }
     }
     const b = this.own('building'); r.flag.visible = b.length === 1 && !!b[0].rally; if (r.flag.visible) r.flag.position.set(b[0].rally[0], 0, b[0].rally[1]);
-    r.live = this.view.ents;
+    r.live = this.view.ents; r.tramAt = this.view.tram;
     for (const f of this.view.fx) r.effect(f, this.view.ents);
     for (const e of this.view.gone) { r.phase.delete(e.id); if (e.fx & 32) r.puff(e.x, .8, e.y, 14, 1.4, 0x6fb4ff); else if (e.s ? e.hp > 0 || e.prog > 0 : true) r.dead.push({ type: e.type, s: e.s, o: e.o, x: e.x, y: e.y, a: e.a, t: 0 }); }
     this.view.fx.length = this.view.gone.length = 0;

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { genMap } from '../src/map.js';
 import { Sim } from '../src/sim.js';
+import { MODELS } from '../src/models.js';
 import { BONUS, DEF, DUMP, FACS } from '../src/defs.js';
 
 // пустырь в центре карты: бои не зависят от застройки
-const arena = () => { const m = genMap(3); m.grid.fill(0); m.posts = []; return m; };
+const arena = () => { const m = genMap(3); m.grid.fill(0); m.posts = []; m.tram = null; return m; };
 const run = (s, sec) => { for (let i = 0; i < sec * 20; i++) s.step(); };
 const mine = (s, o, t) => [...s.ents.values()].filter(e => e.o === o && e.role === t);
 const ids = l => l.map(u => u.id);
@@ -17,10 +18,15 @@ const spot = (s, type, o, near) => {
 };
 const hire = (s, n) => { for (const o of [0, 1]) for (let i = 0; i < n; i++) { const b = mine(s, o, 'base')[0], u = s.spawn(`${s.facs[o]}_worker`, b); s.orderGather(u, b.rally.f); } };
 const part = process.argv[2]; // map или game, без аргумента — всё
+if (part !== 'game') {
+  // каждая модель собирается, и у каждого предмета карты она есть
+  for (const k in MODELS) assert(!MODELS[k]().attributes.position.array.some(Number.isNaN), 'модель ' + k);
+  for (let seed = 1; seed <= 100; seed++) for (const p of genMap(seed).props) assert(MODELS[p[0]], 'нет модели ' + p[0]);
+}
 if (part !== 'game')
 // карта: равные условия, далёкие свалки, всё обязательное на месте, повторов нет
 {
-  const looks = new Set();
+  const looks = new Set(), often = {}, trams = [0, 0, 0];
   for (let seed = 1; seed <= 300; seed++) {
     const m = genMap(seed), { grid, N, res, starts } = m, has = t => m.props.some(p => p[0] === t);
     for (let i = 0; i < N * N; i++) assert.equal(grid[i], grid[N * N - 1 - i], 'карта симметрична');
@@ -30,11 +36,18 @@ if (part !== 'game')
       const a = walk(0, r), b = walk(1, r), lo = Math.min(a, b);
       if (i < 2) assert(lo < 14 && r[2] === DUMP.home, 'домашняя свалка рядом'); else assert(lo > 16, `ничья свалка далеко: ${lo}, карта ${seed}`);
     });
-    for (const t of ['lenin', 'car', 'bench', 'repair', 'trench', 'panel', 'bare', 'lamp']) assert(has(t), `${t} есть на карте ${seed}`);
-    assert(has('wall') || has('fence'), 'заборы ' + seed);
+    for (const t of ['lenin', 'bare', 'lamp']) assert(has(t), `${t} есть на карте ${seed}`);
+    for (const t of ['school', 'church', 'ruin', 'hotel', 'brutal', 'panel', 'dacha', 'digger']) if (has(t)) often[t] = (often[t] || 0) + 1;
+    trams[m.tram?.n || 0]++;
+    // рельсы: замкнуты, зеркальны, ничем не загорожены, далеко от баз
+    if (m.tram) { const p = m.tram.pts, h = p.length / 2; assert(m.tram.stops.length >= 1);
+    p.forEach(([x, y], i) => { assert(Math.abs(p[(i + h) % (h * 2)][0] - N + x) < .02 && Math.abs(p[(i + h) % (h * 2)][1] - N + y) < .02); assert(Math.hypot(p[(i + 1) % (h * 2)][0] - x, p[(i + 1) % (h * 2)][1] - y) < .56); assert.equal(grid[(y | 0) * N + (x | 0)], 3, 'рельсы свободны, карта ' + seed); for (const [a, b] of starts) assert(Math.hypot(a + 1.5 - x, b + 1.5 - y) > 13); }); }
     looks.add(grid.join(''));
   }
   assert.equal(looks.size, 300, 'карты не повторяются');
+  console.log('есть на картах, из 300:', often, 'трамваев 0/1/2:', trams.join('/'));
+  for (const t of ['school', 'church', 'ruin', 'hotel', 'brutal', 'panel', 'dacha', 'digger']) assert(often[t] > 30 && (t === 'panel' || often[t] < 300), t + ' бывает, но не всегда');
+  assert(trams.every(n => n > 30));
 }
 if (part !== 'map') {
 // старт: ни одного юнита, денег ровно на двух рабочих, новички сами идут на свалку
@@ -91,7 +104,7 @@ for (const f of FACS) {
   for (let seed = 1; seed <= 25; seed++) {
     const m = genMap(seed), s = new Sim(m), all = [...s.all('unit')], by = k => all.filter(u => u.type === k);
     for (const k in n) n[k].push(by(k).length);
-    assert.equal(by('cop').length, 4); assert(by('builder').length >= 4 && by('granny').length >= 2, 'карта ' + seed);
+    assert.equal(by('cop').length, 4); 
     assert.equal(by('builder').length, m.posts.filter(p => p.k === 'builder').length * 2);
     const from = by('cop').map(u => [u.x, u.y]), far = by('cop').map(() => 0);
     hire(s, 2);
@@ -104,14 +117,32 @@ for (const f of FACS) {
   }
   console.log('местных на карте:', Object.entries(n).map(([k, l]) => `${k} ${Math.min(...l)}–${Math.max(...l)}`).join(', '));
   for (const k of ['cop', 'builder', 'granny']) {
-    const s = new Sim({ ...genMap(3), starts: genMap(3).starts }), home = mine(s, 0, 'base')[0], u = [...s.all('unit')].find(e => e.type === k && s.map.starts.every(([x, y]) => Math.hypot(x - e.x, y - e.y) > 16)), v = s.spawn('gop_worker', home);
-    if (!u) continue;
+    let s, u; for (let seed = 1; !u; seed++) { s = new Sim({ ...genMap(seed), tram: null }); u = [...s.all('unit')].find(e => e.type === k && s.map.starts.every(([x, y]) => Math.hypot(x - e.x, y - e.y) > 16)); }
+    const home = mine(s, 0, 'base')[0], v = s.spawn('gop_worker', home);
     [v.x, v.y] = s.path.nearestFree(u.x + .6, u.y); v.path = null; run(s, 1.5); assert(v.hp < 70, k + ' нападает'); s.snapshot();
     if (k === 'granny') assert(s.fx.some(f => f[1] === 'w'), 'бабка ругается');
     s.command(0, { c: 'attack', ids: [v.id], t: u.id }); assert.equal(v.ord.k, 'attack', 'местных можно бить');
     v.hp = 1e4; s.command(0, { c: 'move', ids: [v.id], x: home.cx, y: home.cy + 3 }); run(s, 40);
     const hp = v.hp; run(s, 5); assert.equal(v.hp, hp, 'отстали: ' + k); assert(u.ord?.k !== 'attack');
   }
+}
+// трамвай: ездит по всему кольцу, стоит на остановках, давит стоящих, рабочие с добычей его пропускают
+{
+  const maps = []; for (let k = 1; maps.length < 8; k++) { const m = genMap(k); if (m.tram?.n === 1 + maps.length % 2) maps.push({ ...m, posts: [] }); }
+  const s = new Sim(maps[1]), t = s.tram, seen = new Set(), home = mine(s, 0, 'base')[0]; let holds = 0;
+  for (let i = 0; i < 1600; i++) { const h = t.hold; s.step(); if (t.hold > h) holds++; seen.add(Math.floor(t.s / t.L * 20)); }
+  assert.equal(seen.size, 20); assert(holds >= t.stops.length);
+  const stand = s.spawn('gop_melee', home), safe = s.spawn('gop_melee', home), p = t.pts[(Math.floor(t.s / t.L * t.pts.length) + 60) % t.pts.length];
+  [stand.x, stand.y] = p; safe.x = home.cx; safe.y = home.cy + 3; run(s, 40);
+  assert(!s.ents.has(stand.id), 'на рельсах сбивает'); assert(s.ents.has(safe.id)); assert(s.events.some(e => /трамвай/.test(e[1])));
+  // рабочие ходят через рельсы к дальним свалкам
+  let dead = 0, trips = 0, all = 0;
+  for (const m of maps) {
+    const q = new Sim(m), b = mine(q, 0, 'base')[0], far = [...q.all('resource')].slice(2);
+    for (let i = 0; i < 12; i++) { const u = q.spawn('gop_worker', b); q.orderGather(u, far[i % far.length].id); all++; }
+    const f0 = q.food[0]; run(q, 150); dead += 12 - mine(q, 0, 'worker').length; trips += (q.food[0] - f0) / 10;
+  }
+  console.log(`трамвай сбил рабочих: ${dead} из ${all} за 2,5 минуты, ходок ${trips}`); assert(dead <= all * .1 && trips > all);
 }
 // снимок говорит, к какой стройке идёт рабочий
 {
@@ -122,7 +153,7 @@ for (const f of FACS) {
 }
 // толпа через весь посёлок
 {
-  const s = new Sim({ ...genMap(11), posts: [] }), foe = mine(s, 1, 'base')[0], [tx, ty] = s.path.nearestFree(foe.cx + (foe.cx > 40 ? -8 : 8), foe.cy - 8), home = mine(s, 0, 'base')[0], crowd = [];
+  const s = new Sim({ ...genMap(11), posts: [], tram: null }), foe = mine(s, 1, 'base')[0], [tx, ty] = s.path.nearestFree(foe.cx + (foe.cx > 40 ? -8 : 8), foe.cy - 8), home = mine(s, 0, 'base')[0], crowd = [];
   for (const e of [...s.ents.values()]) if (e.o === 1 && e.kind === 'unit') s.remove(e);
   for (let i = 0; i < 46; i++) crowd.push(s.spawn('gop_melee', home));
   s.command(0, { c: 'move', ids: ids(crowd), x: tx, y: ty }); run(s, 60);

@@ -1,6 +1,6 @@
 // Генератор посёлка. Каждый seed даёт свою карту: дороги, дворы, свалки и углы игроков.
 // Карта симметрична поворотом на 180° вокруг центра, чтобы игроки были в равных условиях.
-import { solid, DUMP, NPC } from './defs.js';
+import { solid, DUMP, NPC, CHANCE, TRAM } from './defs.js';
 
 export function rng(seed) {
   let a = seed >>> 0;
@@ -28,7 +28,7 @@ export function noise2(seed) {
 
 export const N = 80;
 const C = N / 2;
-const FACING = new Set(['lamp']); // у зеркальной копии этих предметов разворачиваем лицо
+const FACING = new Set(['lamp', 'tramstop']); // у зеркальной копии этих предметов разворачиваем лицо
 
 // Сглаживает углы ломаной (Чайкин) и расставляет точки через равные промежутки
 function curve(pts, step = .5) {
@@ -56,6 +56,7 @@ const near = (l, x, y) => { let b = 1e9; for (const p of l) b = Math.min(b, Math
 //   surf   — покрытие, только для вида: 0 трава, 1 асфальт, 2 дорожка, 3 грядка, 4 песок, 5 и 6 стоянка (разметка | и —), 7 плитка, 8 раскопанная земля, 9 дорога
 //   roads, tracks — кривые дорог и тропинок [[x, y], …], только для вида
 //   props  — предметы [тип, x, y, ширина, высота, поворот в четвертях оборота]
+//   tram   — кольцо рельсов: pts — точки через равные промежутки (вторая половина — зеркало первой), L — длина, stops — остановки на первой половине
 //   posts  — места местных (полиция, рабочие, бабки), нужны только симуляции: по сети не идут
 //   res    — свалки [x, y, запас], первые две — домашние; starts — углы стартовых зданий
 export function genMap(seed) {
@@ -125,13 +126,53 @@ function attempt(seed) {
     for (const x of [-3, 2]) { add('bench', C + x, C - 1, 1, 1, x < 0 ? 1 : 3, { road: true, pass: true }); add('lamp', C + x, C + 1, 1, 1, 1, { road: true, pass: true }); }
   }
 
+  // --- трамвайное кольцо вокруг центра: каждый раз своей формы, базы обходит стороной ---
+  const trams = pick(TRAM.count), loop = trams && (() => {
+    for (let t = 0; t < 40; t++) {
+      const half = [], a0 = R() * Math.PI / 4;
+      for (let k = 0; k < 4; k++) {
+        const a = a0 + (k + rnd(-.22, .22)) * Math.PI / 4, dx = Math.cos(a), dy = Math.sin(a); let max = 0;
+        for (let r = 14; Math.max(Math.abs(dx), Math.abs(dy)) * r < 34 && away(C + dx * r, C + dy * r) > 14.5; r += .5) max = r;
+        const r = rnd(Math.max(15, max * .74), max); if (max >= 16) half.push([C + dx * r, C + dy * r]);
+      }
+      if (half.length < 4) continue;
+      let p = [...half, ...turn(half)];
+      for (let k = 0; k < 4; k++) p = p.flatMap(([x, y], i) => { const [c, d] = p[(i + 1) % p.length]; return [[x * .75 + c * .25, y * .75 + d * .25], [x * .25 + c * .75, y * .25 + d * .75]]; });
+      const h = p.slice(0, p.length / 2 + 1), len = h.slice(1).reduce((s, q, i) => s + Math.hypot(q[0] - h[i][0], q[1] - h[i][1]), 0), n = Math.round(len / .5), pts = [];
+      for (let i = 0, d = 0, j = 0; i < n; i++) { // ровно n одинаковых шагов на половину кольца
+        const want = i * len / n; let s;
+        while (d + (s = Math.hypot(h[j + 1][0] - h[j][0], h[j + 1][1] - h[j][1])) < want) { d += s; j++; }
+        const k = (want - d) / s; pts.push([h[j][0] + (h[j + 1][0] - h[j][0]) * k, h[j][1] + (h[j + 1][1] - h[j][1]) * k]);
+      }
+      const all = [...pts, ...turn(pts)], dir = i => { const a = all[i % all.length], b = all[(i + 1) % all.length]; return Math.atan2(b[1] - a[1], b[0] - a[0]); };
+      const bend = i => Math.abs(Math.atan2(Math.sin(dir(i + 8) - dir(i)), Math.cos(dir(i + 8) - dir(i))));
+      if (pts.some(([x, y], i) => away(x, y) < 13.5 || Math.hypot(x - C, y - C) < sr + 4 || bend(i) > 1.05)) continue; // крутых поворотов нет
+      if (pts.filter(([x, y]) => surf[Math.floor(y) * N + Math.floor(x)] === 9).length > pts.length * .3) continue; // дорогу пересекаем, а не едем по ней
+      return { pts: R() < .5 ? all : all.reverse(), L: len * 2, stops: [] };
+    }
+    return null;
+  })();
+  if (trams && !loop) return null;
+  const rail = new Uint8Array(N * N);
+  if (loop) for (const [x, y] of loop.pts) { disc(rail, x, y, 1.3, 1); disc(keep, x, y, 1.5, 1); }
+  for (let c = 0; c < N * N; c++) if (rail[c] && !grid[c]) grid[c] = 3;
+  // остановки: на прямых участках, павильон лицом к рельсам
+  if (loop) for (let k = 0, n = loop.pts.length / 2; k < 200 && loop.stops.length < 2; k++) {
+    const i = int(0, n - 1), [x, y] = loop.pts[i], [x1, y1] = loop.pts[(i + 5) % (n * 2)], [x0, y0] = loop.pts[(i + n * 2 - 5) % (n * 2)], L = Math.hypot(x1 - x0, y1 - y0), dx = (x1 - x0) / L, dy = (y1 - y0) / L, at = i * loop.L / n / 2;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < .97 || loop.stops.some(s => { const d = Math.abs(s - at); return Math.min(d, loop.L / 2 - d) < 16; })) continue;
+    const s = pick([-1, 1]), h = Math.abs(dx) > .9, px = x - dy * 2.6 * s, py = y + dx * 2.6 * s;
+    const ok = h ? add('tramstop', Math.round(px - 1.5), Math.floor(py), 3, 1, py < y ? 0 : 2) : add('tramstop', Math.floor(px), Math.round(py - 1.5), 1, 3, px < x ? 1 : 3);
+    if (ok) loop.stops.push(at);
+  }
+  if (loop && !loop.stops.length) return null;
+
   // --- свалки: одна небольшая у дома, остальные далеко и почти на равном расстоянии от игроков ---
   const addRes = (x, y, n, r) => { res.push([x, y, n], [N - 4 - x, N - 4 - y, n]); disc(keep, x + 2, y + 2, r, 1); };
   const free4 = (x, y) => { for (let j = y - 1; j < y + 5; j++) for (let i = x - 1; i < x + 5; i++) if (i < 3 || j < 3 || i >= N - 3 || j >= N - 3 || grid[j * N + i]) return false; return true; };
   const findRes = (n, r, ok) => {
     for (let k = 0; k < 400; k++) {
       const x = int(4, N - 8), y = int(4, N - 8), cx = x + 2, cy = y + 2;
-      if (!free4(x, y) || !ok(cx, cy) || Math.hypot(cx - C, cy - C) < 6 || res.some(q => Math.hypot(q[0] - x, q[1] - y) < 13)) continue;
+      if (!free4(x, y) || !ok(cx, cy) || Math.hypot(cx - C, cy - C) < 6 || loop && near(loop.pts, cx, cy) < 5 || res.some(q => Math.hypot(q[0] - x, q[1] - y) < 13)) continue;
       addRes(x, y, n, r); return true;
     }
     return false;
@@ -166,6 +207,10 @@ function attempt(seed) {
       const d = byRoad ? near(allRoads, x + w / 2, y + h / 2) : 0;
       if (d < bd) { bd = d; best = [x, y]; } if (!byRoad) break;
     }
+    if (!best) { // наугад не попали — перебираем все места подряд, начиная со случайного
+      const n = N * N, from = int(0, n - 1);
+      for (let k = 0; k < n && !best; k++) { const c = (from + k) % n; if (fits(c % N, c / N | 0, w, h)) best = [c % N, c / N | 0]; }
+    }
     if (!best) return false;
     area(used, best[0] - 1, best[1] - 1, w + 2, h + 2, 1); fn(...best); return true;
   };
@@ -193,6 +238,9 @@ function attempt(seed) {
       add('panel', x + 1, y, 10, 3); doors(x + 1, y);
       if (R() < .6) parking(x + int(1, 3), y + 5, 8); else { add('carpet', x + 2, y + 6, 2, 1); add('swing', x + 6, y + 6, 2, 1); tree(x + 5, y + 7); tree(x + 9, y + 6); }
     }),
+    // один дом: торцом к игроку (там бывает серп с молотом) или вдоль
+    slab: () => place(5, 11, (x, y) => { add('panel', x, y, 3, 10, 1); for (const j of [2, 5, 8]) add(j === 5 ? 'lamp' : 'bench', x + 3, y + j, 1, 1, 1, P); tree(x + 4, y + int(0, 9)); }),
+    row: () => place(10, 5, (x, y) => { add('panel', x, y, 10, 3); doors(x, y); }),
     dachas: () => { const k = int(1, 3); return place(k * 7, 7, (x0, y) => {
       for (let q = 0; q < k; q++) {
         const x = x0 + q * 7;
@@ -226,6 +274,20 @@ function attempt(seed) {
     pipe: () => { const n = int(2, 4), L = n * 5 + 2, hor = R() < .5; return place(hor ? L : 1, hor ? 1 : L, (x, y) => {
       for (let i = 0; i < L;) { const a = i % 5 === 2, w = a ? 3 : 1; add(a ? 'arch' : 'pipe', hor ? x + i : x, hor ? y : y + i, hor ? w : 1, hor ? 1 : w, hor ? 0 : 1, { pass: a }); i += w; }
     }); },
+    // школа буквой Н, рядом площадка с турниками
+    school: () => place(16, 11, (x, y) => {
+      props.push(['school', x, y, 11, 9, 0], ['school', N - x - 11, N - y - 9, 11, 9, 0]);
+      area(grid, x, y, 3, 9, 1); area(grid, x + 8, y, 3, 9, 1); area(grid, x + 3, y + 3, 5, 3, 1);
+      area(surf, x + 3, y + 6, 5, 4, 1, lawn); area(surf, x, y + 9, 16, 1, 2, lawn); area(surf, x + 12, y, 4, 8, 4, lawn);
+      for (const j of [1, 3, 5]) add('bars', x + 12, y + j, 3, 1); add('bench', x + 12, y + 7, 1, 1, 0, P); tree(x + 5, y + 1); add('lamp', x + 3, y + 10, 1, 1, 0, P);
+    }),
+    church: () => place(9, 8, (x, y) => {
+      for (let i = 0; i < 9; i++) add('fence', x + i, y); for (let j = 1; j < 7; j++) { add('fence', x, y + j, 1, 1, 1); add('fence', x + 8, y + j, 1, 1, 1); }
+      add('church', x + 2, y + 1, 5, 5); area(surf, x + 4, y + 6, 1, 2, 2, lawn); tree(x + 1, y + 6); tree(x + 7, y + 6);
+    }),
+    ruin: () => place(8, 7, (x, y) => { area(surf, x, y, 8, 7, 8, lawn); add('ruin', x + 1, y + 1, 6, 4); if (R() < .6) add('tyres', x, y + 6, 1, 1, 0, P); add('bush', x + 7, y + 5, 1, 1, 0, P); add('bare', x + 7, y); }),
+    brutal: () => place(8, 8, (x, y) => { area(surf, x, y + 5, 8, 3, 7, lawn); add('brutal', x + 1, y, 6, 5); for (const i of [0, 7]) add('lamp', x + i, y + 6, 1, 1, 0, P); }),
+    hotel: () => place(8, 8, (x, y) => { area(surf, x, y + 6, 8, 2, 1, lawn); add('hotel', x + 1, y, 6, 6); add('car', x + 1, y + 7, 2, 1); add('lamp', x + 7, y + 6, 1, 1, 0, P); }),
     // ремонт водопровода: раскопанная траншея с трубой
     trench: () => place(8, 4, (x, y) => {
       area(surf, x, y, 8, 4, 8, lawn); add('trench', x + 1, y + 1, 4, 2); add('digger', x + 5, y + 1, 3, 2);
@@ -240,14 +302,14 @@ function attempt(seed) {
   };
   if (!square && !LOTS.lenin()) return null;
   // обязательное в каждой карте, потом случайная добавка, пока есть место
-  if (!LOTS.court() | !LOTS.parking() | !LOTS.trench() | !LOTS.block()) return null;
-  if (!LOTS.site() | !LOTS.dachas()) return null; // здесь живут местные, и без заборов нельзя
+  // что-то выпадает, что-то нет, поэтому посёлки разные. Большое ставим первым, пока есть место.
+  for (const k in CHANCE) if (R() < CHANCE[k]) LOTS[k]();
   LOTS.pipe(); LOTS.garages();
-  for (let k = 0; k < 16; k++) LOTS[pick(['court', 'block', 'block', 'dachas', 'dachas', 'garages', 'park', 'pipe', 'parking', 'site'])]();
+  for (let k = 0; k < 16; k++) LOTS[pick(['slab', 'slab', 'row', 'block', 'dachas', 'dachas', 'garages', 'park', 'pipe', 'parking', 'trench'])]();
 
   // --- вдоль дорог: ремонт, машины у обочины, фонари и тополя ---
-  let works = 0;
-  for (let k = 0; k < 80 && works < 2; k++) {
+  let works = 0; const plan = int(0, 2);
+  for (let k = 0; k < 80 && works < plan; k++) {
     const r = pick(roads), i = int(14, r.length - 15), [x, y] = r[i], dx = r[i + 1][0] - x, dy = r[i + 1][1] - y;
     if (Math.hypot(x - C, y - C) < sr + 5 || Math.min(x, y, N - x, N - y) < 7) continue;
     const s = pick([-1, 1]), px = Math.round(x - dy * 2 * s), py = Math.round(y + dx * 2 * s);
@@ -255,12 +317,11 @@ function attempt(seed) {
     works++;
     for (const [i, j] of [[-2, -1], [1, 0], [0, 1], [-1, -2]]) add('cone', px + i, py + j, 1, 1, 0, { road: true, pass: true });
   }
-  if (!works) return null;
   for (const r of roads) for (let i = 6, k = 0; i < r.length - 6; i += 9, k++) {
     const [x, y] = r[i], dx = (r[i + 1][0] - x) * 2, dy = (r[i + 1][1] - y) * 2; // единичный вектор вдоль дороги
     for (const s of [-1, 1]) {
       const px = x - dy * 2.9 * s, py = y + dx * 2.9 * s, fx = Math.floor(px), fy = Math.floor(py);
-      if (surf[fy * N + fx] === 0) { if ((k + (s > 0)) % 2) add('lamp', fx, fy, 1, 1, Math.atan2(x - px, y - py) / (Math.PI / 2), P); else if (R() < .7) add(pick(['poplar', 'poplar', 'bare']), fx, fy); }
+      if (surf[fy * N + fx] === 0) { if ((k + (s > 0)) % 2) props.some(p => p[0] === 'lamp' && Math.hypot(p[1] - fx, p[2] - fy) < 3.5) || add('lamp', fx, fy, 1, 1, Math.atan2(x - px, y - py) / (Math.PI / 2), P); else if (R() < .7) add(pick(['poplar', 'poplar', 'bare']), fx, fy); }
     }
     if (R() < .3 && Math.max(Math.abs(dx), Math.abs(dy)) > .98) { const h = Math.abs(dx) > .9, s = pick([-1, 1]); add('car', Math.floor(x - dy * 1.4 * s) - (h ? 1 : 0), Math.floor(y + dx * 1.4 * s) - (h ? 0 : 1), h ? 2 : 1, h ? 1 : 2, h ? 0 : 1, { road: true }); }
   }
@@ -281,7 +342,7 @@ function attempt(seed) {
 
   // --- местные: всё парами, чтобы игрокам было поровну ---
   const can = (x, y) => inside(x, y) && !!seen[Math.floor(y) * N + Math.floor(x)], back = l => l.map(([x, y]) => [N - x, N - y]);
-  const cells = (x, y, w, h) => { const l = []; for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) if (can(i, j)) l.push([i + .5, j + .5]); return l; };
+  const cells = (x, y, w, h) => { const l = []; for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) if (can(i, j) && !rail[j * N + i]) l.push([i + .5, j + .5]); return l; };
   // маршрут патруля — самый длинный кусок дороги вдали от обеих баз, точки через 2 клетки
   let route = [];
   for (const r of [roads[0].slice(0, roads[0].length / 2 - (sr + 3) * 2 | 0), ...roads.slice(1).filter((_, i) => i % 2 === 0)]) {
@@ -304,5 +365,5 @@ function attempt(seed) {
     posts.push({ k: 'granny', n: 1, spots, at }, { k: 'granny', n: 1, spots: back(spots), at: back([at])[0] });
   }
   const short = l => l.map(p => p.map(n => +n.toFixed(2)));
-  return { N, seed, grid, surf, props, posts, res, starts, roads: roads.map(short), tracks: tracks.map(short) };
+  return { N, seed, grid, surf, props, posts, res, starts, roads: roads.map(short), tram: !loop ? null : { n: trams, pts: short(loop.pts), L: +loop.L.toFixed(3), stops: loop.stops.map(s => +s.toFixed(2)) }, tracks: tracks.map(short) };
 }

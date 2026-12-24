@@ -1,5 +1,5 @@
 // Симуляция. Работает только у создателя сессии; оба игрока видят её через снимки.
-import { DEF, TI, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, CARRY, AGGRO, RUSH, BONUS, FACTIONS, FX, LOCAL, NPC, CURSES, buildable, canPlace, solid } from './defs.js';
+import { DEF, TI, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, CARRY, AGGRO, RUSH, BONUS, FACTIONS, FX, LOCAL, NPC, CURSES, TRAM, buildable, canPlace, solid } from './defs.js';
 import { Pather } from './path.js';
 
 const DT = TICK / 1000;
@@ -11,7 +11,8 @@ export class Sim {
     Object.assign(this, { facs, over: -1, shots: [], fx: [], alarm: [-999, -999], map, N: map.N, tick: 0, nextId: 1, bonusAt: BONUS.first / DT, food: [START_FOOD, START_FOOD], ents: new Map(), events: [] });
     this.blocked = Uint8Array.from(map.grid, v => solid(v) ? 1 : 0);
     this.occ = new Uint8Array(this.N * this.N);
-    this.path = new Pather(this.N, this.blocked);
+    this.setTram(map.tram);
+    this.path = new Pather(this.N, this.blocked, this.rail);
     for (const [x, y, n] of map.res) this.addPlace('dump', 2, x, y).amount = n;
     map.starts.forEach(([x, y], o) => {
       const b = this.addPlace(`${facs[o]}_base`, o, x, y); b.prog = 1;
@@ -21,6 +22,38 @@ export class Sim {
     for (const p of map.posts || []) this.addPost(p);
   }
 
+  // --- трамвай ---
+  // Одно число s: где нос первого состава. Второй, если есть, ровно на полкольца впереди, остановки зеркальные.
+  setTram(t) {
+    this.rail = new Uint8Array(this.N * this.N); this.near = new Int32Array(this.N * this.N); this.tram = null;
+    if (!t) return;
+    const best = new Float32Array(this.N * this.N).fill(1.3);
+    t.pts.forEach(([x, y], i) => { for (let j = Math.floor(y) - 2; j <= y + 2; j++) for (let k = Math.floor(x) - 2; k <= x + 2; k++) { const c = j * this.N + k, d = Math.hypot(k + .5 - x, j + .5 - y); if (d < best[c]) { best[c] = d; this.rail[c] = 1; this.near[c] = i; } } });
+    this.tram = { ...t, s: Math.random() * t.L, v: 0, hold: 0 };
+  }
+  stepTram() {
+    const t = this.tram; if (!t) return;
+    if (t.hold > 0) { t.hold--; return; }
+    const H = t.L / 2, d = Math.min(...t.stops.map(q => { const k = ((q + TRAM.len / 2 - t.s) % H + H) % H; return k < .02 || k > H - .02 ? H : k; })); // сколько до остановки
+    t.v = Math.min(TRAM.speed, t.v + TRAM.accel * DT, Math.sqrt(2 * TRAM.accel * d) + .2);
+    if (t.v * DT >= d - .03) { t.s = (t.s + d) % t.L; t.v = 0; t.hold = TRAM.stop / DT; return; }
+    t.s = (t.s + t.v * DT) % t.L;
+    const n = t.pts.length, body = [];
+    for (const o of t.n > 1 ? [0, H] : [0]) for (let q = 0; q <= TRAM.len; q += .5) body.push(t.pts[Math.floor((t.s + o - q + t.L) % t.L / t.L * n) % n]);
+    for (const u of [...this.all('unit')]) {
+      if (!this.rail[(u.y | 0) * this.N + (u.x | 0)] || !body.some(([x, y]) => Math.hypot(x - u.x, y - u.y) < TRAM.half)) continue;
+      this.fx.push([this.tick, 'h', +u.x.toFixed(1), +u.y.toFixed(1)]); this.remove(u);
+      if (u.o < 2 && !u.ghost) this.say(u.o, 'Вашего человека переехал трамвай', u.x, u.y);
+    }
+  }
+  // Рабочие с делом и местные на прогулке смотрят по сторонам и пропускают трамвай, остальные лезут на рельсы
+  waitsTram(u) {
+    const t = this.tram, p = u.path[0]; if (!t || !p || !(u.ord?.k === 'gather' || u.ord?.k === 'build' || this.strolls(u))) return false;
+    const L = Math.hypot(p[0] - u.x, p[1] - u.y) || 1, c = (u.y | 0) * this.N + (u.x | 0), k = Math.floor(u.y + (p[1] - u.y) / L * .7) * this.N + Math.floor(u.x + (p[0] - u.x) / L * .7);
+    if (this.rail[c] || !this.rail[k]) return false;
+    const at = this.near[k] / t.pts.length * t.L, M = t.L / t.n, d = ((at - t.s) % M + M) % M; // сколько до нас ближайшему составу
+    return d < TRAM.look || d > M - TRAM.len - 1;
+  }
   // --- сущности ---
   addPlace(type, o, x, y) {
     const s = DEF[type].size;
@@ -175,7 +208,7 @@ export class Sim {
     const [bx, by] = this.path.nearestFree(x, y), spots = us.length === 1 ? [this.path.free(x, y) ? [x, y] : [bx, by]] : [];
     for (let r = 0; spots.length < us.length && r < 14; r++)
       for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++)
-        if (Math.max(Math.abs(i), Math.abs(j)) === r && this.path.free(bx + i, by + j)) spots.push([bx + i, by + j]);
+        if (Math.max(Math.abs(i), Math.abs(j)) === r && this.path.free(bx + i, by + j) && !this.rail[Math.floor(by + j) * this.N + Math.floor(bx + i)]) spots.push([bx + i, by + j]);
     spots.length = Math.min(spots.length, us.length);
     const left = new Set(us);
     for (const s of spots.reverse()) {
@@ -199,6 +232,7 @@ export class Sim {
   speed(u) { return DEF[u.type].speed * (u.slow > this.tick ? .6 : 1) * (u.rush ? 1.25 : 1) * (this.strolls(u) ? .5 : 1); }
   walk(u) { // true — путь закончен
     if (!u.path.length) return true;
+    if (this.waitsTram(u)) { u.lx = -9; return false; }
     let left = this.speed(u) * DT;
     u.st = 1;
     while (left > 0 && u.path.length) {
@@ -346,7 +380,7 @@ export class Sim {
     const from = this.map.starts.map(([x, y]) => this.path.nearestFree(x + 1.5, y + 3.5)), last = this.bonusLast;
     for (let k = 0; k < 80; k++) {
       const x = 3 + Math.random() * (this.N - 6) | 0, y = 3 + Math.random() * (this.N - 6) | 0, c = y * this.N + x;
-      if (this.blocked[c] || this.occ[c] || last && Math.hypot(last[0] - x, last[1] - y) < 15) continue; // каждый раз в другом месте
+      if (this.blocked[c] || this.occ[c] || this.rail[c] || last && Math.hypot(last[0] - x, last[1] - y) < 15) continue; // каждый раз в другом месте
       // длина пути пешком от каждой базы
       const [a, b] = from.map(p => {
         let [px, py] = p, d = 0;
@@ -439,6 +473,7 @@ export class Sim {
     let best = null, bd = r;
     for (const t of this.ents.values()) {
       if (!this.hostile(u, t) || t.charmed || u.charmed && t.s || u.post && !u.charmed && !this.within(u, t)) continue;
+      if (this.strolls(t) && !u.charmed && u.ord?.k !== 'amove' && !u.ord?.back) continue; // без приказа «В атаку» мирных местных не трогаем
       const d = this.gap(u, t) + (t.s ? 3 : t.role === 'worker' ? 1 : 0); // сначала бойцы, потом рабочие, потом дома
       if (d < bd) { bd = d; best = t; }
     }
@@ -548,7 +583,7 @@ export class Sim {
     const land = this.shots.filter(p => p.at <= this.tick);
     if (land.length) { this.shots = this.shots.filter(p => p.at > this.tick); for (const p of land) this.land(p); }
     for (const b of [...this.all('building')]) this.stepBuilding(b);
-    this.separate(); this.stepBonus();
+    this.separate(); this.stepTram(); this.stepBonus();
     if (this.over < 0) for (const o of [0, 1]) if (!this.count('building', o)) this.over = 1 - o; // без зданий — проигрыш
   }
   mask(u) { const t = this.tick; return (u.stun > t ? FX.stun : 0) | (u.slow > t ? FX.slow : 0) | (u.weak > t ? FX.weak : 0) | (u.charm > t ? FX.charm : 0) | (u.rush ? FX.rush : 0) | (u.ghost ? FX.ghost : 0) | (this.strolls(u) ? FX.stroll : 0); }
@@ -572,6 +607,6 @@ export class Sim {
       else if (u.kind === 'resource') e.push([u.id, t, u.o, u.x, u.y, u.amount, w.get(u.id) || 0]);
       else e.push([u.id, t, u.o, u.x, u.y, Math.floor(u.prog * 100), u.q.map(k => TI[k]), u.q.length ? Math.floor(u.tp / DEF[u.q[0]].time * 100) : 0, u.rally ? [+u.rally.x.toFixed(1), +u.rally.y.toFixed(1)] : 0, w.get(u.id) || 0, Math.ceil(u.hp)]);
     }
-    return { k: 's', t: this.tick, f: this.food, w: this.over, e };
+    return { k: 's', t: this.tick, f: this.food, w: this.over, r: this.tram ? Math.round(this.tram.s * 100) : -1, e };
   }
 }

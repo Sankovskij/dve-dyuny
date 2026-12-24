@@ -291,6 +291,53 @@ const PROPS = {
   swing: () => [...[-1, 1].flatMap(k => [B(k * .85, .65, .2, .06, 1.35, .06, 0x4f9a52, { r: [-.3, 0, 0] }), B(k * .85, .65, -.2, .06, 1.35, .06, 0x4f9a52, { r: [.3, 0, 0] })]), B(0, 1.28, 0, 1.8, .07, .07, 0xe0503c), ...[-.4, .4].flatMap(x => [B(x - .14, .85, 0, .02, .85, .02, STEEL), B(x + .14, .85, 0, .02, .85, .02, STEEL), B(x, .42, 0, .34, .05, .22, 0xe8b13a)])],
   carousel: () => [{ g: cyl(.8, .8, .08, 12), p: [0, .22, 0], c: 0xe0503c }, { g: cyl(.05, .05, .9, 6), p: [0, .5, 0], c: STEEL }, { g: ring(.35, .03, 10, 4), p: [0, .75, 0], r: [H, 0, 0], c: 0xe8b13a }, ...seq(4, i => B(Math.cos(i * H) * .6, .36, Math.sin(i * H) * .6, .26, .2, .26, i % 2 ? 0x3f86c4 : 0xe8b13a))],
   sandbox: () => [B(0, .1, 0, 1.5, .1, 1.5, 0xf0dca0), ...[-.78, .78].flatMap(d => [B(d, .13, 0, .12, .24, 1.68, 0xe0503c), B(0, .13, d, 1.68, .24, .12, 0x3f86c4)]), { g: cone(.2, .22, 7), p: [.3, .24, -.2], c: 0xe6cf8c }, { g: cyl(.09, .07, .15, 7), p: [-.3, .22, .2], c: 0x4f9a52 }],
+  // --- приметные здания ---
+  soviet: () => PROPS.panel(), // та же панелька, на торцах серп и молот (MURAL)
+  school: () => { const win = (x, y, z, side, i) => B(x, y, z, side ? .05 : .62, .6, side ? .62 : .05, i % 5 === 2 ? 0xffdf8a : 0x7fa0b4, i % 5 === 2 ? { glow: .5 } : {}); return [
+    ...[-4, 4].flatMap(x => [B(x, 1.35, 0, 2.8, 2.7, 8.8, 0, { team: 1 }), B(x, 2.76, 0, 3.0, .14, 9.0, 0x6e6a66), B(x, .16, 0, 2.9, .32, 8.9, CONC2), B(x, 1.42, 0, 2.84, .08, 8.84, WHITE),
+      ...seq(2, f => seq(3, i => win(x - .85 + i * .85, .8 + f * 1.2, 4.41, 0, i + f * 2))), ...seq(2, f => seq(8, i => [-1, 1].map(k => win(x + k * 1.41, .8 + f * 1.2, -3.8 + i * 1.08, 1, i * 3 + f + k))))]),
+    B(0, 1.35, 0, 5.4, 2.7, 2.7, 0, { team: 1 }), B(0, 2.76, 0, 5.4, .14, 2.9, 0x6e6a66), B(0, 1.42, 0, 5.4, .08, 2.74, WHITE), ...seq(2, f => seq(5, i => f || i !== 2 ? win(-1.9 + i * .95, .8 + f * 1.2, 1.37, 0, i + f) : [])),
+    B(0, .6, 1.4, .95, 1.15, .08, 0x5a4636), B(0, .1, 1.8, 1.9, .2, .8, CONC), B(0, 1.28, 1.8, 1.9, .1, .9, 0x8a4a3a), ...[-.8, .8].map(x => B(x, .7, 2.1, .1, 1.15, .1, WHITE)),
+    { g: cyl(.03, .04, 1.7, 5), p: [1.6, 3.5, 0], c: STEEL }, B(1.9, 4.1, 0, .6, .36, .03, RED)]; },
+  // турники трёх высот и шведская стенка
+  bars: () => [...[[-1.3, 1.5], [-.5, 1.5], [-.5, 1.15], [.3, 1.15], [.3, .8], [1.0, .8]].map(([x, h]) => B(x, h / 2, 0, .07, h, .07, 0x3f86c4)), B(-.9, 1.48, 0, .85, .06, .06, 0xe8b13a), B(-.1, 1.13, 0, .85, .06, .06, 0xe0503c), B(.65, .78, 0, .75, .06, .06, 0xe8b13a), ...[-.3, .3].map(z => B(1.3, .75, z, .06, 1.5, .06, 0x4f9a52)), ...seq(5, i => B(1.3, .3 + i * .28, 0, .05, .05, .6, STEEL))],
+  church: () => { const w = 0xece8de, plum = 0x5a3038, gold = 0xd9b45a;
+    const onion = (x, y, z, r) => { const g = new THREE.LatheGeometry([[.62, 0], [.95, .3], [1, .6], [.82, 1], [.45, 1.4], [.15, 1.8], [0, 2.1]].map(p => new THREE.Vector2(p[0] * r, p[1] * r)), 10); return [{ g: cyl(r * .62, r * .62, r * 1.5, 9), p: [x, y - r * .7, z], c: w }, B(x, y - r * .7, z + r * .6, r * .22, r * .8, .05, 0x2c2a2c), { g, p: [x, y, z], c: plum }, B(x, y + r * 2.45, z, .045, r * 1.1, .045, gold, { glow: .2 }), B(x, y + r * 2.6, z, r * .62, .045, .045, gold, { glow: .2 }), B(x, y + r * 2.3, z, r * .4, .04, .04, gold, { r: [0, 0, .4], glow: .2 })]; };
+    return [B(0, .1, 0, 4.4, .2, 4.8, CONC2), B(0, 1.15, -.8, 3.3, 2.0, 2.9, w), B(0, 2.18, -.8, 3.55, .12, 3.15, 0x7a4038), { g: cone(2.3, .6, 4), p: [0, 2.5, -.8], r: [0, Math.PI / 4, 0], s: [1.05, 1, .92], c: 0x7a4038 }, { g: cyl(.8, .8, 1.5, 9), p: [0, .85, -2.0], c: w },
+      ...onion(0, 3.7, -.8, .62), ...[[-1, .1], [1, .1], [-1, -1.7], [1, -1.7]].flatMap(([x, z]) => onion(x, 3.0, z, .36)),
+      ...[-1, 1].flatMap(k => seq(3, i => B(k * 1.66, 1.2, -1.7 + i * .85, .05, .8, .24, 0x2f3338))),
+      B(0, 1.5, 1.5, 1.4, 2.8, 1.4, w), B(0, 2.0, 1.5, 1.55, .1, 1.55, 0xd2cdc0), B(0, 2.95, 1.5, 1.6, .12, 1.6, 0xd2cdc0), ...[0, H].map(r => B(0, 2.45, 1.5, .5, .7, 1.43, 0x2c2a2c, { r: [0, r, 0] })), { g: ball(.18), p: [0, 2.5, 2.12], c: gold },
+      { g: dome(.78), p: [0, 3.0, 1.5], c: 0x4a6a58 }, { g: cone(.24, 1.3, 7), p: [0, 4.2, 1.5], c: 0x2f8a80 }, B(0, 5.0, 1.5, .045, .5, .045, gold, { glow: .2 }), B(0, 5.08, 1.5, .3, .045, .045, gold, { glow: .2 }),
+      B(0, .75, 2.22, .6, 1.1, .06, 0x5a4030), B(0, .15, 2.45, 1.2, .14, .5, CONC)]; },
+  // заброшка: фасад обрушен, видны комнаты, верх неровный, внизу битый кирпич
+  ruin: () => { const w = 0xb9b0a2, br = 0x8a5140, hole = 0x25211f, bit = i => Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1; return [
+    B(0, 1.75, -1.6, 5.5, 3.5, .22, w), B(-2.65, 1.95, -.3, .24, 3.9, 2.8, br), B(.35, 1.6, -.4, .2, 3.2, 2.4, w), B(2.65, 1.3, -.5, .24, 2.6, 2.3, br), B(2.0, .55, .85, 1.4, 1.1, .2, br), B(-1.9, .4, 1.05, 1.2, .8, .2, br),
+    ...seq(3, f => [B(-1.15, .1 + f * 1.2, -.3 - f * .12, 3.0, .16, 2.7 - f * .35, 0x7f7a72), ...(f < 3 ? [B(1.5, .1 + f * 1.15, -.5 - f * .2, 2.3, .16, 2.3 - f * .5, 0x7f7a72, { r: [0, 0, f === 2 ? -.12 : 0] })] : [])]),
+    ...seq(3, f => [-2, -.8, 1.4].map((x, i) => [B(x, .75 + f * 1.15, -1.47, .62, .66, .06, hole), (f + i) % 2 ? B(x - .2, .75 + f * 1.15, -1.43, .2, .6, .04, 0x8a5a34) : B(x + .1, .6 + f * 1.15, -1.43, .3, .3, .04, 0x6f98a8, { r: [0, 0, .5] })]).flat()),
+    ...seq(16, i => B(-2.65 + i * .35, 3.5 + bit(i) * .35, -1.6, .33, .3 + bit(i + 9) * .7, .24, i % 3 ? br : w)), ...seq(7, i => B(-2.65, 3.9 + bit(i + 30) * .2, -1.6 + i * .4, .25, .2 + bit(i + 40) * .6, .36, br)),
+    ...seq(5, i => B(-2.5 + i * .62, 2.45, .8 - bit(i) * .3, .03, .03, .7, 0x5a3a2c, { r: [bit(i) * .6, bit(i + 3) - .5, 0] })),
+    ...seq(34, i => B(-2.8 + bit(i + 50) * 5.6, .1 + bit(i + 90) * .18, .5 + bit(i + 130) * 1.3, .2 + bit(i) * .35, .16 + bit(i + 5) * .16, .18 + bit(i + 7) * .25, [br, w, 0x7f7a72, 0x9a6550][i % 4], { r: [bit(i), bit(i + 1) * 3, bit(i + 2)] })),
+    { g: ball(.7), p: [-1.1, 0, 1.0], s: [1.5, .6, .8], c: 0x6f665c }, { g: ball(.6), p: [1.3, 0, .9], s: [1.4, .7, .8], c: 0x7a6a5e }]; },
+  // бетонная громадина: гладкие башни, наклонный блок, низкий вход с красной подсветкой
+  brutal: () => { const c = 0x85878a, d = 0x74767a, k = 0x2a2c30; return [B(0, .1, 0, 5.9, .2, 4.9, CONC2),
+    ...[[-2.3, 4.5, -.6, .55], [.35, 5.3, .2, .72]].flatMap(([x, h, z, r]) => [{ g: cyl(r, r, h, 14), p: [x, h / 2, z], c }, B(x, h / 2, z - .5, r * 2, h, 1.1, c), B(x + r * .55, h / 2, z + r * .84, .12, h * .92, .06, k), B(x, h + .03, z - .4, r * 1.7, .06, 1.3, d)]),
+    B(-1.0, 1.6, -.4, 1.8, 3.2, 1.8, d, { r: [-.13, 0, 0] }), B(-1.0, 3.9, -.4, 1.9, 1.5, 2.2, c), B(-1.0, 3.2, .5, 1.3, .16, .4, k), B(-1.0, 4.1, .72, .7, .22, .04, k),
+    B(1.95, 2.3, -.6, 2.0, 4.6, 2.6, d), B(1.95, 4.45, -.6, 2.04, .4, 2.64, 0x5d5b5c), ...seq(9, i => B(1.05 + i * .22, 2.1, .71, .04, 3.9, .04, 0x65676b)), ...seq(6, i => B(1.5 + (i % 3) * .42, 3.4 + (i > 2 ? .42 : 0), .73, .24, .2, .04, k)),
+    B(1.9, .7, 1.5, 2.1, 1.2, 1.7, c), B(1.9, 1.38, 1.6, 2.3, .16, 1.9, d), ...seq(5, i => B(1.1 + i * .4, .35, 2.37, .16, .5, .04, 0xff7a4a, { glow: .9 })), ...seq(3, i => B(1.5 + i * .5, 5.0, -.6, .03, .9, .03, STEEL))]; },
+  // гостиница: этажи-лотки с балконами крест-накрест, сверху вывеска и колосья
+  hotel: () => { const w = 0xd8d6cf, a = 0xc98a4a, r = 0x8f2a28, o = 0x3c4a54; return [B(0, .15, 0, 5.8, .3, 5.8, CONC2), B(0, 2.4, 0, 3.3, 4.6, 3.3, w), B(0, .75, 0, 4.2, .9, 4.2, 0x9b9993),
+    ...seq(7, f => { const y = 1.5 + f * .48, c = f % 2 ? r : a, s = f % 2 ? .28 : -.28; return [B(s, y, 0, 3.4, .4, 4.9, w), B(0, y, -s, 4.9, .4, 3.0, w), ...[-1, 1].flatMap(k => [B(s, y + .04, k * 2.46, 3.2, .3, .04, c), B(k * 2.46, y + .04, -s, .04, .3, 2.8, c), B(s, y - .08, k * 2.52, 3.3, .14, .05, WHITE), B(k * 2.52, y - .08, -s, .05, .14, 2.9, WHITE), ...seq(5, i => [B(s - 1.28 + i * .64, y + .06, k * 2.48, .3, .24, .04, (i * 3 + f) % 7 === 0 ? 0xffdf8a : o, (i * 3 + f) % 7 === 0 ? { glow: .6 } : {}), B(s - 1.6 + i * .64, y, k * 2.5, .04, .36, .08, w)])])]; }),
+    B(0, 5.0, 0, 2.6, .7, 2.6, w), B(0, 5.55, 0, 3.2, .1, 3.2, 0x8f98a3), B(0, 5.95, -.05, 3.0, .7, 2.9, 0x4a4c50),
+    ...[-1, 1].flatMap(k => [B(k * 1.53, 5.62, 0, .06, .07, 3.0, GOLD), B(k * 1.53, 6.3, 0, .06, .07, 3.0, GOLD), ...seq(6, i => [B(k * 1.55, 5.95, -1.2 + i * .48, .05, .55, .06, 0xd9a03a), ...[-1, 1].map(q => B(k * 1.55, 6.02, -1.2 + i * .48 + q * .1, .05, .32, .08, 0xe8b13a, { r: [q * .5, 0, 0] }))])]),
+    ...seq(5, i => B(-1.2 + i * .6, 6.75, -.5 + (i % 2) * .8, .03, .9, .03, STEEL)), ...seq(3, i => B(-.9 + i * .8, 6.8, .1, .1, .5, .06, WHITE))]; },
+  // --- трамвай ---
+  tram: () => { const cr = 0xf0e6c4, rd = 0xc8221f, gl = 0x9fc0d0; return [B(0, .25, 0, 3.0, .24, .9, 0x26242a), ...[-1.05, 1.05].flatMap(x => [-.42, .42].map(z => ({ g: cyl(.17, .17, .1, 9), p: [x, .17, z], r: [H, 0, 0], c: 0x3a383e }))),
+    B(0, .62, 0, 3.4, .5, 1.24, rd), B(0, .38, 0, 3.3, .1, 1.2, cr), B(0, 1.2, 0, 3.36, .68, 1.2, cr), B(0, 1.24, 0, 2.95, .44, 1.23, gl), ...seq(6, i => B(-1.5 + i * .6, 1.24, 0, .09, .46, 1.25, cr)), ...[-1, 1].map(k => B(k * 1.69, 1.24, 0, .03, .5, 1.0, gl)),
+    B(0, 1.6, 0, 3.3, .14, 1.16, 0xd9cfae), ...[-.9, .5].flatMap(x => [-1, 1].map(k => B(x, .9, k * .625, .44, 1.05, .02, 0x3f474e))), ...[-.4, .4].map(z => ({ g: cyl(.09, .09, .05, 9), p: [1.71, .62, z], r: [0, 0, H], c: 0xfff0b8, glow: 1 })), ...[-.45, .45].map(z => B(-1.71, .62, z, .03, .1, .14, 0xff3a2a, { glow: .8 })), B(1.78, .4, 0, .14, .12, 1.1, STEEL),
+    B(1.7, 1.52, 0, .05, .13, .5, 0xffe08a, { glow: .7 }), B(-.25, 1.95, 0, .05, .68, .05, rd, { r: [0, 0, .75] }), B(-.25, 2.3, 0, .05, .6, .05, rd, { r: [0, 0, -.7] }), B(-.05, 2.52, 0, .06, .05, .95, 0x26242a)]; },
+  tramstop: () => [B(0, .06, 0, 2.95, .12, .95, CONC), B(0, .85, -.38, 2.7, 1.5, .08, 0x6d8f9c), ...[-1.3, 1.3].map(x => B(x, .85, -.05, .08, 1.5, .7, 0x5f7480)), B(0, 1.66, 0, 3.0, .1, 1.05, RED), B(0, .42, -.18, 1.9, .07, .3, 0xa87444), ...[-.7, .7].map(x => B(x, .25, -.18, .08, .3, .26, CONC2)), B(-.7, 1.0, -.32, .6, .7, .03, WHITE), B(-.7, 1.1, -.3, .45, .2, .02, 0xd9a03a),
+    { g: cyl(.03, .03, 2.2, 5), p: [1.42, 1.1, .4], c: STEEL }, B(1.42, 2.1, .4, .42, .42, .05, WHITE), B(1.42, 2.1, .43, .26, .22, .02, RED)],
+  wirepole: () => [{ g: cyl(.05, .07, 2.9, 6), p: [0, 1.45, 0], c: 0x6b7076 }, B(0, 2.72, .62, .04, .04, 1.3, 0x6b7076)],
   // --- двор и коммуналка ---
   bare: () => { const c = 0x4d443e; return [{ g: cyl(.06, .12, 1.5, 6), p: [0, .75, 0], c }, ...seq(6, i => { const a = i * 1.05, h = 1.05 + i * .16; return [{ g: cyl(.015, .045, .8, 4), p: [Math.cos(a) * .24, h + .25, Math.sin(a) * .24], r: [Math.sin(a) * .8, 0, -Math.cos(a) * .8], c }, { g: cyl(.01, .02, .42, 3), p: [Math.cos(a + .5) * .45, h + .55, Math.sin(a + .5) * .45], r: [Math.sin(a + .5) * .4, 0, -Math.cos(a + .5) * .4], c }]; }), { g: cyl(.015, .05, .9, 4), p: [0, 1.9, 0], c }]; },
   bush: () => [foliage(.25, .34, { s: [1, .8, 1] }), foliage(.2, .26, { p: [.28, .18, .1], s: [1, .8, 1] }), foliage(.2, .24, { p: [-.22, .16, -.14], s: [1, .8, 1] })],
@@ -343,17 +390,39 @@ export const MODELS = Object.fromEntries(Object.entries({ ...UNITS, ...HOUSES, .
 const SIGNS = {
   gop_base: ['ГАРАЖ №13', '#3a3843', '#f4f1ea', 1.5, .3, 0, 1.72, .93], gop_eco: ['ЛАРЁК', '#d8262e', '#ffffff', 1.5, .32, 0, 1.78, .84], gop_army: ['КАЧАЛКА', '#1d1a22', '#ffc93a', 2.0, .42, 0, 1.72, .78],
   goth_base: ['КЛУБ ТЬМА', '#14111a', '#d98bff', 1.7, .34, 0, 1.86, .87], goth_eco: ['ЯГУАР', '#14111a', '#d98bff', 1.5, .4, 0, 1.75, .86],
+  school: ['ШКОЛА №3', '#e8e2d2', '#7a2a26', 2.4, .36, 0, 2.02, 1.44], hotel: ['СТАВРОПОЛЬЕ', '#4a4c50', '#ffffff', 2.9, .6, 0, 5.98, 1.52, 0], tramstop: ['ТРАМВАЙ', '#d8262e', '#ffffff', 1.5, .24, 0, 1.84, .5],
   alco_base: ['ОСТАНОВКА', '#2f5f94', '#ffffff', 1.9, .32, 0, 1.98, .55], alco_eco: ['РАЗЛИВНУШКА', '#2f5f94', '#ffd880', 2.2, .4, 0, 1.78, .78],
 };
+// Роспись на торцах панельки: «Слава труду», серп и молот
+function mural() {
+  const c = document.createElement('canvas'); c.width = 384; c.height = 512; const g = c.getContext('2d');
+  g.fillStyle = '#c9ad62'; g.fillRect(0, 0, 384, 512); g.fillStyle = '#cfccc2'; g.fillRect(78, 0, 228, 400); g.fillStyle = '#b8705a'; g.fillRect(0, 400, 384, 112);
+  g.strokeStyle = 'rgb(90 84 76 / .35)'; g.lineWidth = 2; for (const y of [128, 256, 400]) { g.beginPath(); g.moveTo(0, y); g.lineTo(384, y); g.stroke(); }
+  g.fillStyle = '#8f4a34'; g.font = '900 62px "Arial Narrow", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  [...'СЛАВА'].forEach((l, i) => g.fillText(l, 39, 48 + i * 76)); [...'ТРУДУ'].forEach((l, i) => g.fillText(l, 345, 48 + i * 76));
+  const red = '#a3302a'; g.save(); g.translate(192, 205); g.strokeStyle = g.fillStyle = red; g.lineCap = 'round';
+  // серп: полумесяц из двух дуг и ручка
+  g.beginPath(); g.arc(0, 0, 88, -Math.PI * .62, Math.PI * .72); g.arc(-16, -8, 70, Math.PI * .7, -Math.PI * .56, true); g.closePath(); g.fill();
+  g.lineWidth = 20; g.beginPath(); g.moveTo(-50, 62); g.lineTo(-84, 98); g.stroke();
+  // молот поверх, ручкой вниз направо
+  g.rotate(-Math.PI / 4); g.fillRect(-9, -52, 18, 158); g.fillRect(-42, -82, 76, 36); g.restore();
+  for (let i = 0; i < 60; i++) { g.fillStyle = `rgb(${i % 2 ? '235 230 218' : '88 80 70'} / .1)`; g.fillRect((i * 97) % 384, (i * 151) % 512, 8 + i % 23, 14 + i % 41); } // облезло
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  const geo = new THREE.BufferGeometry(), P = [], U = [], n = [];
+  for (const k of [-1, 1]) { const q = new THREE.PlaneGeometry(2.46, 3.36).toNonIndexed(); q.rotateY(k * H); q.translate(k * 4.835, 1.71, 0); P.push(...q.attributes.position.array); U.push(...q.attributes.uv.array); n.push(...q.attributes.normal.array); }
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3));
+  return { geo, mat: new THREE.MeshLambertMaterial({ map: t }) };
+}
 export function makeSign(type) {
+  if (type === 'soviet') return mural();
   const d = SIGNS[type]; if (!d) return null;
-  const [text, bg, fg, w, h, x, y, z] = d, c = document.createElement('canvas'); c.width = 512; c.height = Math.round(512 * h / w);
+  const [text, bg, fg, w, h, x, y, z, tilt = -.35] = d, c = document.createElement('canvas'); c.width = 512; c.height = Math.round(512 * h / w);
   const g = c.getContext('2d'); g.fillStyle = bg; g.fillRect(0, 0, c.width, c.height); g.strokeStyle = fg; g.lineWidth = 6; g.strokeRect(6, 6, c.width - 12, c.height - 12);
   g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle'; let s = c.height * .72;
   do g.font = `900 ${s}px "Arial Narrow", Arial, sans-serif`; while (g.measureText(text).width > c.width - 40 && --s);
   g.fillText(text, c.width / 2, c.height / 2 + 2);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
-  const geo = new THREE.PlaneGeometry(w, h); geo.rotateX(-.35); geo.translate(x, y, z);
+  const geo = new THREE.PlaneGeometry(w, h); geo.rotateX(tilt); geo.translate(x, y, z);
   return { geo, mat: new THREE.MeshBasicMaterial({ map: t, side: THREE.DoubleSide }) };
 }
 

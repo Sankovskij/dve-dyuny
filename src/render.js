@@ -103,22 +103,42 @@ export class Renderer {
     // Посёлок: дачи, панельки, деревья, заборы
     const list = {}, put = (t, x, z, ry, k, col, sy) => (list[t] ||= []).push([x, z, ry, k, col, sy]);
     const pick = a => a[Math.floor(R() * a.length)];
-    const COL = { dacha: [0x6f8791, 0x9c8a5e, 0x71806a, 0x94705f, 0x8a8494, 0xa39d90], panel: [0xa9a6a0, 0x989da2, 0xaaa08f, 0x9c8a86, 0x8d9499], fence: [0x5f7480, 0x6b7560, 0x8b8069], car: [0x8d3a32, 0xb4b0a6, 0x46607c, 0x56684a, 0x9c8a4a, 0x3a3c40, 0x7d8286], wall: [0x8f8e8a, 0x86857f, 0x98958f], garage: [0x6d7168, 0x7a6a5c, 0x5e6970, 0x77736d] };
+    const COL = { dacha: [0x6f8791, 0x9c8a5e, 0x71806a, 0x94705f, 0x8a8494, 0xa39d90], panel: [0xa9a6a0, 0x989da2, 0xaaa08f, 0x9c8a86, 0x8d9499], fence: [0x5f7480, 0x6b7560, 0x8b8069], car: [0x8d3a32, 0xb4b0a6, 0x46607c, 0x56684a, 0x9c8a4a, 0x3a3c40, 0x7d8286], wall: [0x8f8e8a, 0x86857f, 0x98958f], school: [0xb58d6a, 0xa99a7c, 0x9aa39a], soviet: [0xb9a46a, 0xa99c74, 0xb0a58c], garage: [0x6d7168, 0x7a6a5c, 0x5e6970, 0x77736d] };
     const LEAF = { birch: [0x8b8c58, 0x7f8456, 0x978c56], poplar: [0x58654c, 0x626c50, 0x515e4a], apple: [0x6e7550, 0x7a7650, 0x656d4e], bush: [0x666c4e, 0x72704e] };
-    for (const [t, x, y, w, h, rot] of props) {
+    const lamps = []; let reds = 0;
+    for (let [t, x, y, w, h, rot] of props) {
+      if (t === 'lamp') lamps.push([x + .5 + Math.sin(rot * Math.PI / 2) * .55, y + .5 + Math.cos(rot * Math.PI / 2) * .55]);
+      // серп и молот чаще там, где торец смотрит на игрока
+      if (t === 'panel' && (R() < (rot % 2 ? .65 : .3) || !reds && rot % 2)) { t = 'soviet'; reds++; }
       if (LEAF[t] || t === 'bare') put(t, x + .5 + (R() - .5) * .3, y + .5 + (R() - .5) * .3, R() * 6.3, .85 + R() * .4, LEAF[t] && pick(LEAF[t]));
-      else put(t, x + w / 2, y + h / 2, (rot + (t === 'car' && R() < .5 ? 2 : 0)) * Math.PI / 2, t === 'dacha' ? 1.05 : 1, COL[t] && pick(COL[t]), t === 'panel' ? pick([1, 1, 1.22]) : undefined);
+      else put(t, x + w / 2, y + h / 2, (rot + (t === 'car' && R() < .5 ? 2 : 0)) * Math.PI / 2, t === 'dacha' ? 1.05 : 1, COL[t] && pick(COL[t]), t === 'panel' || t === 'soviet' ? pick([1, 1, 1.22]) : undefined);
     }
     // дома за границей карты, чтобы посёлок не обрывался
     const outer = [];
     for (let i = 0; i < 60 && outer.length < 16; i++) {
       const k = R() * (N + 20) - 10, d = 5 + R() * 9, [x, y] = [[k, -d], [k, N + d], [-d - 3, k], [N + d + 3, k]][i % 4];
       if (outer.some(q => Math.abs(q[0] - x) < 11 && Math.abs(q[1] - y) < 5)) continue;
-      outer.push([x, y]); put('panel', x, y, 0, 1, pick(COL.panel), pick([1, 1.22, 1.7]));
+      outer.push([x, y]); const o = pick(['panel', 'panel', 'soviet', 'hotel', 'brutal']); put(o, x, y, 0, o === 'hotel' || o === 'brutal' ? 1.25 : 1, COL[o] && pick(COL[o]), pick([1, 1.22, 1.7]));
     }
     // бетонный забор по краю карты, на выездах дорог — запертые ворота
     for (let i = 0; i < N; i += 2) for (const [x, y, ry, a, b] of [[i + 1, -.1, 0, [i, 0], [i + 1, 0]], [i + 1, N + .1, 0, [i, N - 1], [i + 1, N - 1]], [-.1, i + 1, 1, [0, i], [0, i + 1]], [N + .1, i + 1, 1, [N - 1, i], [N - 1, i + 1]]])
       put(sf(...a) === 9 || sf(...b) === 9 ? 'gate' : 'border', x, y, ry * Math.PI / 2, 1);
+    // столбы и провод вдоль рельсов
+    this.tramPts = map.tram?.pts; this.tramL = map.tram?.L; this.tramCars = [];
+    if (map.tram) {
+      const p = map.tram.pts, n = p.length;
+      for (let i = 0; i < n; i += 18) { // с той стороны, где свободно
+        const dx = p[(i + 1) % n][0] - p[i][0], dy = p[(i + 1) % n][1] - p[i][1], L = Math.hypot(dx, dy) || 1;
+        for (const s of [1, -1]) { const x = p[i][0] - dy / L * 1.3 * s, y = p[i][1] + dx / L * 1.3 * s; if (sf(x | 0, y | 0) === 9 || at(x | 0, y | 0) === 1 || at(x | 0, y | 0) === 2) continue; put('wirepole', x, y, Math.atan2(p[i][0] - x, p[i][1] - y), 1); break; }
+      }
+      sc.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(p.map(q => new THREE.Vector3(q[0], 2.66, q[1]))), new THREE.LineBasicMaterial({ color: 0x2a2a2e })));
+    }
+    // фонари горят: пятно света на земле и ореол у лампы
+    if (!this.glowTex) { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d'), k = g.createRadialGradient(32, 32, 0, 32, 32, 32); for (let q = 0; q <= 1; q += .125) { const v = Math.round(255 * (1 - q) ** 2.6); k.addColorStop(q, `rgb(${v},${v},${v})`); } g.fillStyle = k; g.fillRect(0, 0, 64, 64); this.glowTex = new THREE.CanvasTexture(cv); this.glowTex.colorSpace = THREE.SRGBColorSpace; }
+    for (const [size, h, tilt, color, opacity] of [[6.4, .05, -Math.PI / 2, 0xffb95a, .5], [1.7, 2.44, -.95, 0xffdc98, .8]]) {
+      const m = new THREE.InstancedMesh(new THREE.PlaneGeometry(size, size), new THREE.MeshBasicMaterial({ map: this.glowTex, color, opacity, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), Math.max(1, lamps.length)), o = new THREE.Object3D();
+      lamps.forEach(([x, z], i) => { o.position.set(x, h, z); o.rotation.set(tilt, 0, 0); o.updateMatrix(); m.setMatrixAt(i, o.matrix); }); m.count = lamps.length; m.frustumCulled = false; m.renderOrder = 1; sc.add(m);
+    }
     // лес вокруг посёлка
     for (let y = -9; y < N + 9; y += 1.5) for (let x = -9; x < N + 9; x += 1.5) {
       const d = Math.max(-x, -y, x - N, y - N); if (d < -2 || R() < .62) continue;
@@ -135,7 +155,7 @@ export class Renderer {
     }
     // Делим на квадраты, чтобы видеокарта рисовала только то, что в кадре
     for (const t in list) for (const part of Object.values(list[t].reduce((m, q) => { (m[`${q[0] / 20 | 0},${q[1] / 20 | 0}`] ||= []).push(q); return m; }, {}))) {
-      const b = new Batch(t, part.length, this.matG, !['tuft', 'flower'].includes(t));
+      const b = new Batch(t, part.length, this.matG, !['tuft', 'flower'].includes(t), true);
       for (const [x, z, ry, k, cl, sy] of part) b.add(x, 0, z, ry, k, cl === undefined ? null : c.set(cl), null, sy ?? k);
       b.end(); b.mesh.computeBoundingSphere(); b.mesh.frustumCulled = true; sc.add(b.obj);
     }
@@ -143,7 +163,7 @@ export class Renderer {
     // Подвижные объекты
     this.b = {};
     for (const t of TYPES) sc.add((this.b[t] = new Batch(t, DEF[t].kind === 'unit' ? 130 : t === 'dump' ? 24 : 84, this.mat, true, DEF[t].kind === 'building')).obj);
-    for (const [t, n] of [['gop_carry', 110], ['goth_carry', 110], ['alco_carry', 110], ['scaffold', 60], ['spark', 300], ['brick', 80], ['card', 80], ['flask', 80], ['dot', 400]]) sc.add((this.b[t] = new Batch(t, n, this.mat)).obj);
+    for (const [t, n] of [['gop_carry', 110], ['goth_carry', 110], ['alco_carry', 110], ['scaffold', 60], ['spark', 300], ['brick', 80], ['card', 80], ['flask', 80], ['dot', 400], ['tram', 4]]) sc.add((this.b[t] = new Batch(t, n, this.mat)).obj);
     this.dead = []; this.shots = []; this.flashes = new Map(); this.ordered = 0;
 
     const flat = (g, m, n, ord) => { const q = new THREE.InstancedMesh(g, m, n); q.frustumCulled = false; q.renderOrder = ord; q.count = 0; q.setColorAt(0, c.set(0xffffff)); sc.add(q); return q; };
@@ -206,7 +226,7 @@ export class Renderer {
     if (q.card >= 0) this.onCard?.(q.x1, q.y1, CARDS[q.card], '#' + c.toString(16).padStart(6, '0'));
   }
   // Рисуем землю: вытоптанная трава, тропинки, асфальт с заплатками, стоянки, плитка, лужи и мусор
-  paint({ N, grid, surf, roads, tracks }, nz, R) {
+  paint({ N, grid, surf, roads, tracks, tram }, nz, R) {
     const S = 2048, K = S / N, cv = document.createElement('canvas'); cv.width = cv.height = S; const g = cv.getContext('2d');
     const sf = (x, y) => x < 0 || y < 0 || x >= N || y >= N ? -1 : surf[y * N + x];
     const cells = (s, fn) => { for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (surf[y * N + x] === s) fn(x, y, x * K, y * K); };
@@ -226,6 +246,8 @@ export class Renderer {
     cells(2, (x, y) => blob(x + .5, y + .5, .72, '#7e7a73')); cells(2, (x, y, X, Y) => { g.fillStyle = (x + y) % 2 ? '#84817a' : '#8f8c85'; g.fillRect(X + 1, Y + 1, K - 2, K - 2); });
     cells(3, (x, y, X, Y) => { g.fillStyle = '#544538'; g.fillRect(X - 1, Y - 1, K + 2, K + 2); for (let i = 0; i < 3; i++) { g.fillStyle = '#43372d'; g.fillRect(X, Y + 3 + i * K / 3, K, 3); blob(x + .25 + R() * .1, y + .2 + i * .33, .11, '#65704a'); blob(x + .75 + R() * .1, y + .2 + i * .33, .11, '#737048'); } });
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (grid[y * N + x] === 2) blob(x + .5, y + .5, .95, '#6b6355');
+    const ring = tram && [...tram.pts, ...tram.pts.slice(0, 2)];
+    if (ring) { line(ring, 2.3, 'rgb(92 84 76 / .7)'); line(ring, 1.8, '#6e675f'); line(ring, 1.35, '#4a3c32', [.2, .3]); } // насыпь и шпалы
     // асфальт: сначала бордюры, потом полотно
     const flat = [1, 5, 6];
     for (const s of flat) cells(s, (x, y, X, Y) => { g.fillStyle = '#9a9893'; g.fillRect(X - 3, Y - 3, K + 6, K + 6); });
@@ -253,6 +275,10 @@ export class Renderer {
       for (const [a, b, r] of l) blob(a, b, r + .13, 'rgb(62 57 52 / .3)');
       for (const [a, b, r] of l) blob(a, b, r, '#666e74');
       for (const [a, b, r] of l) blob(a - r * .1, b - r * .15, r * .55, '#79828a');
+    }
+    if (ring) for (const s of [-.42, .42]) { // рельсы поверх всего, и на переездах тоже
+      const l = ring.slice(0, -1).map(([x, y], i) => { const dx = ring[i + 1][0] - x, dy = ring[i + 1][1] - y, L = Math.hypot(dx, dy) || 1; return [x - dy / L * s, y + dx / L * s]; });
+      line(l, .16, '#2e2b2a'); line(l, .08, '#b9bcc0');
     }
     for (const r of roads) for (let i = 20; i < r.length; i += 46) { const [x, y] = r[i]; blob(x + .9, y + .3, .3, '#3c3d40'); blob(x + .9, y + .3, .22, '#55565a'); }
     for (let i = 0; i < 2400; i++) {
@@ -380,6 +406,16 @@ export class Renderer {
         const big = e.s ? e.s * .68 : .55;
         d.position.set(e.s ? e.x + e.s / 2 : e.x, .07, e.s ? e.y + e.s / 2 : e.y); d.scale.set(big, 1, big); d.updateMatrix();
         this.rings.setMatrixAt(rn, d.matrix); this.rings.setColorAt(rn, col.set(e.o === me ? 0xd8ff5a : e.o === 2 ? 0xffe27a : 0xff6a5a)); rn++;
+      }
+    }
+    // трамваи: у каждого вагона две тележки на рельсах
+    this.tramCars.length = 0;
+    if (this.tramAt && this.tramPts) {
+      const [a, b, k] = this.tramAt, L = this.tramL, p = this.tramPts, n = p.length, df = b - a, s = a + (df < -L / 2 ? df + L : df) * k;
+      const pos = q => { const f = ((q % L + L) % L) / L * n, i = Math.floor(f) % n, j = (i + 1) % n, w = f - Math.floor(f); return [p[i][0] + (p[j][0] - p[i][0]) * w, p[i][1] + (p[j][1] - p[i][1]) * w]; };
+      for (const o of this.map.tram.n > 1 ? [0, L / 2] : [0]) for (const c of [1.7, 5.4]) {
+        const f = pos(s + o - c + 1.05), r = pos(s + o - c - 1.05), dx = f[0] - r[0], dy = f[1] - r[1], l = Math.hypot(dx, dy) || 1, car = { x: (f[0] + r[0]) / 2, y: (f[1] + r[1]) / 2, dx: dx / l, dy: dy / l };
+        this.tramCars.push(car); B.tram.add(car.x, 0, car.y, -Math.atan2(dy, dx), 1);
       }
     }
     // павшие: боец падает, дом оседает

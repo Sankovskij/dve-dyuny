@@ -1,7 +1,8 @@
 // A* по клеткам и сглаживание пути.
 export class Pather {
-  constructor(N, blocked) {
-    this.N = N; this.blocked = blocked;
+  // slow — клетки, которые лучше обойти (рельсы)
+  constructor(N, blocked, slow = new Uint8Array(N * N)) {
+    this.slow = slow; this.N = N; this.blocked = blocked;
     const n = N * N;
     this.g = new Float32Array(n); this.f = new Float32Array(n);
     this.from = new Int32Array(n); this.seen = new Uint32Array(n); this.done = new Uint32Array(n);
@@ -51,7 +52,7 @@ export class Pather {
   // Цель — прямоугольник клеток [x0..x1]x[y0..y1]; reach=1 значит «встать вплотную».
   // Если дойти нельзя, ведёт в ближайшую доступную точку.
   find(sx, sy, x0, y0, x1, y1, reach, end) {
-    const N = this.N, st = ++this.stamp, { g, f, from, seen, done, blocked } = this;
+    const N = this.N, st = ++this.stamp, { g, f, from, seen, done, blocked, slow } = this;
     this.heap.length = 0;
     const s = (sy | 0) * N + (sx | 0);
     const hh = c => {
@@ -74,7 +75,7 @@ export class Pather {
         const k = c + j * N + i;
         if (k < 0 || k >= N * N || blocked[k] || done[k] === st) continue;
         if (i && j && (blocked[c + i] || blocked[c + j * N])) continue;
-        const ng = g[c] + (i && j ? 1.414 : 1);
+        const ng = g[c] + (i && j ? 1.414 : 1) + slow[k] * 2;
         if (seen[k] === st && ng >= g[k]) continue;
         seen[k] = st; g[k] = ng; f[k] = ng + hh(k); from[k] = c; this.push(k);
       }

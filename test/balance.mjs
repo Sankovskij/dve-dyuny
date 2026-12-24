@@ -3,7 +3,7 @@ import { genMap } from '../src/map.js';
 import { Sim, tune } from '../src/sim.js';
 import { DEF, FACS } from '../src/defs.js';
 // пустырь в центре карты: бои не зависят от застройки
-const arena = () => { const m = genMap(3); m.grid.fill(0); m.posts = []; return m; };
+const arena = () => { const m = genMap(3); m.grid.fill(0); m.posts = []; m.tram = null; return m; };
 export function duel(A, B, budget, games = 10) {
   let w = 0;
   for (let g = 0; g < games; g++) {

@@ -28,8 +28,9 @@ export class UI {
     const c = this.base = document.createElement('canvas'); c.width = c.height = map.N;
     const x = c.getContext('2d'), im = x.createImageData(map.N, map.N), home = [156, 142, 132];
     const pal = [[96, 98, 82], [70, 78, 62], [78, 96, 104], [122, 121, 116]], road = [176, 176, 178]; // трава, деревья и заборы, вода, стоянки
-    const built = new Uint8Array(map.N * map.N); for (const [t, px, py, w, h] of map.props) if (['dacha', 'panel', 'garage', 'lenin'].includes(t)) for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) built[(py + j) * map.N + px + i] = 1;
+    const built = new Uint8Array(map.N * map.N); for (const [t, px, py, w, h] of map.props) if (['dacha', 'panel', 'garage', 'lenin', 'church', 'ruin', 'hotel', 'brutal'].includes(t)) for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) built[(py + j) * map.N + px + i] = 1;
     map.grid.forEach((v, i) => im.data.set([...(built[i] ? home : map.surf[i] === 9 ? road : pal[v]), 255], i * 4)); x.putImageData(im, 0, 0);
+    for (const [t, px, py] of map.props) if (t === 'school') { x.fillStyle = `rgb(${home})`; for (const q of [[0, 0, 3, 9], [8, 0, 3, 9], [3, 3, 5, 3]]) x.fillRect(px + q[0], py + q[1], q[2], q[3]); }
     this.key = ''; this.pings = [];
     const f = FACTIONS[this.g.facs[this.g.me]]; $('#cur').textContent = f.cur; $('#curi').src = this.g.r.icons[this.g.facs[this.g.me]];
   }
@@ -37,6 +38,11 @@ export class UI {
   minimap() {
     const { map, view, me, r } = this.g, c = this.mc, S = this.mm.width, k = S / map.N;
     c.imageSmoothingEnabled = false; c.drawImage(this.base, 0, 0, S, S);
+    if (map.tram) { // рельсы пунктиром, составы красными полосками
+      c.strokeStyle = '#2b2624'; c.lineWidth = 3; c.setLineDash([5, 3]); c.beginPath(); for (const [x, y] of map.tram.pts) c.lineTo(x * k, y * k); c.closePath(); c.stroke(); c.setLineDash([]);
+      c.strokeStyle = '#ff5a3c'; c.lineWidth = 7;
+      for (const t of r.tramCars) { c.beginPath(); c.moveTo((t.x - t.dx * 1.7) * k, (t.y - t.dy * 1.7) * k); c.lineTo((t.x + t.dx * 1.7) * k, (t.y + t.dy * 1.7) * k); c.stroke(); }
+    }
     for (const e of view.list) {
       if (e.kind === 'bonus') { const q = 6 + Math.sin(performance.now() / 200) * 1.5; c.fillStyle = '#35191a'; c.beginPath(); c.arc(e.x * k, e.y * k, q + 2, 0, 7); c.fill(); c.fillStyle = '#ff7a2c'; c.beginPath(); c.arc(e.x * k, e.y * k, q, 0, 7); c.fill(); continue; }
       c.fillStyle = e.o === 2 ? '#ffd24a' : TEAM_CSS[e.o];
