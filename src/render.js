@@ -264,7 +264,7 @@ export class Renderer {
     this.flag = new THREE.Group();
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(.04, .04, 1.5, 5), new THREE.MeshLambertMaterial({ color: 0x4a3640 })); pole.position.y = .75;
     const cloth = new THREE.Mesh(new THREE.BoxGeometry(.6, .36, .04), new THREE.MeshLambertMaterial({ color: 0xffd27a })); cloth.position.set(.32, 1.28, 0);
-    this.flag.add(pole, cloth); this.flag.visible = false; sc.add(this.flag);
+    this.flag.add(pole, cloth); this.flag.visible = false; sc.add(this.flag); this.flags = [this.flag];
 
     // Призрак здания при выборе места
     this.ghost = {}; this.ghostMat = new THREE.MeshLambertMaterial({ transparent: true, opacity: .6, depthWrite: false });
@@ -420,6 +420,12 @@ export class Renderer {
     }
     for (let i = 0; i < (kind === 'winter' ? 300 : 2600); i++) { g.fillStyle = ['#5d5349', '#55593f', '#777262'][i % 3]; g.globalAlpha = .35; g.beginPath(); g.arc(R() * S, R() * S, (.08 + R() * .3) * K, 0, 7); g.fill(); }
     g.globalAlpha = 1; return cv;
+  }
+  // Флажки точек сбора: у выделенных зданий с общей точкой флажок один
+  rallyAt(pts) {
+    const at = [...new Map(pts.map(p => [p.join(), p])).values()];
+    while (this.flags.length < at.length) { const f = this.flag.clone(); this.flags.push(f); this.flag.parent.add(f); }
+    this.flags.forEach((f, i) => { f.visible = i < at.length; if (f.visible) f.position.set(at[i][0], 0, at[i][1]); });
   }
   mark(x, z, color) {
     const m = this.marks.find(q => !q.visible) || this.marks[0];

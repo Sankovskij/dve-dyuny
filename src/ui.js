@@ -139,6 +139,20 @@ export class UI {
     if (e.role === 'eco') return `Доход: +${INCOME.give} за ${INCOME.every} секунд. Рабочих: ${e.workers} из ${DEF[e.type].slots}`;
     return e.q.length ? `Нанимается: ${DEF[e.q[0]].name}` : DEF[e.type].hint;
   }
+  // Плашки отрядов над миникартой: номер, кого больше всего и сколько осталось. Яркая — отряд выделен
+  squads() {
+    const { g } = this, on = new Set(g.sel.map(e => e.id)), rows = [];
+    for (const n in g.groups) {
+      const l = g.squad(n); if (!l.length) continue;
+      const by = {}; for (const e of l) by[e.type] = (by[e.type] || 0) + 1;
+      rows.push({ n, c: l.length, t: Object.keys(by).sort((a, b) => by[b] - by[a])[0], on: l.length === on.size && l.every(e => on.has(e.id)) });
+    }
+    const key = JSON.stringify(rows); if (key === this.skey) return; this.skey = key;
+    $('#squads').replaceChildren(...rows.map(r => {
+      const b = el('button', r.on ? 'on' : ''); b.title = `Отряд ${r.n}: клавиша ${r.n}, дважды — показать на карте`;
+      b.append(el('kbd', '', r.n), this.icon(r.t, g.me), el('b', '', r.c)); b.onpointerdown = e => { if (e.button === 0) g.pickSquad(r.n); }; return b;
+    }));
+  }
   update() {
     const { sel, me, view } = this.g, food = view.food[me];
     $('#food').textContent = food;
@@ -147,6 +161,7 @@ export class UI {
     $('#pop').textContent = `${n} / ${UNIT_CAP}`;
     $('#idle').hidden = !idle; $('#idlen').textContent = idle;
 
+    this.squads();
     const one = sel.length === 1 ? sel[0] : null;
     const key = sel.map(e => e.id).join() + '|' + (one?.kind === 'building' ? `${one.prog < 100}${one.q}` : '');
     if (key !== this.key) {

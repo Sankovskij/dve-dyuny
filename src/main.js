@@ -34,7 +34,7 @@ class Game {
   // --- запуск ---
   host(sim) { this.sim = sim; this.map = sim.map; this.facs = sim.facs; this.netFx = []; this.view = new View(TICK * 1.5); this.r.setMap(this.map); this.view.push(sim.snapFor(0), performance.now()); }
   enter(me, mode) {
-    this.me = me; this.mode = mode; this.sel = []; this.groups = {}; this.place = null; this.aim = false; this.ended = false; $('#over2').hidden = $('#giveupbox').hidden = true; $('#giveup').hidden = false;
+    this.me = me; this.mode = mode; this.sel = []; this.groups = {}; this.lastSquad = null; this.place = null; this.aim = false; this.ended = false; $('#over2').hidden = $('#giveupbox').hidden = true; $('#giveup').hidden = false;
     this.r.onCard = (x, y, name, c) => this.ui.float(x, y, name, c);
     this.r.onBonus = (x, y, o) => { if (o === this.me) this.ui.float(x, y, `Дошик +${BONUS.give}`, '#ffb04a'); };
     this.r.onIncome = (x, y, o) => { if (o === this.me) this.ui.float(x, y, `+${INCOME.give}`); };
@@ -115,7 +115,7 @@ class Game {
   foe(t) { return !!t && t.o !== this.me && t.o !== 2; } // соперник или местные
   own(kind) { return this.sel.filter(e => e.o === this.me && (!kind || e.kind === kind)); }
   orderAt(x, y, t) {
-    const us = this.own('unit'), ids = us.map(e => e.id), b = this.own('building');
+    const us = this.own('unit'), ids = us.map(e => e.id), b = this.own('building').filter(e => DEF[e.type].trains.length);
     if (us.length) {
       const ws = us.some(e => e.role === 'worker');
       if (ws && t?.s && (t.o === this.me || t.type === 'dump')) this.r.flash(t.id, t.kind === 'building' && t.prog < 100 ? 0x5ff0ff : 0xffe27a);
@@ -124,7 +124,7 @@ class Game {
       else if (ws && t?.kind === 'building' && t.o === this.me && t.prog < 100) { this.send({ c: 'help', ids, t: t.id }); this.r.mark(t.x + t.s / 2, t.y + t.s / 2, 0xffe27a); }
       else if (t?.role === 'base' && t.o === this.me && us.some(e => e.carry)) { this.send({ c: 'return', ids }); this.r.mark(t.x + 1.5, t.y + 1.5, 0xffe27a); }
       else { this.send({ c: 'move', ids, x, y }); this.r.mark(x, y, 0x8dff7a); }
-    } else if (b.length && b.every(e => DEF[e.type].trains.length)) {
+    } else if (b.length) { // точка сбора общая для всех выделенных зданий, где нанимают
       for (const e of b) this.send({ c: 'rally', t: e.id, x, y, f: t?.id }); this.r.mark(x, y, 0xffd27a);
     }
   }
@@ -138,6 +138,21 @@ class Game {
     const { type } = this.place, s = DEF[type].size, x = Math.round(g.x - s / 2), y = Math.round(g.z - s / 2), m = this.map;
     const ok = canPlace(type, x, y, m.N, m.grid, (i, j) => this.view.list.some(e => e.s && i >= e.x && j >= e.y && i < e.x + e.s && j < e.y + e.s));
     return { x, y, ok, s };
+  }
+  // --- отряды: Shift + цифра запоминает, цифра выбирает, второе нажатие подряд показывает отряд ---
+  squad(n) { return (this.groups[n] || []).map(i => this.view.ents.get(i)).filter(Boolean); }
+  saveSquad(n) {
+    const l = this.own(); if (!l.length) return this.ui.toast('Сначала выделите, кого взять в отряд');
+    this.groups[n] = l.map(u => u.id); this.ui.toast(`Отряд ${n} сохранён`);
+  }
+  pickSquad(n) {
+    const l = this.squad(n), now = performance.now(); if (!l.length) return;
+    if (this.lastSquad?.n === n && now - this.lastSquad.t < 400) {
+      // камера идёт к тому, кто ближе всех к середине: сама середина разбросанного отряда может быть пустой
+      const x = l.reduce((s, u) => s + u.x, 0) / l.length, y = l.reduce((s, u) => s + u.y, 0) / l.length, far = u => Math.hypot(u.x - x, u.y - y);
+      const u = l.reduce((a, b) => far(b) < far(a) ? b : a); this.r.moveCam(u.x, u.y + 2);
+    }
+    this.lastSquad = { n, t: now }; this.select(l);
   }
   nextIdle() {
     const l = this.view.list.filter(e => e.o === this.me && e.role === 'worker' && !e.busy); if (!l.length) return;
@@ -191,7 +206,7 @@ class Game {
       if (e.button === 1) { pan = null; return; }
       if (!drag) return;
       const d = drag; drag = null; box.hidden = true;
-      const add = e.shiftKey ? this.own('unit') : [];
+      const add = e.shiftKey ? this.own() : [], kind = add[0]?.kind; // людей добавляем к людям, здания к зданиям
       let got;
       if (d.on) {
         const x0 = Math.min(d.x, e.clientX), x1 = Math.max(d.x, e.clientX), y0 = Math.min(d.y, e.clientY), y1 = Math.max(d.y, e.clientY);
@@ -204,7 +219,7 @@ class Game {
         this.lastClick = t && { id: t.id, t: now };
         if (add.length && t && add.includes(t)) return this.select(add.filter(u => u !== t));
       }
-      this.select(add.length && got.every(u => u.kind === 'unit' && u.o === this.me) ? [...new Set([...add, ...got])] : got);
+      this.select(add.length && got.every(u => u.kind === kind && u.o === this.me) ? [...new Set([...add, ...got])] : got);
     });
     c.addEventListener('wheel', e => { e.preventDefault(); if (this.mode !== 'lobby') this.r.zoom(Math.exp(Math.max(-60, Math.min(60, e.deltaY * (e.deltaMode ? 20 : 1))) * (e.ctrlKey ? .01 : .0022))); }, { passive: false });
     addEventListener('wheel', e => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
@@ -217,8 +232,7 @@ class Game {
       else if (e.code === 'KeyF') this.nextIdle();
       else if (e.code === 'KeyH') this.ui.toggleHelp();
       else if (dg) {
-        if (e.shiftKey) { this.groups[dg[1]] = this.own().map(u => u.id); this.ui.toast(`Отряд ${dg[1]} сохранён`); }
-        else { const l = (this.groups[dg[1]] || []).map(i => this.view.ents.get(i)).filter(Boolean); if (l.length) this.select(l); }
+        if (!e.repeat) { if (e.shiftKey) this.saveSquad(dg[1]); else this.pickSquad(dg[1]); }
       } else if (!e.repeat) this.ui.hotkey(e.code);
       if (e.code.startsWith('Arrow')) e.preventDefault();
     });
@@ -253,7 +267,7 @@ class Game {
       if (!this.own('unit').some(u => u.role === 'worker')) this.place = null;
       else { const p = this.placeSpot(); if (p) { const g = r.ghost[this.place.type], c = p.ok ? 0x8dff7a : 0xff5a4a; g.visible = true; g.position.set(p.x + p.s / 2, 0, p.y + p.s / 2); r.ghostMat.color.set(c); g.userData.plate.material.color.set(c); } }
     }
-    const b = this.own('building'); r.flag.visible = b.length === 1 && !!b[0].rally; if (r.flag.visible) r.flag.position.set(b[0].rally[0], 0, b[0].rally[1]);
+    r.rallyAt(this.own('building').filter(e => e.rally).map(e => e.rally));
     r.live = this.view.ents; r.tramAt = this.view.tram;
     for (const f of this.view.fx) r.effect(f, this.view.ents);
     for (const e of this.view.gone) { r.phase.delete(e.id); if (e.fx & 32) r.puff(e.x, .8, e.y, 14, 1.4, 0x6fb4ff); else if (e.s ? e.hp > 0 || e.prog > 0 : true) r.dead.push({ type: e.type, s: e.s, o: e.o, x: e.x, y: e.y, a: e.a, t: 0 }); }

@@ -66,7 +66,10 @@ h1{font-size:clamp(52px,6.6vw,80px);line-height:.88;margin:0 0 14px;font-weight:
 .modal{position:fixed;inset:0;z-index:6;display:grid;place-items:center;background:#240e10b0;padding:20px;pointer-events:auto}
 .modal>div{background:var(--bg);border-radius:10px;padding:24px 28px;max-width:560px;display:grid;gap:16px;font-size:18px}.modal h2{margin:0;font-size:28px}.row{display:flex;gap:12px;flex-wrap:wrap}
 dl{display:grid;grid-template-columns:auto 1fr;gap:7px 18px;margin:0}dt{font-weight:700;color:var(--hot)}dd{margin:0}
-@media(max-width:980px){#mini{width:140px;height:140px}.act{width:84px}.big{width:64px;height:64px}#ping{display:none}}
+#squads{position:absolute;left:12px;bottom:216px;display:flex;gap:6px}
+#squads button{position:relative;width:58px;height:58px;padding:0;border:3px solid transparent;border-radius:6px;background:var(--bg)}#squads button:hover{background:#66342c}#squads .on{border-color:var(--hot)}
+#squads img{width:100%;height:100%;pointer-events:none}#squads kbd{position:absolute;top:0;left:0;font:700 15px var(--cond);background:#240e10;border-radius:3px;padding:1px 6px}#squads b{position:absolute;right:4px;bottom:0;font-size:18px;line-height:1.2;text-shadow:0 0 4px #240e10,0 0 4px #240e10}
+@media(max-width:980px){#mini{width:140px;height:140px}#squads{bottom:160px}.act{width:84px}.big{width:64px;height:64px}#ping{display:none}}
 @media(max-width:760px){#info{display:none}#side{display:none}}
 </style>
 </head>
@@ -88,6 +91,7 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:7px 18px;margin:0}dt{font-wei
     <button class="chip" id="quit">Выйти</button>
   </div>
   <div id="toasts" role="status"></div>
+  <div id="squads" role="group" aria-label="Отряды"></div>
   <div id="bottom">
     <canvas id="mini" width="392" height="392"></canvas>
     <div id="info" class="panel"></div>
@@ -103,8 +107,8 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:7px 18px;margin:0}dt{font-wei
   <h2>Управление</h2>
   <p>Чтобы победить, снесите все здания соперника.</p>
   <dl>
-    <dt>Левая кнопка</dt><dd>выделить, рамкой — нескольких, двойной щелчок — всех таких же на экране, и людей, и здания. Несколько одинаковых зданий нанимают по очереди</dd>
-    <dt>Правая кнопка</dt><dd>идти, бить врага, собирать добычу, помочь стройке. У здания — точка сбора новичков. На Mac: два пальца или Ctrl + щелчок</dd>
+    <dt>Левая кнопка</dt><dd>выделить, рамкой — нескольких, двойной щелчок — всех таких же на экране, и людей, и здания. Несколько одинаковых зданий нанимают по очереди. Shift + щелчок — добавить к выделенным или убрать</dd>
+    <dt>Правая кнопка</dt><dd>идти, бить врага, собирать добычу, помочь стройке. У здания — точка сбора новичков, у нескольких выделенных зданий она станет общей. На Mac: два пальца или Ctrl + щелчок</dd>
     <dt>Стрелки, WASD</dt><dd>двигать карту. Ещё можно увести мышь к краю экрана. Когда выделены ваши люди, A и S — это атака и стоп</dd>
     <dt>Колесо</dt><dd>ближе и дальше</dd>
     <dt>A, потом щелчок</dt><dd>идти в атаку и бить всех по пути</dd>
@@ -121,7 +125,7 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:7px 18px;margin:0}dt{font-wei
     <dt>Рабочие</dt><dd>без дела не стоят: сами идут к ближайшей добыче возле базы, где есть место. На дальние свалки отправляйте их сами, по дороге опасно. Если вы отправили рабочего в точку или остановили, он подождёт там 5 секунд</dd>
     <dt>F</dt><dd>следующий рабочий без дела</dd>
     <dt>Пробел</dt><dd>вернуться на базу</dd>
-    <dt>Shift + 1–9</dt><dd>запомнить отряд, потом 1–9 — выбрать его</dd>
+    <dt>Shift + 1–9</dt><dd>запомнить отряд, потом 1–9 — выбрать его, дважды подряд — ещё и показать на карте. Отряды видно над миникартой</dd>
     <dt>Shift при стройке</dt><dd>поставить несколько зданий подряд. Рабочие построят их по очереди. Правый щелчок по стройке — сначала эту</dd>
   </dl>
   <button class="btn">Понятно</button>
