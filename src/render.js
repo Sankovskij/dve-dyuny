@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { Batch, makeMaterial, makeSign, MODELS, WORLD } from './models.js';
 import { pose } from './poses.js';
-import { DEF, TYPES, FACS, FX, CARDS, SIGHT } from './defs.js';
+import { DEF, TYPES, FACS, FX, CARDS, SIGHT, MAX_PLAYERS, NONE } from './defs.js';
 import { noise2, rng } from './map.js';
 import { look } from './fog.js';
 import { Haze } from './haze.js';
 
-export const TEAM_CSS = ['#3f8cff', '#e8324a', '#8fae4e', '#f4f1ea']; // последний — местные
+export const TEAM_CSS = ['#3f8cff', '#e8324a', '#33d45c', '#c45cff', '#8fae4e', '#f4f1ea']; // четыре игрока, ничьё, местные
 const TEAM = TEAM_CSS.map(c => new THREE.Color(c));
 export const UNIT_SCALE = 1.22;
 // здание бьют: красный кружок мигает, пока удары идут, и ещё две с половиной секунды
@@ -102,7 +102,7 @@ export class Renderer {
       b.mesh.geometry.dispose(); b.mesh.dispose();
       return url;
     };
-    for (const t of TYPES) for (const o of DEF[t].kind === 'building' ? [0, 1] : [0]) out[t + o] = shot(t, o, DEF[t].kind === 'unit');
+    for (const t of TYPES) for (const o of DEF[t].f ? [...Array(MAX_PLAYERS).keys()] : [0]) out[t + o] = shot(t, o, DEF[t].kind === 'unit');
     for (const f of FACS) out[f] = shot(`${f}_carry`, 0, false);
     return out;
   }
@@ -242,16 +242,16 @@ export class Renderer {
 
     // Подвижные объекты
     this.b = {};
-    for (const t of TYPES) sc.add((this.b[t] = new Batch(t, DEF[t].kind === 'unit' ? 130 : t === 'dump' ? 24 : 84, this.mat, true, DEF[t].kind === 'building')).obj);
-    for (const [t, n] of [['gop_carry', 110], ['goth_carry', 110], ['alco_carry', 110], ['scaffold', 60], ['spark', 300], ['brick', 80], ['card', 80], ['flask', 80], ['orb', 40], ['dot', 400], ['tram', 4]]) sc.add((this.b[t] = new Batch(t, n, this.mat)).obj);
+    for (const t of TYPES) sc.add((this.b[t] = new Batch(t, DEF[t].kind === 'unit' ? 260 : t === 'dump' ? 24 : 164, this.mat, true, DEF[t].kind === 'building')).obj);
+    for (const [t, n] of [['gop_carry', 210], ['goth_carry', 210], ['alco_carry', 210], ['scaffold', 80], ['spark', 300], ['brick', 80], ['card', 80], ['flask', 80], ['orb', 40], ['dot', 400], ['tram', 4]]) sc.add((this.b[t] = new Batch(t, n, this.mat)).obj);
     for (const k in this.b) if (this.b[k].sign) veiled(this.b[k].sign.material);
     this.dead = []; this.shots = []; this.flashes = new Map(); this.ordered = 0;
 
     const flat = (g, m, n, ord) => { const q = new THREE.InstancedMesh(g, m, n); q.frustumCulled = false; q.renderOrder = ord; q.count = 0; q.setColorAt(0, c.set(0xffffff)); sc.add(q); return q; };
     const disc = new THREE.CircleGeometry(.44, 18); disc.rotateX(-Math.PI / 2);
-    this.discs = flat(disc, new THREE.MeshBasicMaterial({ transparent: true, opacity: .62, depthWrite: false }), 260, 1);
+    this.discs = flat(disc, new THREE.MeshBasicMaterial({ transparent: true, opacity: .62, depthWrite: false }), 420, 1);
     const bg = new THREE.PlaneGeometry(1, 1), bm = () => new THREE.MeshBasicMaterial({ depthTest: false, depthWrite: false, transparent: true });
-    this.hpB = flat(bg, bm(), 300, 8); this.hpF = flat(bg, bm(), 300, 9);
+    this.hpB = flat(bg, bm(), 420, 8); this.hpF = flat(bg, bm(), 420, 9);
 
     const rg = new THREE.RingGeometry(.86, 1, 28); rg.rotateX(-Math.PI / 2);
     this.rings = new THREE.InstancedMesh(rg, new THREE.MeshBasicMaterial({ transparent: true, opacity: .95, depthWrite: false }), 160);
@@ -480,7 +480,7 @@ export class Renderer {
     let rn = 0, dn = 0, hn = 0; const d = this.v2 || (this.v2 = new THREE.Object3D()), col = this.c || (this.c = new THREE.Color());
     const face = -.95; // полоски смотрят в камеру
     const life = (x, y, z, k, w, o) => {
-      if (hn >= 300) return;
+      if (hn >= 420) return;
       d.rotation.set(face, 0, 0); d.position.set(x, y, z); d.scale.set(w + .08, .17, 1); d.updateMatrix(); this.hpB.setMatrixAt(hn, d.matrix); this.hpB.setColorAt(hn, col.set(0x1d1418));
       d.position.x = x - w * (1 - k) / 2; d.scale.set(Math.max(.01, w * k), .1, 1); d.updateMatrix(); this.hpF.setMatrixAt(hn, d.matrix); this.hpF.setColorAt(hn, col.set(k > .6 ? 0x62e04a : k > .3 ? 0xffc62e : 0xff4433)); hn++;
       d.rotation.set(0, 0, 0);
@@ -517,8 +517,8 @@ export class Renderer {
         if (stun) q[5] += Math.sin(t * 14) * .16;
         if (e.fx & FX.charm) q[6] += t * 5 % 6.283;
         const ghost = e.fx & FX.ghost && e.o === me; // свои иллюзии чуть парят
-        B[e.type].add(e.x, ghost ? .15 + Math.sin(t * 4) * .08 : 0, e.y, ry, UNIT_SCALE, null, q);
-        if (dn < 260) { d.position.set(e.x, .035, e.y); const ds = e.type === 'ded' ? 2.6 : e.type === 'goth_ranged' ? 1.7 : 1.25; d.scale.set(ds, 1, ds); d.updateMatrix(); this.discs.setMatrixAt(dn, d.matrix); this.discs.setColorAt(dn, TEAM[e.o]); dn++; }
+        B[e.type].add(e.x, ghost ? .15 + Math.sin(t * 4) * .08 : 0, e.y, ry, UNIT_SCALE, TEAM[e.o], q);
+        if (dn < 420) { d.position.set(e.x, .035, e.y); const ds = e.type === 'ded' ? 2.6 : e.type === 'goth_ranged' ? 1.7 : 1.25; d.scale.set(ds, 1, ds); d.updateMatrix(); this.discs.setMatrixAt(dn, d.matrix); this.discs.setColorAt(dn, TEAM[e.o]); dn++; }
         if (e.carry) B[DEF[e.type].f + '_carry'].add(e.x - Math.cos(p.a) * .36, .78, e.y - Math.sin(p.a) * .36, ry, 1.15, null, null, 1.15, 0, Math.sin(p.ph) * .12 * p.w);
         let sn = 0; for (const k in ST) if (e.fx & FX[k]) { const h = 1.75 + sn * .2; sn++; for (let i = 0; i < 3; i++) B.spark.add(e.x + Math.cos(t * 5 + i * 2.1) * .32, h, e.y + Math.sin(t * 5 + i * 2.1) * .32, t * 3, 1, col.set(ST[k])); }
         const m = DEF[e.type].hp; if (e.hp < m || sel.has(e.id)) life(e.x, 2.0, e.y, e.hp / m, .8);
@@ -539,7 +539,7 @@ export class Renderer {
       if (sel.has(e.id) && rn < 160) {
         const big = e.s ? e.s * .68 : .55;
         d.position.set(e.s ? e.x + e.s / 2 : e.x, .07, e.s ? e.y + e.s / 2 : e.y); d.scale.set(big, 1, big); d.updateMatrix();
-        this.rings.setMatrixAt(rn, d.matrix); this.rings.setColorAt(rn, col.set(e.o === me ? 0xd8ff5a : e.o === 2 ? 0xffe27a : 0xff6a5a)); rn++;
+        this.rings.setMatrixAt(rn, d.matrix); this.rings.setColorAt(rn, col.set(e.o === me ? 0xd8ff5a : e.o === NONE ? 0xffe27a : 0xff6a5a)); rn++;
       }
     }
     // трамваи: у каждого вагона две тележки на рельсах
@@ -557,7 +557,7 @@ export class Renderer {
     for (const q of this.dead) {
       const k = Math.min(1, q.t / .45), sink = Math.max(0, q.t - .8);
       if (q.s) { B[q.type].add(q.x + q.s / 2 + Math.sin(q.t * 50) * .04, -q.t * 2.6, q.y + q.s / 2, 0, 1, TEAM[q.o]); if (Math.random() < .5) this.puff(q.x + Math.random() * q.s, .4, q.y + Math.random() * q.s, 2, 2); }
-      else B[q.type].add(q.x, .12 * k - sink * .8, q.y, Math.PI / 2 - q.a, UNIT_SCALE, null, [-.3, .3, -2 * k, -1.6 * k, 0, 0, 0, 0, -.3], UNIT_SCALE, -k * k * 1.5);
+      else B[q.type].add(q.x, .12 * k - sink * .8, q.y, Math.PI / 2 - q.a, UNIT_SCALE, TEAM[q.o], [-.3, .3, -2 * k, -1.6 * k, 0, 0, 0, 0, -.3], UNIT_SCALE, -k * k * 1.5);
     }
     // летящие кирпичи, бутылки и карты
     this.shots = this.shots.filter(q => (q.t += dt) < q.d || (this.impact(q), false));

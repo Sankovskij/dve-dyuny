@@ -37,6 +37,7 @@ const B = (x, y, z, w, h, d, c, o) => ({ g: box(w, h, d), p: [x, y, z], c, ...o 
 
 // --- люди ---
 const SKIN = 0xf0b58a, PALE = 0xf3e2dd, RUDDY = 0xe59a78, BLACK = 0x2b2833, WHITE = 0xf4f1ea, RED = 0xd8262e, GOLD = 0xffc93a;
+let banded = false; // людям игроков — повязки и нашивка на спине цвета хозяина: по ним отличают одинаковые фракции
 // Заготовка: крупная голова, короткие ноги, большие руки. Возвращает части и функции «прикрепить к ...».
 function human(o) {
   const { hip = .34, gap = .11, leg = .15, th = .42, top = [.21, .24], head = .22, arm = .1, armLen = .36, skin = SKIN, pants, shirt, sleeve = shirt, shoe = WHITE, shoeS = 1, noLegs } = o;
@@ -50,6 +51,7 @@ function human(o) {
   for (const k of [-1, 1]) parts.push(
     B(k * ax, sh - armLen / 2, 0, arm, armLen, arm, sleeve, { l: at.arm(k) }),
     { g: ball(arm * .72, 0), p: [k * ax, sh - armLen - .02, 0], c: skin, l: at.arm(k) });
+  if (banded) parts.push(...[-1, 1].map(k => B(k * ax, sh - armLen * .36, 0, arm + .055, .13, arm + .055, 0, { team: 1, glow: .3, l: at.arm(k) })), B(0, hip + th * .62, -Math.max(...top) * .8 - .015, .24, .22, .05, 0, { team: 1, glow: .3, l: at.body }));
   parts.push({ g: ball(head), p: [0, hy, 0], c: skin, l: at.head });
   parts.push({ g: ball(head * .27, 0), p: [0, hy - head * .1, head * 1.0], c: o.nose ?? skin, l: at.head }); // нос
   for (const k of [-1, 1]) parts.push(B(k * head * .38, hy + head * .14, head * .87, head * .26, head * .26, head * .16, o.eye ?? 0x221a22, { l: at.head, ...(o.eyeGlow ? { glow: o.eyeGlow } : {}) }));
@@ -177,6 +179,7 @@ Object.assign(UNITS, {
 });
 
 // --- жители новых мест ---
+for (const k in UNITS) if (/^(gop|goth|alco)_/.test(k)) { const make = UNITS[k]; UNITS[k] = () => { banded = true; try { return make(); } finally { banded = false; } }; }
 const folk = o => human({ hip: .36, gap: .11, leg: .14, th: .46, top: [.23, .23], head: .2, arm: .1, armLen: .38, ...o });
 Object.assign(UNITS, {
   guard() {

@@ -1,4 +1,4 @@
-import { DEF, INCOME, FACTIONS, FX, LOCAL, buildable, UNIT_CAP, QUEUE_MAX } from './defs.js';
+import { DEF, INCOME, FACTIONS, FX, LOCAL, NONE, buildable, UNIT_CAP, QUEUE_MAX } from './defs.js';
 import { TEAM_CSS, blinkOn, raided } from './render.js';
 
 const $ = s => document.querySelector(s);
@@ -8,7 +8,7 @@ export const KEYS = ['KeyQ', 'KeyE', 'KeyR'], KN = ['Q', 'E', 'R'];
 // Панели внизу и вверху экрана. Все действия уходят наружу через g.act(...)
 export class UI {
   constructor(g) {
-    this.g = g; this.key = ''; this.floats = []; this.bars = []; this.words = new Map(); this.sent = new Map();
+    this.g = g; this.key = ''; this.floats = []; this.bars = []; this.tags = []; this.words = new Map(); this.sent = new Map();
     this.mm = $('#mini'); this.mc = this.mm.getContext('2d');
     const at = e => { const r = this.mm.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * g.map.N, (e.clientY - r.top) / r.height * g.map.N]; };
     this.mm.addEventListener('pointerdown', e => {
@@ -33,9 +33,10 @@ export class UI {
     const built = new Uint8Array(map.N * map.N); for (const [t, px, py, w, h] of map.props) if (['dacha', 'panel', 'garage', 'lenin', 'church', 'ruin', 'hotel', 'brutal', 'dk', 'station', 'boiler', 'factory', 'tank', 'gashouse', 'gaspumps', 'tower', 'shell', 'container', 'stall', 'tribune', 'pigeons', 'wagon', 'loco', 'plane'].includes(t)) for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) built[(py + j) * map.N + px + i] = 1;
     map.grid.forEach((v, i) => im.data.set([...(built[i] ? home : map.surf[i] === 9 ? road : v !== 1 && SF[map.surf[i]] || pal[v]), 255], i * 4)); x.putImageData(im, 0, 0);
     for (const [t, px, py] of map.props) if (t === 'school') { x.fillStyle = `rgb(${home})`; for (const q of [[0, 0, 3, 9], [8, 0, 3, 9], [3, 3, 5, 3]]) x.fillRect(px + q[0], py + q[1], q[2], q[3]); }
-    this.key = ''; this.akey = null; this.pings = [];
+    this.key = ''; this.akey = null; this.pings = []; this.pkey = '';
     const f = FACTIONS[this.g.facs[this.g.me]]; $('#cur').textContent = f.cur; $('#curi').src = this.g.r.icons[this.g.facs[this.g.me]];
   }
+  clear() { for (const w of this.words.values()) w.e.remove(); this.words.clear(); for (const f of this.floats) f.e.remove(); this.floats = []; for (const e of [...this.tags, ...this.bars]) e.hidden = true; $('#toasts').replaceChildren(); }
   ping(x, y) { this.pings.push({ x, y, t: performance.now() }); }
   minimap() {
     const { map, view, me, r } = this.g, c = this.mc, S = this.mm.width, k = S / map.N;
@@ -52,7 +53,7 @@ export class UI {
     }
     for (const e of view.list) {
       if (e.kind === 'bonus') { const q = 6 + Math.sin(performance.now() / 200) * 1.5; c.fillStyle = '#35191a'; c.beginPath(); c.arc(e.x * k, e.y * k, q + 2, 0, 7); c.fill(); c.fillStyle = '#ff7a2c'; c.beginPath(); c.arc(e.x * k, e.y * k, q, 0, 7); c.fill(); continue; }
-      c.fillStyle = e.o === 2 ? '#ffd24a' : TEAM_CSS[e.o];
+      c.fillStyle = e.o === NONE ? '#ffd24a' : TEAM_CSS[e.o];
       if (e.s) c.fillRect(e.x * k, e.y * k, e.s * k, e.s * k); else c.fillRect(e.x * k - 2.5, e.y * k - 2.5, 5, 5);
     }
     const now = performance.now(); // над зданиями, которые бьют, мигает красный кружок
@@ -90,6 +91,15 @@ export class UI {
       f.t += dt; if (f.t > 1.1) { f.e.remove(); return false; }
       const p = r.screen(f.x, 1.6 + f.t, f.y); f.e.style.transform = `translate(${p.x}px,${p.y}px) translate(-50%,-50%)`; f.e.style.opacity = Math.min(1, (1.1 - f.t) * 3); return true;
     });
+    // над базами — имя хозяина его цветом
+    let q = 0;
+    for (const e of this.g.view.list) if (e.role === 'base' && this.g.names[e.o]) {
+      const p = r.screen(e.x + e.s / 2, e.prog < 100 ? 2.6 : 4.6, e.y + e.s / 2); if (p.x < -80 || p.y < -20 || p.x > r.w + 80 || p.y > r.h) continue;
+      let t = this.tags[q]; if (!t) { t = this.tags[q] = el('span', 'tag'); $('#over').append(t); } q++;
+      if (t.textContent !== this.g.names[e.o]) t.textContent = this.g.names[e.o];
+      t.hidden = false; t.style.setProperty('--team', TEAM_CSS[e.o]); t.style.transform = `translate(${p.x}px,${p.y}px) translate(-50%,-50%)`;
+    }
+    for (; q < this.tags.length; q++) this.tags[q].hidden = true;
     let n = 0;
     for (const e of this.g.view.list) if (e.kind === 'building' && (e.prog < 100 || e.q.length && e.o === this.g.me)) {
       const p = r.screen(e.x + e.s / 2, e.prog < 100 ? 1.8 : 3.9, e.y + e.s / 2);
@@ -100,7 +110,7 @@ export class UI {
     }
     for (; n < this.bars.length; n++) this.bars[n].hidden = true;
   }
-  icon(type, o) { const i = el('img'); i.src = this.g.r.icons[type + (o === 1 && DEF[type].kind === 'building' ? 1 : 0)]; i.alt = ''; i.draggable = false; return i; }
+  icon(type, o) { const i = el('img'); i.src = this.g.r.icons[type + (DEF[type].f && o < NONE ? o : 0)]; i.alt = ''; i.draggable = false; return i; }
 
   // Кнопки для выделенного: [{id, key, label, hint, cost, icon, run}]
   actions() {
@@ -153,7 +163,15 @@ export class UI {
       b.append(el('kbd', '', r.n), this.icon(r.t, g.me), el('b', '', r.c)); b.onpointerdown = e => { if (e.button === 0) g.pickSquad(r.n); }; return b;
     }));
   }
+  // Кто играет: цвет, имя, фракция. Выбывшие зачёркнуты
+  players() {
+    const { names, facs, me, view } = this.g, out = view.last?.d || [], key = JSON.stringify([names, facs, me, out]); if (key === this.pkey) return; this.pkey = key;
+    $('#players').replaceChildren(...names.map((n, o) => {
+      const d = el('div', out[o] ? 'out' : ''); d.style.setProperty('--team', TEAM_CSS[o]); d.append(el('b', '', n), el('small', '', out[o] ? 'выбыл' : FACTIONS[facs[o]].name + (o === me ? ', это вы' : ''))); return d;
+    }));
+  }
   update() {
+    this.players();
     const { sel, me, view } = this.g, food = view.food[me];
     $('#food').textContent = food;
     let n = 0, idle = 0;
@@ -192,7 +210,7 @@ export class UI {
         b.onclick = () => { a.run(); b.blur(); }; a.el = b; acts.append(b);
       }
     }
-    if (one && this.live) this.live.textContent = (one.o === 1 - me ? 'Соперник. ' : one.o === LOCAL ? 'Местные. ' : '') + this.status(one);
+    if (one && this.live) this.live.textContent = (one.o < NONE && one.o !== me ? `${this.g.names[one.o]}. ` : one.o === LOCAL ? 'Местные. ' : '') + this.status(one);
     if (one && this.hp) this.hp.textContent = one.kind === 'resource' ? '' : `Здоровье ${one.hp} из ${DEF[one.type].hp}` + (one.kind === 'unit' ? `, урон ${DEF[one.type].dmg}` : '');
     if (one?.q?.length && this.prog) this.prog.style.width = one.tp + '%';
     for (const a of this.acts) if (a.off) a.el.disabled = a.off();

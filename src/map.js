@@ -1,6 +1,7 @@
 // Генератор посёлка. Каждый seed даёт свою карту: дороги, дворы, свалки и углы игроков.
 // Карта симметрична поворотом на 180° вокруг центра, чтобы игроки были в равных условиях.
-import { solid, ALWAYS, BIG, BIG_N, DEF, DUMP, KINDS, NPC, CHANCE, TRAM, SIZES } from './defs.js';
+// Втроём и вчетвером заняты и два других угла: вторая пара баз тоже зеркальна. Втроём один угол пустой.
+import { solid, sideOf, ALWAYS, BIG, BIG_N, DEF, DUMP, KINDS, NPC, CHANCE, TRAM, SIZES } from './defs.js';
 
 export function rng(seed) {
   let a = seed >>> 0;
@@ -58,9 +59,9 @@ const near = (l, x, y) => { let b = 1e9; for (const p of l) b = Math.min(b, Math
 //   res    — свалки [x, y, запас], первые две — домашние; starts — углы стартовых зданий
 //   kind   — вид карты из KINDS; rails — железная дорога, отрезки от края до края
 // Без kind вид выбирает seed.
-export function genMap(seed, N = 80, kind) {
+export function genMap(seed, N = 80, kind, players = 2) {
   const all = Object.keys(KINDS); if (!all.includes(kind)) kind = all[rng(seed + 501)() * all.length | 0];
-  for (let att = 0; ; att++) { const m = attempt(seed + att * 7919, N, kind); if (m) return m; }
+  for (let att = 0; ; att++) { const m = attempt(seed + att * 7919, N, kind, players); if (m) return m; }
 }
 // Точки ломаной через равные промежутки: ровно n штук от начала до конца, последняя не включается
 function even(h, n) {
@@ -73,7 +74,8 @@ function even(h, n) {
   return { pts, len };
 }
 
-function attempt(seed, N, kind) {
+function attempt(seed, N, kind, players) {
+  const many = players > 2;
   const C = N / 2, K = N / 80, big = n => Math.round(n * K); // расстояния подобраны для 80 клеток, big растягивает их под размер карты
   const turn = l => l.map(([x, y]) => [N - x, N - y]);
   const R = rng(seed), nz = noise2(seed);
@@ -109,8 +111,10 @@ function attempt(seed, N, kind) {
   // --- углы игроков ---
   const S = [int(9, 16), int(9, 16)]; if (R() < .5) S[0] = N - 3 - S[0];
   const A = [S[0] + 1.5, S[1] + 1.5], Z = [N - A[0], N - A[1]];
-  const away = (x, y) => Math.min(Math.hypot(x - A[0], y - A[1]), Math.hypot(x - Z[0], y - Z[1]));
-  const fair = (x, y) => { const a = Math.hypot(x - A[0], y - A[1]), b = Math.hypot(x - Z[0], y - Z[1]); return Math.min(a, b) / Math.max(a, b); };
+  const S2 = many ? [S[0] < C ? N - 3 - int(9, 16) : int(9, 16), int(9, 16)] : null, B = many && [S2[0] + 1.5, S2[1] + 1.5], D = many && [N - B[0], N - B[1]]; // два других угла, D втроём пустой
+  const homes = many ? [A, Z, B, D] : [A, Z], dist = (p, x, y) => Math.hypot(x - p[0], y - p[1]);
+  const away = (x, y) => { let m = 1e9; for (const p of homes) m = Math.min(m, dist(p, x, y)); return m; };
+  const fair = (x, y) => { const l = homes.map(p => dist(p, x, y)); return Math.min(...l) / Math.max(...l); };
 
   // --- дороги: главная через весь посёлок и ответвления, всё с поворотами ---
   const vert = R() < .5, v = (a, b) => vert ? [a, b] : [b, a];
@@ -167,7 +171,7 @@ function attempt(seed, N, kind) {
   // --- речка: течёт поперёк, между игроками. Там, где её пересекают дороги, получаются мосты, ещё два моста пешеходные ---
   const banks = []; // концы пешеходных мостов
   if (kind === 'river') {
-    const D = Math.hypot(Z[0] - A[0], Z[1] - A[1]), dx = (Z[0] - A[0]) / D, dy = (Z[1] - A[1]) / D; let half = null;
+    const D = Math.hypot(Z[0] - A[0], Z[1] - A[1]), dx = many ? vert ? 0 : 1 : (Z[0] - A[0]) / D, dy = many ? vert ? -1 : 0 : (Z[1] - A[1]) / D; let half = null; // углы заняты все — течёт поперёк главной дороги, между парами баз
     for (let t = 0; t < 60 && !half; t++) {
       const p = [[C, C]]; for (let k = 1; k <= 5; k++) { const r = k * C * .31, w = rnd(-7, 7) * K * (k > 1 ? 1 : .4); p.push([C - dy * r + dx * w, C + dx * r + dy * w]); }
       const l = curve(p), on = l.filter(([x, y]) => inside(Math.floor(x), Math.floor(y)));
@@ -213,6 +217,7 @@ function attempt(seed, N, kind) {
   }
 
   // --- свалки: одна небольшая у дома, остальные далеко и почти на равном расстоянии от игроков ---
+  const spare = new Set(); // втроём: свалки, которые были бы у пустого угла, не нужны
   const addRes = (x, y, n, r) => { res.push([x, y, n], [N - 4 - x, N - 4 - y, n]); disc(keep, x + 2, y + 2, r, 1); };
   const free4 = (x, y) => { for (let j = y - 1; j < y + 5; j++) for (let i = x - 1; i < x + 5; i++) if (i < 3 || j < 3 || i >= N - 3 || j >= N - 3 || grid[j * N + i] || used[j * N + i]) return false; return true; };
   const findRes = (n, r, ok) => {
@@ -224,7 +229,9 @@ function attempt(seed, N, kind) {
     return false;
   };
   disc(keep, A[0], A[1], 9.5, 1);
-  if (!findRes(DUMP.home, 3.6, (x, y) => { const d = Math.hypot(x - A[0], y - A[1]); return d > 6.5 && d < 8.5 && Math.max(Math.abs(x - A[0]), Math.abs(y - A[1])) > 5; })) return null;
+  if (many) disc(keep, B[0], B[1], 9.5, 1);
+  for (const p of many ? [A, B] : [A]) if (!findRes(DUMP.home, 3.6, (x, y) => { const d = Math.hypot(x - p[0], y - p[1]); return d > 6.5 && d < 8.5 && Math.max(Math.abs(x - p[0]), Math.abs(y - p[1])) > 5; })) return null;
+  if (many) spare.add(res[3]); // у D
 
   // --- кварталы: ищем свободный прямоугольник и строим в нём ---
   const fits = (x, y, w, h) => {
@@ -392,19 +399,30 @@ function attempt(seed, N, kind) {
 
   // --- остальные свалки: далеко и почти поровну от игроков ---
   if (!findRes(DUMP.center, 6, (x, y) => Math.hypot(x - C, y - C) < 13 && fair(x, y) > .68)) return null;
-  if (!findRes(DUMP.side, 6, (x, y) => Math.hypot(x - C, y - C) > big(20) && away(x, y) > big(25) && fair(x, y) > .7)) return null;
-  for (let k = SIZES.find(s => s.N === N)?.extra || 0; k--;) findRes(DUMP.side, 6, (x, y) => away(x, y) > 23 && fair(x, y) > .5);
+  if (many) {
+    // каждому своя, все одинаково далеко от хозяев и вдвое дальше от остальных
+    const t = rnd(22, 26); for (const p of [A, B]) { if (!findRes(DUMP.side, 6, (x, y) => Math.abs(dist(p, x, y) - t) < 1.5 && homes.every(q => q === p || dist(q, x, y) > t * 1.6))) return null; if (p === B) spare.add(res.at(-1)); }
+    // и спорная посередине между каждыми двумя соседями; втроём у пустого угла спорить не с кем, там её нет
+    for (const q of [B, D]) {
+      if (!findRes(DUMP.side, 6, (x, y) => { const a = dist(A, x, y), b = dist(q, x, y); return Math.min(a, b) / Math.max(a, b) > .85 && Math.min(a, b) > 27 && Math.hypot(x - C, y - C) > big(17) && away(x, y) >= Math.min(a, b); })) return null;
+      spare.add(res.at(q === B ? -1 : -2));
+    }
+  } else if (!findRes(DUMP.side, 6, (x, y) => Math.hypot(x - C, y - C) > big(20) && away(x, y) > big(25) && fair(x, y) > .7)) return null;
+  for (let k = SIZES.find(s => sideOf(s.N, players) === N)?.extra || 0; k--;) findRes(DUMP.side, 6, (x, y) => away(x, y) > 23 && fair(x, y) > .5);
+  if (players === 3) { const l = res.filter(r => !spare.has(r)); res.length = 0; res.push(...l); }
   if (R() < .5) findRes(DUMP.side, 6, (x, y) => away(x, y) > 23 && fair(x, y) > .62);
 
   // --- тропинки, протоптанные по газонам: заодно гарантируют проход ---
-  const trail = (x, y, to) => {
+  const trail = (x, y, to, solo) => {
     const mx = (x + to[0]) / 2 + rnd(-3, 3), my = (y + to[1]) / 2 + rnd(-3, 3), t = curve([[x, y], [mx, my], to]);
     for (const p of t) disc(keep, p[0], p[1], .9, 1);
-    tracks.push(t, turn(t));
+    tracks.push(t); if (!solo) tracks.push(turn(t));
   };
   const closest = (x, y) => allRoads.reduce((b, p) => Math.hypot(p[0] - x, p[1] - y) < Math.hypot(b[0] - x, b[1] - y) ? p : b);
   trail(A[0], A[1] + 1, closest(...A)); trail(A[0], A[1], [res[0][0] + 2, res[0][1] + 2]);
-  for (let i = 2; i < res.length; i += 2) trail(res[i][0] + 2, res[i][1] + 2, closest(res[i][0] + 2, res[i][1] + 2));
+  if (many) { trail(B[0], B[1] + 1, closest(...B), players === 3); trail(B[0], B[1], [res[2][0] + 2, res[2][1] + 2], players === 3); }
+  if (players === 3) for (let i = 3; i < res.length; i++) trail(res[i][0] + 2, res[i][1] + 2, closest(res[i][0] + 2, res[i][1] + 2), true); // набор свалок уже не парный
+  else for (let i = many ? 4 : 2; i < res.length; i += 2) trail(res[i][0] + 2, res[i][1] + 2, closest(res[i][0] + 2, res[i][1] + 2));
   for (const b of banks) trail(b[0], b[1], closest(...b));
 
   // --- застройка ---
@@ -456,10 +474,22 @@ function attempt(seed, N, kind) {
     grid[y * N + x] = 1;
   }
 
+  if (players === 3) { // пустой угол: заброшка среди деревьев
+    const x = Math.round(D[0]) - 3, y = Math.round(D[1]) - 2; props.push(['ruin', x, y, 6, 4, 0]); for (let j = 0; j < 4; j++) for (let i = 0; i < 6; i++) grid[(y + j) * N + x + i] = 1;
+    for (let k = 0; k < 40; k++) {
+      const a = Math.floor(D[0] + rnd(-9, 9)), b = Math.floor(D[1] + rnd(-9, 9)), c = b * N + a, bush = k % 3 === 0;
+      if (Math.min(a, b, N - 1 - a, N - 1 - b) < 3 || dist(D, a, b) > 9 || a > x - 2 && b > y - 2 && a < x + 7 && b < y + 5 || grid[c] || surf[c]) continue;
+      props.push([bush ? 'bush' : pick(['birch', 'poplar', 'apple', 'bare']), a, b, 1, 1, 0]); if (!bush) grid[c] = 1;
+    }
+  }
+
   // Всё важное должно быть достижимо пешком
-  const starts = [S, [N - 3 - S[0], N - 3 - S[1]]], seen = new Uint8Array(N * N), q = [(S[1] + 1) * N + S[0] + 1]; seen[q[0]] = 1;
+  const starts = [S, [N - 3 - S[0], N - 3 - S[1]]]; if (many) starts.push(S2); if (players > 3) starts.push([N - 3 - S2[0], N - 3 - S2[1]]);
+  const seen = new Uint8Array(N * N), q = [(S[1] + 1) * N + S[0] + 1]; seen[q[0]] = 1;
   while (q.length) { const c = q.pop(); for (const d of [1, -1, N, -N]) if (!solid(grid[c + d]) && !seen[c + d]) { seen[c + d] = 1; q.push(c + d); } }
-  if (!seen[(starts[1][1] + 1) * N + starts[1][0] + 1] || !res.every(r => seen[(r[1] + 2) * N + r[0] + 2])) return null;
+  if (!starts.every(([x, y]) => seen[(y + 1) * N + x + 1]) || !res.every(r => seen[(r[1] + 2) * N + r[0] + 2])) return null;
+
+  if (many) for (let i = starts.length; --i;) { const j = int(0, i); [starts[i], starts[j]] = [starts[j], starts[i]]; } // кому какой угол, решает случай
 
   // --- местные: всё парами, чтобы игрокам было поровну ---
   const can = (x, y) => inside(x, y) && !!seen[Math.floor(y) * N + Math.floor(x)], back = l => l.map(([x, y]) => [N - x, N - y]);

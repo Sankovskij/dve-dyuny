@@ -1,7 +1,7 @@
-// Соединение двух игроков напрямую (WebRTC). Публичный сервер PeerJS нужен только чтобы найти друг друга по коду.
+// Соединение напрямую (WebRTC): каждый гость связан с создателем игры. Публичный сервер PeerJS нужен только чтобы найти друг друга по коду.
 import { Peer } from 'peerjs';
 
-const PREFIX = 'dve-dyuny-v11-';
+const PREFIX = 'dve-dyuny-v12-';
 const ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const cleanCode = s => s.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
 const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(5)), b => ABC[b % ABC.length]).join('');
@@ -23,7 +23,7 @@ class Link {
     conn.on('close', () => this.drop(conn));
     conn.on('error', () => this.drop(conn));
   }
-  drop(conn) { if (conn && this.conn === conn) { this.conn = null; try { conn.close(); } catch {} this.on.lost?.(); } }
+  drop(conn) { if (conn && this.conn === conn) { this.conn = null; try { conn.close(); } catch {} if (!this.closed) this.on.lost?.(); } }
   get open() { return !!this.conn?.open; }
   send(m) { if (this.open) try { this.conn.send(JSON.stringify(m)); } catch {} }
   // Снимки можно пропускать: если канал забит, не копим очередь.
@@ -43,7 +43,18 @@ const explain = e => ({
   'browser-incompatible': 'Этот браузер не поддерживает прямое соединение. Откройте игру в Chrome или Edge.',
 }[e?.type] || 'Не удалось соединиться. Попробуйте ещё раз.');
 
-export class HostLink extends Link {
+// Создатель держит отдельный Link на каждого гостя. on.msg(link, сообщение), on.lost(link)
+export class HostLink {
+  constructor() { this.on = {}; this.links = new Set(); }
+  get open() { return [...this.links].some(l => l.open); }
+  get ping() { return Math.max(0, ...[...this.links].map(l => l.ping)); }
+  beat() { for (const l of this.links) l.beat(); }
+  add(c) {
+    const l = new Link(); this.links.add(l); l.attach(c);
+    l.on.msg = m => this.on.msg?.(l, m); l.on.lost = () => { this.links.delete(l); if (!this.closed) this.on.lost?.(l); };
+  }
+  // Отказать гостю: он успевает прочитать причину, потом связь закрывается
+  refuse(l, why) { l.send({ k: 'full', why }); l.on.msg = null; setTimeout(() => l.drop(l.conn), 500); }
   open_() {
     return new Promise((ok, no) => {
       let tries = 0;
@@ -58,10 +69,7 @@ export class HostLink extends Link {
           if (e.type === 'unavailable-id' && ++tries < 5) start(); else no(new Error(explain(e)));
         });
         peer.on('connection', c => {
-          c.on('open', () => {
-            if (this.open) { c.send(JSON.stringify({ k: 'full' })); setTimeout(() => c.close(), 500); return; }
-            this.attach(c); this.on.join?.();
-          });
+          c.on('open', () => { if (this.links.size < 12) this.add(c); else c.close(); });
         });
       };
       start();
@@ -86,5 +94,5 @@ export class GuestLink extends Link {
       });
     });
   }
-  close() { this.peer?.destroy(); }
+  close() { this.closed = true; this.peer?.destroy(); }
 }

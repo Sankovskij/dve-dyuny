@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { genMap } from '../src/map.js';
 import { Sim as Game } from '../src/sim.js';
 import { MODELS } from '../src/models.js';
-import { AGGRO, BIG, BONUS, DEF, KINDS, STEAL, solid, SIGHT, SIZES, DUMP, FACS, INCOME, NPC, TALK, WORDS } from '../src/defs.js';
+import { AGGRO, BIG, BONUS, DEF, KINDS, STEAL, solid, SIGHT, SIZES, DUMP, FACS, INCOME, sideOf, LOCAL, NONE, NPC, TALK, WORDS } from '../src/defs.js';
 
 class Sim extends Game { constructor(map, facs, fog) { super(map, facs, fog, 0); } } // без стартовых рабочих: их каждая проверка нанимает сама
 
@@ -260,10 +260,44 @@ for (const k of ['builder', 'cop']) {
   run(s, w.granny + 2); assert.deepEqual(n(), { granny: all.granny }); run(s, w.builder - w.granny); assert.deepEqual(n(), { granny: all.granny, builder: all.builder });
   run(s, w.cop - w.builder + 5); assert.deepEqual(n(), all, 'вернулись все, и лишних нет');
   const from = [...s.all('unit')].filter(u => u.type === 'cop').map(u => [u, u.x, u.y, 0]); for (let i = 0; i < 40; i++) { run(s, 1); for (const q of from) q[3] = Math.max(q[3], Math.hypot(q[0].x - q[1], q[0].y - q[2])); } assert(from.every(q => q[3] > 2), 'новый патруль ходит: ' + from.map(q => q[3].toFixed(1))); // самое дальнее место: через 40 секунд он мог как раз вернуться
-  const g = [...s.all('unit')].find(u => u.type === 'granny'), spot = g.post.spots[0]; for (const u of [...s.all('unit')]) if (u !== g && u.o === 3) { s.remove(u); } s.remove(g); s.lost = s.lost.filter(l => l.u === g);
+  const g = [...s.all('unit')].find(u => u.type === 'granny'), spot = g.post.spots[0]; for (const u of [...s.all('unit')]) if (u !== g && u.o === LOCAL) { s.remove(u); } s.remove(g); s.lost = s.lost.filter(l => l.u === g);
   const v = s.addUnit('gop_melee', 0, ...s.path.nearestFree(...spot)); run(s, w.granny + 20); assert(!s.ents.has(g.post.us[0].id), 'при игроке не появляется');
   s.remove(v); run(s, 3); assert(s.ents.has(g.post.us[0].id), 'ушёл — появилась');
 }
+}
+// втроём и вчетвером: карты складываются на всех видах и размерах, у каждого своя домашняя свалка и своя дальняя, до всего можно дойти
+if (part('many')) {
+  const D = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]), base = p => [p[0] + 1.5, p[1] + 1.5], heap = r => [r[0] + 2, r[1] + 2];
+  let slow = 0; const seats = new Set();
+  for (const n of [3, 4]) for (const { N: size } of SIZES) for (const kind in KINDS) for (let seed = 1; seed <= 6; seed++) {
+    const N = sideOf(size, n), t0 = performance.now(), m = genMap(seed * 131 + n, N, kind, n), at = `${n} игрока, ${kind}, ${N}, карта ${seed}`; slow = Math.max(slow, performance.now() - t0);
+    assert.equal(m.starts.length, n); assert(N > size); if (n === 4) for (let i = 0; i < N * N; i++) assert.equal(m.grid[i], m.grid[N * N - 1 - i], 'карта симметрична');
+    for (const p of m.props) assert(MODELS[p[0]]); assert.equal(m.posts.filter(p => p.k === 'cop').length, NPC.patrols[N]);
+    const b = m.starts.map(base); for (const p of b) for (const q of b) assert(p === q || D(p, q) > 60, 'базы далеко друг от друга, ' + at); seats.add(b.map(([x, y]) => (x > N / 2 ? 1 : 0) + (y > N / 2 ? 2 : 0)).join(''));
+    assert.equal(m.res.filter(r => r[2] === DUMP.home).length, n, 'домашних свалок по числу игроков, ' + at);
+    const near = b.map(p => m.res.filter(r => r[2] === DUMP.home && D(p, heap(r)) < 9).length), own = b.map(p => m.res.filter(r => r[2] !== DUMP.home && D(p, heap(r)) < 27.5 && b.every(q => q === p || D(q, heap(r)) > D(p, heap(r)) * 1.5)).map(r => D(p, heap(r))));
+    assert(near.every(k => k === 1), 'домашняя свалка у каждого, ' + at); assert(own.every(l => l.length === 1) && Math.max(...own.flat()) - Math.min(...own.flat()) < 3.1, `своя дальняя свалка у каждого на равном расстоянии, ${at}: ${own}`);
+    const rich = m.res.filter(r => r[2] === DUMP.center); assert(rich.length === 2 && rich.every(r => { const l = b.map(p => D(p, heap(r))); return Math.min(...l) / Math.max(...l) > .6; }), 'в центре поровну, ' + at);
+    if (seed > 2) continue;
+    const s = new Game(m, Array(n).fill('gop'), true), p = s.path; assert.equal(s.food.length, n); for (let o = 0; o < n; o++) assert(mine(s, o, 'worker').every(u => u.ord?.t === mine(s, o, 'base')[0].rally.f), 'рабочие при деле');
+    for (const [x, y] of m.starts) for (const r of m.res) { const q = p.find(...p.nearestFree(x + 1.5, y + 3.5), r[0] + 2, r[1] + 2, r[0] + 2, r[1] + 2, 0).at(-1); assert(q && D(q, heap(r)) < 1.5, 'до свалки можно дойти, ' + at); }
+    if (seed > 1) continue;
+    run(s, 40); assert([...s.all('bonus')].length === 1, 'дошик нашёл место, ' + at); assert(s.food.every(f => f > 100), 'все носят добычу, ' + at + ': ' + s.food);
+  }
+  console.log('карта на 3–4 игроков, самая долгая:', slow.toFixed(0), 'мс, раскладов по углам:', seats.size); assert(seats.size > 12);
+  // выбывание: партия идёт, пока не останется один
+  const game = (n, names) => new Game({ ...genMap(4, 100, 'day', n), posts: [], tram: null }, Array(n).fill('goth'), true, 2, names), wipe = (s, o) => { for (const e of [...s.all('building')]) if (e.o === o) s.remove(e); s.step(); };
+  { const s = game(4, ['Лёха', 'Толик', 'Вова', 'Жора']); s.step(); assert.equal(s.over, -1); wipe(s, 2);
+    assert.deepEqual(s.out, [0, 0, 1, 0]); assert.equal(s.over, -1); assert(![...s.ents.values()].some(e => e.o === 2), 'людей выбывшего нет'); assert.equal(s.events.filter(e => /^Вова теряет все здания/.test(e[1])).length, 3);
+    const all = s.snapshot().e.length; assert.equal(s.snapFor(2).e.length, all, 'выбывший видит всё'); assert(s.snapFor(0).e.length < all, 'остальные в тумане');
+    const n = s.ents.size; s.command(2, { c: 'surrender' }); assert.equal(s.ents.size, n);
+    s.command(0, { c: 'surrender' }); assert.equal(s.over, -1); assert.equal(s.out[0], 2); s.knock(0, 3); assert.equal(s.out[0], 2);
+    wipe(s, 1); assert.equal(s.over, 3); assert.equal(s.snapshot().g, -1, 'последнего снесли, а не он сдался'); assert.deepEqual(s.snapshot().d, [2, 1, 1, 0]); }
+  { const s = game(3); s.knock(1, 3); s.command(0, { c: 'surrender' }); assert.equal(s.over, 2); assert.equal(s.gaveUp, 0); }
+  // дома выбывшего исчезают и из памяти, соперники видят и бьют друг друга, а не только первых двух
+  { const s = game(4), foe = mine(s, 3, 'base')[0], u = s.addUnit('goth_melee', 2, ...s.path.nearestFree(foe.cx, foe.cy + 3)); s.stepFog(); assert(s.snapFor(2).e.some(q => q[0] === foe.id));
+    s.command(2, { c: 'attack', ids: [u.id], t: foe.id }); run(s, 6); assert(foe.hp < DEF.goth_base.hp, 'третий бьёт четвёртого'); s.remove(u); s.stepFog(); assert(s.snapFor(2).e.some(q => q[0] === foe.id), 'дом запомнился');
+    s.knock(3, 2); assert(!s.snapFor(2).e.some(q => q[0] === foe.id)); assert.equal(s.snapFor(1).f.filter(Boolean).length, 1, 'чужие запасы не видно'); }
 }
 if (part('police')) {
 const clean = (N = 80, ok = () => true) => { for (let seed = 1; ; seed++) { const m = genMap(seed, N); if (ok(m)) return { ...m, tram: null }; } };
@@ -364,7 +398,7 @@ for (const k of ['guard', 'fizruk', 'fan', 'mechanic', 'loader', 'groom', 'bride
 // дед: проезжает весь круг, местных не давит, людей игрока сбивает
 {
   let m; for (let seed = 1; !m; seed++) { const q = genMap(seed); if (q.posts.some(p => p.k === 'ded')) m = { ...q, tram: null }; }
-  const s = new Sim(m), d = [...s.all('unit')].find(u => u.type === 'ded'), far = new Set(), hp = [...s.all('unit')].filter(u => u.o === 3).map(u => [u, u.hp]);
+  const s = new Sim(m), d = [...s.all('unit')].find(u => u.type === 'ded'), far = new Set(), hp = [...s.all('unit')].filter(u => u.o === LOCAL).map(u => [u, u.hp]);
   for (let i = 0; i < 20 * 150; i++) { s.step(); far.add(Math.floor(d.at / d.post.L * 12)); } assert.equal(far.size, 12, 'весь круг'); assert(hp.every(([u, h]) => u.hp === h));
   const p = d.post.route[(Math.floor(d.at / d.post.L * d.post.route.length) + 14) % d.post.route.length], v = s.addUnit('gop_melee', 0, ...p); for (const [u] of hp) if (u !== d) s.remove(u); v.stun = 1e9; run(s, 5); assert(v.hp < DEF.gop_melee.hp && v.hp >= DEF.gop_melee.hp - DEF.ded.dmg * 2, 'сбил, но не насмерть');
 }
@@ -375,8 +409,8 @@ assert(SIGHT.unit * SIGHT.night > AGGRO && SIGHT.unit * SIGHT.night > DEF.gop_ra
   assert(SIGHT.unit > AGGRO && SIGHT.unit > DEF.gop_ranged.range + 1);
   const m = { ...genMap(5), tram: null }, s = new Sim(m, ['gop', 'goth'], true), foe = mine(s, 1, 'base')[0], has = (o, e) => s.snapFor(o).e.some(q => q[0] === e.id);
   const u = s.addUnit('goth_melee', 1, ...s.path.nearestFree(foe.cx, foe.cy + 4));
-  assert(!has(0, foe) && !has(0, u) && has(1, foe) && has(1, u)); assert([...s.all('unit')].filter(e => e.o === 3).some(e => !has(0, e)), 'местные тоже в тумане');
-  assert.equal(s.snapFor(0).e.filter(q => q[2] === 2).length, m.res.length, 'свалки видно всегда'); assert.equal(s.snapFor(0).f[1], 0);
+  assert(!has(0, foe) && !has(0, u) && has(1, foe) && has(1, u)); assert([...s.all('unit')].filter(e => e.o === LOCAL).some(e => !has(0, e)), 'местные тоже в тумане');
+  assert.equal(s.snapFor(0).e.filter(q => q[2] === NONE).length, m.res.length, 'свалки видно всегда'); assert.equal(s.snapFor(0).f[1], 0);
   s.command(0, { c: 'attack', ids: [], t: u.id });
   const spy = s.addUnit('gop_worker', 0, ...s.path.nearestFree(foe.cx, foe.cy + 7)); s.stepFog(); assert(has(0, foe) && has(0, u));
   const c = s.path.nearestFree(...m.starts[0].map(v => v + 5)); [spy.x, spy.y] = c; s.stepFog(); assert(has(0, foe), 'дом запомнился'); assert(!has(0, u));
