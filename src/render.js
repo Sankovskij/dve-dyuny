@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Batch, makeMaterial, makeSign, MODELS, WORLD } from './models.js';
-import { pose } from './poses.js';
+import { phone, pose } from './poses.js';
 import { DEF, TYPES, FACS, FX, CARDS, SIGHT, MAX_PLAYERS, NONE } from './defs.js';
 import { noise2, rng } from './map.js';
 import { look } from './fog.js';
@@ -95,7 +95,7 @@ export class Renderer {
       sun.position.set(4, 7, 6);
       b.add(0, 0, 0, u ? .5 : .45, 1, TEAM[o], u ? pose(t, 0, 1.2, 0, 0, -1) : null); b.end(); sc.add(b.obj);
       const c = new THREE.PerspectiveCamera(28, 1, .1, 60);
-      const [k, y] = t === 'ded' ? [5, .5] : { worker: [2.9, .6], melee: [3.1, .64], ranged: [3.2, .7], local: [3.1, .68], base: [8.6, 1.05], eco: [9.2, 1.35], army: [11, 1.2], dump: [8.6, .35], carry: [1.35, 0], bonus: [3, .3] }[role];
+      const [k, y] = t === 'ded' || t === 'bobik' ? [5, .55] : { worker: [2.9, .6], melee: [3.1, .64], ranged: [3.2, .7], local: [3.1, .68], base: [8.6, 1.05], eco: [9.2, 1.35], army: [11, 1.2], dump: [8.6, .35], carry: [1.35, 0], bonus: [3, .3] }[role];
       c.position.set(0, y + k * (u ? .25 : .5), k * (u ? .97 : .86)); c.lookAt(0, y, 0);
       r.render(sc, c);
       const url = this.canvas.toDataURL();
@@ -243,9 +243,9 @@ export class Renderer {
     // Подвижные объекты
     this.b = {};
     for (const t of TYPES) sc.add((this.b[t] = new Batch(t, DEF[t].kind === 'unit' ? 260 : t === 'dump' ? 24 : 164, this.mat, true, DEF[t].kind === 'building')).obj);
-    for (const [t, n] of [['gop_carry', 210], ['goth_carry', 210], ['alco_carry', 210], ['scaffold', 80], ['spark', 300], ['brick', 80], ['card', 80], ['flask', 80], ['orb', 40], ['dot', 400], ['tram', 4]]) sc.add((this.b[t] = new Batch(t, n, this.mat)).obj);
+    for (const [t, n] of [['gop_carry', 210], ['goth_carry', 210], ['alco_carry', 210], ['scaffold', 80], ['spark', 300], ['brick', 80], ['card', 80], ['flask', 80], ['orb', 40], ['bullet', 60], ['dot', 400], ['tram', 4]]) sc.add((this.b[t] = new Batch(t, n, this.mat)).obj);
     for (const k in this.b) if (this.b[k].sign) veiled(this.b[k].sign.material);
-    this.dead = []; this.shots = []; this.flashes = new Map(); this.ordered = 0;
+    this.dead = []; this.shots = []; this.sirens = []; this.flashes = new Map(); this.ordered = 0;
 
     const flat = (g, m, n, ord) => { const q = new THREE.InstancedMesh(g, m, n); q.frustumCulled = false; q.renderOrder = ord; q.count = 0; q.setColorAt(0, c.set(0xffffff)); sc.add(q); return q; };
     const disc = new THREE.CircleGeometry(.44, 18); disc.rotateX(-Math.PI / 2);
@@ -299,7 +299,8 @@ export class Renderer {
     else if (f[1] === 'e') this.onIncome?.(f[2], f[3], f[4]);
     else if (f[1] === 's') {
       const [, , ti, from, to, x, y, n, card] = f, a = ents.get(from), type = TYPES[ti];
-      const kind = type === 'goth_ranged' ? 'card' : type === 'alco_ranged' ? 'flask' : type === 'priest' ? 'orb' : 'brick', wait = .2;
+      const kind = type === 'goth_ranged' ? 'card' : type === 'alco_ranged' ? 'flask' : type === 'priest' ? 'orb' : type === 'swat' ? 'bullet' : 'brick', wait = kind === 'bullet' ? .02 : .2;
+      if (kind === 'bullet' && a) { const L = Math.hypot(x - a.x, y - a.y) || 1; this.puff(a.x + (x - a.x) / L * .8, 1.05, a.y + (y - a.y) / L * .8, 3, .5, 0xffd86a); } // вспышка выстрела
       if (a) this.shots.push({ kind, card, to, x0: a.x, y0: a.y, x1: x, y1: y, t: -wait, d: Math.max(.12, n * .05 - wait), r: Math.random() * 6 });
     }
   }
@@ -316,6 +317,11 @@ export class Renderer {
       const [x, y, r] = this.cars[i], C = Math.cos(r), S = Math.sin(r); for (const [p, q] of [[.88, .33], [.88, -.33], [-.88, .33], [-.88, -.33]]) spot(x + C * p + S * q, .42, y - S * p + C * q, 1.5, 0xffa01e);
     }
     for (const [x, h, y, k] of this.xing) if (Math.sin(t * 5) * k > 0) spot(x, h, y, .9, 0xff2a18);
+    for (const [x, y, a] of this.sirens) { // мигалка бобика: огни загораются по очереди, отсвет падает на землю рядом
+      const s = Math.sin(t * 13) > 0 ? 1 : -1, on = Math.sin(t * 40) > -.4 ? 1 : .35, px = x + Math.cos(a) * .12 - Math.sin(a) * .25 * s, py = y + Math.sin(a) * .12 + Math.cos(a) * .25 * s;
+      spot(px, 1.42, py, 2.6 * on, 0x3f74ff); spot(px, 1.42, py, 1 * on, 0xcfdcff); spot(x - Math.sin(a) * 1.5 * s, 1, y + Math.cos(a) * 1.5 * s, 3.2 * on, 0x1c3cc0);
+    }
+    this.sirens.length = 0;
     b.count = n; b.instanceMatrix.needsUpdate = b.instanceColor.needsUpdate = true;
     for (const i of this.badLamps) { const k = Math.sin(i * 7 + t * .7) > .2 ? 1 : Math.sin(t * 37 + i) * Math.sin(t * 23 + i * 3) > -.1 ? .9 : .08; for (const m of this.lampM) m.setColorAt(i, c.setScalar(k)); }
     if (this.badLamps.length) for (const m of this.lampM) m.instanceColor.needsUpdate = true;
@@ -323,7 +329,7 @@ export class Renderer {
   }
   seen(x, y) { return !this.veilOn || this.litK[Math.min(this.N - 1, Math.max(0, y | 0)) * this.N + Math.min(this.N - 1, Math.max(0, x | 0))] > .5; }
   impact(q) {
-    const c = q.kind === 'card' ? CARD_COL[q.card].getHex() : q.kind === 'flask' ? 0x7fe08a : q.kind === 'orb' ? 0xffd84a : 0xd06a40;
+    const c = q.kind === 'card' ? CARD_COL[q.card].getHex() : q.kind === 'flask' ? 0x7fe08a : q.kind === 'orb' ? 0xffd84a : q.kind === 'bullet' ? 0xfff0b0 : 0xd06a40;
     this.puff(q.x1, .8, q.y1, q.card === 0 ? 26 : q.kind === 'orb' ? 18 : 7, q.card === 0 ? 3 : 1.5, c);
     if (q.card >= 0) this.onCard?.(q.x1, q.y1, CARDS[q.card], '#' + c.toString(16).padStart(6, '0'));
   }
@@ -507,18 +513,20 @@ export class Renderer {
         ring(e.x, e.y, .95 + Math.sin(t * 4) * .1, 0xffd24a);
       } else if (e.kind === 'unit') {
         let p = this.phase.get(e.id); if (!p) this.phase.set(e.id, p = { ph: Math.random() * 6, w: 0, k: 0, a: e.a, i: Math.random() * 3, s: 9, q: e.seq });
-        const stun = e.fx & FX.stun, sp = DEF[e.type].speed * (e.type === 'ded' ? 1.3 : 1) * (e.fx & FX.slow ? .6 : 1) * (e.fx & FX.rush ? 1.25 : 1) * (e.fx & FX.stroll ? .5 : 1);
+        const stun = e.fx & FX.stun, sp = DEF[e.type].speed * (e.type === 'ded' ? 1.3 : 1) * (e.fx & FX.limp ? .5 : 1) * (e.fx & FX.slow ? .6 : 1) * (e.fx & FX.rush ? 1.25 : 1) * (e.fx & FX.stroll ? .5 : 1);
         if (p.q !== e.seq) { p.q = e.seq; p.s = 0; }
         p.s += dt / .55; p.i = e.st || p.s < 1 ? 0 : p.i + dt;
         p.w += ((e.st === 1 ? 1 : 0) - p.w) * Math.min(1, dt * 12); p.k += ((e.st === 2 || e.st === 3 ? 1 : 0) - p.k) * Math.min(1, dt * 10);
         p.ph += dt * (e.st === 1 ? sp * 3.7 : 7);
         let da = e.a - p.a; da = Math.atan2(Math.sin(da), Math.cos(da)); p.a += da * Math.min(1, dt * 14);
-        const ry = Math.PI / 2 - p.a, q = pose(e.type, p.ph, stun ? .01 : p.i, p.w, p.k, p.s);
+        const ry = Math.PI / 2 - p.a; let q = pose(e.type, p.ph, stun ? .01 : p.i, p.w, p.k, p.s);
+        if (e.st === 5) q = phone(q, t); else if (e.fx & FX.limp) { q[4] += .3; q[5] += Math.sin(p.ph) * .16; } // звонит или хромает
+        if (e.type === 'bobik') this.sirens.push([e.x, e.y, p.a]);
         if (stun) q[5] += Math.sin(t * 14) * .16;
         if (e.fx & FX.charm) q[6] += t * 5 % 6.283;
         const ghost = e.fx & FX.ghost && e.o === me; // свои иллюзии чуть парят
         B[e.type].add(e.x, ghost ? .15 + Math.sin(t * 4) * .08 : 0, e.y, ry, UNIT_SCALE, TEAM[e.o], q);
-        if (dn < 420) { d.position.set(e.x, .035, e.y); const ds = e.type === 'ded' ? 2.6 : e.type === 'goth_ranged' ? 1.7 : 1.25; d.scale.set(ds, 1, ds); d.updateMatrix(); this.discs.setMatrixAt(dn, d.matrix); this.discs.setColorAt(dn, TEAM[e.o]); dn++; }
+        if (dn < 420) { d.position.set(e.x, .035, e.y); const ds = e.type === 'ded' ? 2.6 : e.type === 'bobik' ? 3 : e.type === 'goth_ranged' ? 1.7 : 1.25; d.scale.set(ds, 1, ds); d.updateMatrix(); this.discs.setMatrixAt(dn, d.matrix); this.discs.setColorAt(dn, TEAM[e.o]); dn++; }
         if (e.carry) B[DEF[e.type].f + '_carry'].add(e.x - Math.cos(p.a) * .36, .78, e.y - Math.sin(p.a) * .36, ry, 1.15, null, null, 1.15, 0, Math.sin(p.ph) * .12 * p.w);
         let sn = 0; for (const k in ST) if (e.fx & FX[k]) { const h = 1.75 + sn * .2; sn++; for (let i = 0; i < 3; i++) B.spark.add(e.x + Math.cos(t * 5 + i * 2.1) * .32, h, e.y + Math.sin(t * 5 + i * 2.1) * .32, t * 3, 1, col.set(ST[k])); }
         const m = DEF[e.type].hp; if (e.hp < m || sel.has(e.id)) life(e.x, 2.0, e.y, e.hp / m, .8);
@@ -564,8 +572,8 @@ export class Renderer {
     for (const q of this.shots) {
       const g = q.to && this.live?.get(q.to); if (g && !g.s) { q.x1 = g.x; q.y1 = g.y; }
       const k = q.t / q.d; if (k < 0) continue;
-      const x = q.x0 + (q.x1 - q.x0) * k, y = q.y0 + (q.y1 - q.y0) * k, h = 1 + Math.sin(k * Math.PI) * (q.kind === 'card' || q.kind === 'orb' ? .4 : 1.5);
-      B[q.kind].add(x, h, y, q.kind === 'card' ? t * 16 : q.r, 1.2, q.card >= 0 ? CARD_COL[q.card] : null, null, 1.2, q.kind === 'card' ? .3 : t * 13);
+      const x = q.x0 + (q.x1 - q.x0) * k, y = q.y0 + (q.y1 - q.y0) * k, h = 1 + Math.sin(k * Math.PI) * (q.kind === 'bullet' ? 0 : q.kind === 'card' || q.kind === 'orb' ? .4 : 1.5);
+      B[q.kind].add(x, h, y, q.kind === 'card' ? t * 16 : q.kind === 'bullet' ? Math.atan2(q.x1 - q.x0, q.y1 - q.y0) : q.r, 1.2, q.card >= 0 ? CARD_COL[q.card] : null, null, 1.2, q.kind === 'card' ? .3 : q.kind === 'bullet' ? 0 : t * 13);
       if (q.kind === 'orb') this.puff(x, h, y, 1, .25, 0xffe27a);
       if (q.kind === 'card' && Math.random() < .5) this.puff(x, h, y, 1, .2, CARD_COL[q.card].getHex());
     }

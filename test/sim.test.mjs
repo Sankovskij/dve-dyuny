@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { genMap } from '../src/map.js';
 import { Sim as Game } from '../src/sim.js';
 import { MODELS } from '../src/models.js';
-import { AGGRO, BIG, BONUS, DEF, KINDS, STEAL, solid, SIGHT, SIZES, DUMP, FACS, INCOME, sideOf, LOCAL, NONE, NPC, TALK, WORDS } from '../src/defs.js';
+import { AGGRO, BIG, BONUS, DEF, KINDS, STEAL, solid, SIGHT, SIZES, SWAT, GUARD, DUMP, FACS, INCOME, sideOf, LOCAL, NONE, NPC, TALK, WORDS } from '../src/defs.js';
 
 class Sim extends Game { constructor(map, facs, fog) { super(map, facs, fog, 0); } } // без стартовых рабочих: их каждая проверка нанимает сама
 
@@ -22,7 +22,7 @@ const hire = (s, n) => { for (const o of [0, 1]) for (let i = 0; i < n; i++) { c
 const only = process.argv[2], part = p => !only || only === p; // map, kinds, game, local, police или fight, без аргумента — всё
 if (part('map')) {
   // руки и ноги у людей прикреплены к анимации
-  for (const k in DEF) if (DEF[k].kind === 'unit' && k !== 'ded') { const l = MODELS[k]().attributes.aLimb; assert(l && l.array.some(v => v > 0), 'ноги и руки двигаются: ' + k); }
+  for (const k in DEF) if (DEF[k].kind === 'unit' && k !== 'ded' && k !== 'bobik') { const l = MODELS[k]().attributes.aLimb; assert(l && l.array.some(v => v > 0), 'ноги и руки двигаются: ' + k); }
   // каждая модель собирается, и у каждого предмета карты она есть
   for (const k in MODELS) assert(!MODELS[k]().attributes.position.array.some(Number.isNaN), 'модель ' + k);
   for (let seed = 1; seed <= 100; seed++) for (const p of genMap(seed).props) assert(MODELS[p[0]], 'нет модели ' + p[0]);
@@ -380,6 +380,42 @@ for (const k of ['builder', 'granny']) for (const leave of [false, true]) {
   const alive = () => p.us.filter(u => s.ents.has(u.id)).length; run(s, NPC.back.granny * 3); assert.equal(alive(), 0, 'место занято');
   s.remove(b); run(s, 5); assert.equal(alive(), p.n, 'здание снесли — вернулись');
 }
+}
+if (part('backup')) {
+// раненый патрульный: уходит вдвое медленнее, звонит, приезжает бобик с четвёркой, стреляют, потом уезжают
+const only = seed => { const m = genMap(seed), s = new Sim({ ...m, tram: null, posts: m.posts.filter(p => p.k === 'cop').slice(0, 1) }); return s; };
+const wound = s => { const c = [...s.all('unit')].find(u => u.type === 'cop'), v = s.addUnit('gop_melee', 0, ...s.path.nearestFree(c.x + .8, c.y)); c.hp = 60; s.hurt(c, 5, v); return [c, v]; };
+const swat = s => [...s.all('unit')].filter(u => u.type === 'swat'), car = s => [...s.all('unit')].find(u => u.type === 'bobik');
+const until = (s, sec, f) => { let i = 0; while (!f() && i++ < sec * 20) s.step(); return i / 20; };
+let far = 0, slowest = 0;
+for (let n = 0; n < 40; n++) {
+  const s = only(1 + n), [c, v] = wound(s); assert(c.limp, 'ранен'); assert.equal(s.speed(c), DEF.cop.speed * SWAT.slow); assert(s.events.some(e => e[0] === 0 && /ранен/.test(e[1])));
+  v.stun = 1e9; until(s, 15, () => c.limp?.talk); assert(c.limp.talk, 'звонит, карта ' + n); s.hurt(c, 1, v); assert(!c.limp.talk, 'ударили — звонок сорвался');
+  until(s, 30, () => s.squad); assert(s.squad, 'дозвонился, карта ' + n); assert(s.fx.some(f => f[1] === 'w' && TALK.cop.call.flat().includes(WORDS[f[3]]))); const b = car(s), at = [b.x, b.y]; assert(Math.min(at[0], at[1], s.N - at[0], s.N - at[1]) < 3, 'въезжает с края');
+  const t = until(s, 60, () => swat(s).length); assert.equal(swat(s).length, SWAT.crew, 'приехали, карта ' + n); slowest = Math.max(slowest, t); assert(!s.onRail(b.x, b.y) || !b.path.length); const d = Math.hypot(b.x - v.x, b.y - v.y); far = Math.max(far, d);
+  assert.equal(s.hostile(v, b), false); s.hurt(b, 1e5, v); assert(s.ents.has(b.id), 'бобик не ломается');
+  const w = s.addUnit('gop_worker', 0, ...s.path.nearestFree(v.x + 1, v.y + 1)); w.stun = 1e9; until(s, 40, () => !s.ents.has(v.id)); assert(!s.ents.has(v.id), 'обидчика застрелили, карта ' + n); assert.equal(w.hp, DEF.gop_worker.hp, 'рабочего не тронули');
+  until(s, 90, () => !s.squad); assert(!s.squad && !car(s) && !swat(s).length, 'уехали, карта ' + n); assert(!s.fx.some(f => f[1] === 'x' && f[2] === b.id));
+}
+console.log('бобик: самая долгая дорога', slowest.toFixed(1), 'с, дальше всего от места', far.toFixed(1)); assert(far < 14 && slowest < 45);
+// двух бобиков сразу не бывает, и сразу после отъезда новый не вызвать
+{ const s = only(3), [c, v] = wound(s); v.stun = 1e9; v.hp = 1e6; until(s, 30, () => s.squad); const q = s.squad, d = [...s.all('unit')].find(u => u.type === 'cop' && u !== c); d.hp = 40; s.hurt(d, 1, v); run(s, 8); assert(s.squad === q || !s.squad); assert.equal([...s.all('unit')].filter(u => u.type === 'bobik').length, 1); }
+// встал звонить на рельсах — трамвай не ждёт
+{ let m; for (let seed = 1; !m; seed++) { const q = genMap(seed); if (q.tram) m = q; } const s = new Sim({ ...m, posts: m.posts.filter(p => p.k === 'cop').slice(0, 1) }), c = [...s.all('unit')].find(u => u.type === 'cop'), v = { x: 0, y: 0, o: 0, id: -1 };
+  [c.x, c.y] = s.path.nearestFree(...m.tram.pts[5]); c.limp = { by: v, hit: -1e9, end: 1e9 }; c.limp.talk = ['']; assert(s.onRail(c.x, c.y)); c.stun = 1e9; until(s, 90, () => !s.ents.has(c.id)); assert(!s.ents.has(c.id), 'трамвай переехал'); }
+// по кругу не вызывают: приехавшие не звонят, а патрульный звонит один раз
+{ const s = only(3), [c, v] = wound(s); v.stun = 1e9; v.hp = 1e6; until(s, 60, () => swat(s).length); const l = swat(s); for (const u of l) { u.hp = 20; s.hurt(u, 1, v); } run(s, 5); assert(l.every(u => !u.limp && u.st !== 5), 'подмога не хромает и не звонит');
+  assert(c.called); c.limp = null; c.hp = 20; s.hurt(c, 1, v); assert(!c.limp, 'второй раз не звонит'); }
+// подмогу перебили — бобик уезжает пустым
+{ const s = only(3), [, v] = wound(s); v.stun = 1e9; until(s, 60, () => swat(s).length); for (const u of swat(s)) s.hurt(u, 1e4, v); s.step(); assert.equal(s.squad.k, 'leave'); assert(s.events.some(e => /разбита/.test(e[1]))); until(s, 60, () => !s.squad); assert(!s.squad); }
+}
+if (part('guard')) {
+// рабочие защищают здание и возвращаются к делу; кому приказали другое, тот слушается
+const start = () => { const s = new Sim({ ...genMap(5), posts: [], tram: null }), b = mine(s, 0, 'base')[0]; hire(s, 5); run(s, 12); const v = s.addUnit('goth_melee', 1, ...s.path.nearestFree(b.cx, b.y + 3.6)); s.command(1, { c: 'attack', ids: [v.id], t: b.id }); return [s, b, v, mine(s, 0, 'worker')]; };
+{ const [s, b, v, ws] = start(); run(s, 3); assert(ws.every(u => u.ord?.t === v.id && u.ord.guard), 'все защищают'); run(s, 25); assert(!s.ents.has(v.id), 'отбились'); run(s, 3); const l = ws.filter(u => s.ents.has(u.id)); assert(l.length && l.every(u => u.ord?.k === 'gather'), 'вернулись к добыче'); }
+{ const [s, b, v, ws] = start(); v.hp = 1e6; run(s, 3); const u = ws[0], f = b.rally.f; s.command(0, { c: 'gather', ids: [u.id], t: f }); s.command(0, { c: 'move', ids: [ws[1].id], x: b.cx + 5, y: b.cy }); run(s, 5); assert.equal(u.ord?.k, 'gather', 'послушался'); assert(!ws[1].ord?.guard); assert(ws.slice(2).some(q => q.ord?.guard)); }
+{ const [s, b, v, ws] = start(); v.hp = 1e6; run(s, 3); s.command(1, { c: 'move', ids: [v.id], x: s.N / 2, y: s.N / 2 }); run(s, 25); assert(ws.every(u => !u.ord?.guard), 'далеко не гонятся'); }
+{ const [s, b, v, ws] = start(); s.remove(v); s.food[0] = 1e3; const h = spot(s, 'gop_eco', 0, b), u = ws.find(u => u.ord?.k === 'build'); run(s, 4); const w = s.addUnit('goth_worker', 1, ...s.path.nearestFree(b.cx, b.y + 3.6)); w.hp = 60; s.command(1, { c: 'attack', ids: [w.id], t: b.id }); run(s, 40); assert(h.prog >= 1, 'строитель вернулся и достроил'); }
 }
 if (part('fight')) {
 // новые местные: нападают на подошедших, кричат своё и отстают

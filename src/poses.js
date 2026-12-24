@@ -116,9 +116,17 @@ STYLE.seller = {
 };
 STYLE.railman = { ...STYLE.builder, idle(t) { return [0, 0, .1, -.6 - bump(t % 1.7, 0, .7) * .7, .18, 0, sin(t * .5) * .1, 0, .25]; } }; // простукивает рельс
 STYLE.ded = { idle(t) { return [0, 0, 0, 0, 0, sin(t * 30) * .008, 0, abs(sin(t * 24)) * .012, 0]; }, walk(p) { return [0, 0, 0, 0, sin(p * .7) * .02, sin(p * .5) * .025, 0, abs(sin(p)) * .03, 0]; }, hit() { return [0, 0, 0, 0, 0, 0, 0, 0, 0]; } }; // машина трясётся
+STYLE.swat = {
+  idle(t) { return [.1, -.1, -.5, -.7, .06, 0, sin(t * 1.3) * .5, 0, 0]; }, // держит пистолет и осматривается
+  walk(p) { const w = walk(p, .9, .3); return [w[0], w[1], -.7 + w[2], -.9 + w[3], .16, 0, sin(p) * .08, abs(cos(p)) * .06, 0]; },
+  hit(s) { const r = bump(s, 0, .35); return [.15, -.2, -1.35, -1.55 - r * .45, -r * .1, 0, 0, 0, 0]; }, // целится с двух рук, ствол подбрасывает
+};
+STYLE.bobik = STYLE.ded;
 const work = t => [0, 0, -.7 - .5 * sin(t * 7), -1.3 - .9 * sin(t * 7), .22, 0, sin(t * 7) * .1, 0, .15]; // добыча и стройка
 const mix = (a, b, k) => k <= 0 ? a : k >= 1 ? b : a.map((v, i) => v + (b[i] - v) * k);
 
+// Звонит: левая рука с телефоном у уха, правая машет, сам переминается
+export const phone = (q, t) => [q[0], q[1], -2.55, -.4 - .5 * abs(sin(t * 3)), .12, sin(t * 2.2) * .06, sin(t * 1.1) * .3, 0, .15 + bump(t % 1.6, 0, .5) * .2];
 export function pose(type, p, idleT, w, k, s) {
   const S = STYLE[type];
   let r = S.idle(idleT);

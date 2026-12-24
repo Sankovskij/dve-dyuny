@@ -1,17 +1,18 @@
 // Симуляция. Работает только у создателя сессии; все игроки видят её через снимки.
-import { DEF, TI, TYPES, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, START_CREW, CARRY, INCOME, AGGRO, RUSH, SPLASH, BONUS, STEAL, REST, SIGHT, FACTIONS, FX, LOCAL, NONE, NPC, TALK, WORDS, TRAM, buildable, canPlace, solid } from './defs.js';
-import { Pather } from './path.js';
+import { DEF, TI, TYPES, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, START_CREW, CARRY, INCOME, AGGRO, RUSH, SPLASH, BONUS, STEAL, REST, SIGHT, FACTIONS, FX, LOCAL, NONE, NPC, SWAT, GUARD, TALK, WORDS, TRAM, buildable, canPlace, solid } from './defs.js';
+import { Driver, Pather } from './path.js';
 import { look } from './fog.js';
 
 const DT = TICK / 1000;
 export const tune = { rush: RUSH, splash: SPLASH };
+const any = l => l[Math.random() * l.length | 0];
 const num = v => typeof v === 'number' && Number.isFinite(v);
 
 export class Sim {
   // Сколько углов на карте (map.starts), столько и игроков
   constructor(map, facs = ['gop', 'goth'], fog = false, crew = START_CREW, names) {
     const n = map.starts.length, each = f => Array.from({ length: n }, f); this.players = [...Array(n).keys()];
-    Object.assign(this, { facs, over: -1, gaveUp: -1, shots: [], fx: [], lost: [], names: names || each(() => 'Соперник'), out: each(() => 0), alarm: each(() => -999), map, N: map.N, tick: 0, nextId: 1, bonusAt: BONUS.first / DT, food: each(() => START_FOOD), ents: new Map(), events: [] });
+    Object.assign(this, { facs, over: -1, gaveUp: -1, shots: [], fx: [], lost: [], names: names || each(() => 'Соперник'), out: each(() => 0), alarm: each(() => -999), raid: each(() => ({ from: 0, last: -1e9 })), squad: null, squadAt: 0, map, N: map.N, tick: 0, nextId: 1, bonusAt: BONUS.first / DT, food: each(() => START_FOOD), ents: new Map(), events: [] });
     this.blocked = Uint8Array.from(map.grid, v => solid(v) ? 1 : 0);
     this.occ = new Uint8Array(this.N * this.N);
     this.setTram(map.tram);
@@ -53,11 +54,11 @@ export class Sim {
   underTram(half = TRAM.half) {
     const t = this.tram, n = t.pts.length, body = [];
     for (const o of t.n > 1 ? [0, t.L / 2] : [0]) for (let q = 0; q <= TRAM.len; q += .5) body.push(t.pts[Math.floor((t.s + o - q + t.L) % t.L / t.L * n) % n]);
-    return [...this.all('unit')].filter(u => this.rail[(u.y | 0) * this.N + (u.x | 0)] && body.some(([x, y]) => Math.hypot(x - u.x, y - u.y) < half));
+    return [...this.all('unit')].filter(u => u.type !== 'bobik' && this.rail[(u.y | 0) * this.N + (u.x | 0)] && body.some(([x, y]) => Math.hypot(x - u.x, y - u.y) < half));
   }
   // Рабочие с делом и местные на прогулке смотрят по сторонам и пропускают трамвай, остальные лезут на рельсы
   waitsTram(u) {
-    const t = this.tram, p = u.path[0]; if (!t || !p || !(u.ord?.k === 'gather' || u.ord?.k === 'build' || this.strolls(u) || u.post?.call)) return false;
+    const t = this.tram, p = u.path[0]; if (!t || !p || !(u.ord?.k === 'gather' || u.ord?.k === 'build' || this.strolls(u) || u.post?.call || u.limp || u.squad)) return false;
     const L = Math.hypot(p[0] - u.x, p[1] - u.y) || 1, c = (u.y | 0) * this.N + (u.x | 0), k = Math.floor(u.y + (p[1] - u.y) / L * .7) * this.N + Math.floor(u.x + (p[0] - u.x) / L * .7);
     if (this.rail[c] || !this.rail[k]) return false;
     return this.tramNear(k);
@@ -154,6 +155,7 @@ export class Sim {
     const own = id => { const e = this.ents.get(id); return e && e.o === o ? e : null; };
     const units = Array.isArray(c.ids) ? [...new Set(c.ids.slice(0, 200))].map(own).filter(e => e?.kind === 'unit' && e.charm <= this.tick) : [];
     const px = num(c.x) ? Math.min(this.N - .01, Math.max(0, c.x)) : null, py = num(c.y) ? Math.min(this.N - .01, Math.max(0, c.y)) : null;
+    if (['move', 'amove', 'attack', 'stop', 'gather', 'return', 'help', 'build'].includes(c.c)) for (const u of units) u.told = this.tick; // игрок распорядился сам: защищать здание больше не зовём
     switch (c.c) {
       case 'surrender': this.knock(o, 2); break; // вдвоём партия кончается сразу
       case 'move': if (px !== null && py !== null) this.moveGroup(units, px, py); break;
@@ -263,7 +265,7 @@ export class Sim {
   distPlace(u, b) { return Math.hypot(Math.max(b.x - u.x, u.x - b.x - b.s, 0), Math.max(b.y - u.y, u.y - b.y - b.s, 0)); }
   face(u, x, y) { u.a = Math.atan2(y - u.y, x - u.x); }
 
-  speed(u) { return DEF[u.type].speed * (u.slow > this.tick ? .6 : 1) * (u.rush ? 1.25 : 1) * (this.ambles(u) ? .5 : 1); }
+  speed(u) { return DEF[u.type].speed * (u.slow > this.tick ? .6 : 1) * (u.rush ? 1.25 : 1) * (this.ambles(u) ? .5 : 1) * (u.limp ? SWAT.slow : 1); }
   walk(u) { // true — путь закончен
     if (!u.path.length) return true;
     if (u.yield > this.tick && this.strolls(u) || this.waitsTram(u)) { u.lx = -9; return false; }
@@ -285,6 +287,7 @@ export class Sim {
   stepUnit(u) {
     u.st = 0;
     if (u.type === 'ded') { this.stepDed(u); return; }
+    if (u.type === 'bobik') return; // машину ведёт stepSquad
     if (u.ghost && this.tick >= u.ghost) { this.remove(u); return; }
     if (u.stun > this.tick) { u.wind = null; return; }
     if (u.wind && --u.wind.n <= 0) { const t = this.ents.get(u.wind.t); u.wind = null; if (t && this.gap(u, t) < 1.6) this.strike(u, t); }
@@ -295,7 +298,7 @@ export class Sim {
       return;
     }
     if (u.repath) { u.repath = false; u.path = null; }
-    if (u.post && !u.charmed && this.stepLocal(u)) return;
+    if (u.post && !u.charmed && this.stepLocal(u) || u.squad && !u.charmed && this.stepSwat(u)) return;
     if (!u.ord) {
       // без приказа бойцы сами встречают врага, рабочие — только если их одурманили
       if ((u.role !== 'worker' || u.charmed) && this.tick % 5 === u.id % 5) {
@@ -553,7 +556,7 @@ export class Sim {
     }
     this.lost = this.lost.filter(l => !l.done);
   }
-  strolls(u) { return !!u.post && !u.charmed && u.ord?.k !== 'attack' && !u.mark && !u.flee && !u.post.call; } // мирный: ни с кем не дерётся и ни за кем не бежит
+  strolls(u) { return !!u.post && !u.limp && !u.charmed && u.ord?.k !== 'attack' && !u.mark && !u.flee && !u.post.call; } // мирный: ни с кем не дерётся и ни за кем не бежит
   onRail(x, y) { return !!this.rail[(y | 0) * this.N + (x | 0)]; }
   ambles(u) { return this.strolls(u) && !this.onRail(u.x, u.y) && this.inArea(u.post, u, DEF[u.type].leash + 1); } // идёт прогулочным шагом; к себе издалека возвращается бегом, рельсы тоже перебегает
   // Можно ли гнаться за целью: у каждого свой участок, а у стартовых баз местные никого не трогают (если их самих не били)
@@ -597,7 +600,7 @@ export class Sim {
   // Ударили одного — поднимаются напарники, а у бабок и соседки. Гадалка сразу убегает
   provoke(t, by) {
     if (DEF[t.type].thief) { if (!t.charmed && this.hostile(t, by)) { if (!t.flee) t.path = null; t.flee = { by, end: this.tick + NPC.flee / DT }; t.mark = 0; t.ord = null; t.shout = Math.min(t.shout, this.tick); } return; }
-    for (const u of this.all('unit')) if (u.post && !u.charmed && this.hostile(u, by) && (u.post === t.post || u.type === 'granny' && t.type === 'granny' && Math.hypot(u.x - t.x, u.y - t.y) < 8)) {
+    for (const u of this.all('unit')) if (u.post && !u.charmed && !u.limp && this.hostile(u, by) && (u.post === t.post || u.type === 'granny' && t.type === 'granny' && Math.hypot(u.x - t.x, u.y - t.y) < 8)) {
       if (u.ord?.k !== 'attack') { if (!this.within(u, by, true)) continue; this.engage(u, by, true); } else if (u.ord.t === by.id) u.ord.hit = true;
       if (u.ord.t === by.id) u.beaten = this.tick;
     }
@@ -605,7 +608,7 @@ export class Sim {
   // --- реплики местных ---
   speak(u, text) { this.fx.push([this.tick, 'w', u.id, WORDS.indexOf(text)]); }
   chat(u) {
-    const p = u.post, now = this.tick, fight = u.ord?.k === 'attack' || !!u.mark || !!u.flee || !!p.call, any = l => l[Math.random() * l.length | 0];
+    const p = u.post, now = this.tick, fight = u.ord?.k === 'attack' || !!u.mark || !!u.flee || !!p.call;
     const near = m => this.ents.has(m.id) && this.strolls(m) && Math.hypot(m.x - u.x, m.y - u.y) < 7;
     if (p.talk?.who.some(m => !near(m))) p.talk = null; // напарник ушёл, погиб или дерётся
     const k = p.talk;
@@ -622,7 +625,8 @@ export class Sim {
   }
   // true — в этом шаге больше делать нечего
   stepLocal(u) {
-    const p = u.post, d = DEF[u.type], now = this.tick, any = l => l[Math.random() * l.length | 0];
+    const p = u.post, d = DEF[u.type], now = this.tick;
+    if (u.limp) { this.stepLimp(u); return true; }
     this.chat(u);
     if (d.thief && this.stepThief(u)) return true;
     if (p.call && now >= p.call.end) { p.call = null; for (const m of p.us) if (m.ord?.k === 'move') { m.ord = null; m.path = null; } }
@@ -654,21 +658,133 @@ export class Sim {
     if (p.us.some(m => m !== u && Math.hypot(m.x - x, m.y - y) < 1.5)) return true;
     u.ord = { k: 'move', x, y }; return false;
   }
+  // --- подмога ---
+  // Патрульного почти убили: он хромает прочь от обидчика. Дали передышку — звонит, снова ударили — звонок сорвался.
+  stepLimp(u) {
+    const l = u.limp, now = this.tick; u.ord = null; u.wind = null;
+    if (l.end) { if (now >= l.end) { u.limp = null; u.hp = Math.max(u.hp, DEF[u.type].hp * SWAT.heal); u.path = null; u.calm = now + 100; return; } } // отлежался — снова на службу
+    else if (l.talk) {
+      u.st = 5; u.path = null; if (now < l.at) return;
+      if (l.i < l.talk.length) { this.speak(u, l.talk[l.i++]); l.at = now + 46; return; }
+      l.end = now + SWAT.hurt / DT; if (l.ok) { u.called = true; this.dispatch(l); } return;
+    } else if (now - l.hit > SWAT.quiet / DT) { // звонит где встал, хоть на рельсах: переедет трамвай — сам виноват, так задумано
+      l.ok = !this.squad && now >= this.squadAt && ![...this.all('unit')].some(m => m !== u && m.limp?.talk && !m.limp.end); // бобик один на весь район
+      Object.assign(l, { talk: l.ok ? any(TALK.cop.call) : [any(TALK.cop.busy)], i: 0, at: now }); return;
+    } else if (now >= u.shout) { u.shout = now + 50; this.speak(u, any(TALK.cop.limp)); }
+    if (l.end && Math.hypot(u.x - l.by.x, u.y - l.by.y) > 12) return; // отошёл и сидит
+    if (!u.path?.length || now % 20 === u.id % 20) { const p = this.fleeSpot(u, l.by); if (p) this.goPoint(u, ...p); }
+    if (u.path) this.walk(u);
+  }
+  limp(t, by) {
+    if (t.limp) { t.limp.by = by; t.limp.hit = this.tick; if (!t.limp.end) t.limp.talk = null; return; }
+    if (t.called || t.hp >= DEF.cop.hp * SWAT.limp || t.charmed) return; // каждый патрульный звонит один раз в жизни, подмога не звонит никогда
+    Object.assign(t, { limp: { by, hit: this.tick, slip: Math.random() < SWAT.slip }, ord: null, path: null, wind: null, shout: this.tick }); t.post.talk = null;
+    this.say(by.o, 'Мент ранен и уходит звать подмогу. Щёлкните по нему, чтобы добить!', t.x, t.y);
+    for (const u of this.all('unit')) if (u.o < NONE && u.ord?.k === 'attack' && u.ord.auto && u.ord.t === t.id) { const n = this.acquire(u, AGGRO); if (n && n !== t && !n.s) { u.ord.t = n.id; u.path = null; } else if (t.limp.slip) { u.ord = u.ord.back || null; u.path = null; } } // сами бойцы сперва бьют того, кто ещё дерётся
+  }
+  // Бобик заезжает с края карты по дороге и встаёт, немного не доехав до места драки
+  dispatch(l) {
+    if (this.squad) return;
+    const by = l.by, N = this.N, near = this.ents.has(by.id), [x, y] = this.path.nearestFree(by.x, by.y); this.drivePath ||= new Driver(N, this.blocked);
+    this.drivePath.survey(this.map.grid, this.rail);
+    const ends = this.map.roads.flatMap(r => [r[0], r.at(-1)]).filter(([a, b]) => Math.min(a, b, N - a, N - b) < 1).map(([a, b]) => this.path.nearestFree(Math.min(N - .5, Math.max(.5, a)), Math.min(N - .5, Math.max(.5, b))));
+    const far = g => { const d = Math.hypot(g[0] - x, g[1] - y); return d < 16 ? 500 - d : d; }; // ближайший въезд, но не вплотную: должно быть видно, как едет
+    const gates = (ends.length ? ends : [this.path.nearestFree(.5, y)]).sort((a, b) => far(a) - far(b)), gate = gates.find(g => this.route(g, x, y).ok) || gates[0];
+    const car = this.addUnit('bobik', LOCAL, ...gate), q = this.squad = { k: 'ride', x, y, gate, car, us: [], seen: 0, end: 0 };
+    car.path = this.route(gate, x, y).path; car.v = 0; if (car.path[0]) this.face(car, ...car.path[0]);
+    for (const o of this.players) if (!this.out[o] && (o === by.o || [...this.ents.values()].some(e => e.o === o && Math.hypot((e.cx ?? e.x) - x, (e.cy ?? e.y) - y) < SWAT.scene))) this.say(o, near ? 'Мент дозвонился! Сюда едет бобик с подмогой' : 'Мент дозвонился! На место драки едет бобик с подмогой', x, y);
+    return q;
+  }
+  route([a, b], x, y) { const path = this.drivePath.find(a, b, x | 0, y | 0, x | 0, y | 0, 0), e = path.at(-1); return { path, ok: !!e && Math.hypot(e[0] - x, e[1] - y) < 5 }; }
+  // true — приехал
+  drive(c) {
+    const p = c.path[0]; if (!p) return true;
+    const dx = p[0] - c.x, dy = p[1] - c.y, d = Math.hypot(dx, dy) || .01, ux = dx / d, uy = dy / d;
+    const wait = this.tram && !this.onRail(c.x, c.y) && [1, 1.8, 2.6].some(q => { const x = c.x + ux * q, y = c.y + uy * q; return this.onRail(x, y) && this.tramNear((y | 0) * this.N + (x | 0)); }); // пропускает трамвай
+    c.v = wait ? Math.max(0, c.v - 1) : Math.min(DEF.bobik.speed, c.v + .35); if (c.v < .1) return false;
+    const m = Math.min(d, c.v * DT); c.x += ux * m; c.y += uy * m; c.a = Math.atan2(dy, dx); c.st = 1; if (d - m < .05) c.path.shift();
+    this.giveWay(c); return !c.path.length;
+  }
+  stepSquad() {
+    const q = this.squad, now = this.tick; if (!q) return; const c = q.car; c.st = 0;
+    if (q.k === 'ride') {
+      const parked = !this.onRail(c.x, c.y) && !this.onRail(c.x + Math.cos(c.a) * 1.3, c.y + Math.sin(c.a) * 1.3) && !this.onRail(c.x - Math.cos(c.a) * 1.3, c.y - Math.sin(c.a) * 1.3); // не на рельсах
+      if (!(Math.hypot(c.x - q.x, c.y - q.y) < 6 && parked) && !this.drive(c)) return;
+      Object.assign(q, { k: 'fight', seen: now, end: now + SWAT.stay / DT });
+      for (let i = 0; i < SWAT.crew; i++) { // выпрыгивают из дверей, по двое с каждой стороны
+        const s = i % 2 ? 1 : -1, f = i < 2 ? .5 : -.5, C = Math.cos(c.a), S = Math.sin(c.a), u = this.addUnit('swat', LOCAL, ...this.path.nearestFree(c.x + C * f - S * s * 1.1, c.y + S * f + C * s * 1.1));
+        Object.assign(u, { squad: q, a: c.a, shout: now + 10 + i * 25, spot: [(i % 2 ? 1 : -1) * .8, i < 2 ? .8 : -.8] }); q.us.push(u);
+      }
+      return;
+    }
+    const alive = q.us.filter(u => this.ents.has(u.id));
+    if (q.k === 'fight') {
+      if (!alive.length) for (const o of this.players) { if (this.out[o] || !q.hit?.has(o)) continue; this.say(o, 'Подмога разбита, бобик уезжает пустым', c.x, c.y); }
+      if (alive.length && now - q.seen < SWAT.idle / DT && now < q.end) return;
+      q.k = 'back'; q.late = now + 25 / DT; for (const u of alive) { if (!u.charmed) u.ord = u.path = null; u.shout = now + Math.random() * 40 | 0; }
+    }
+    if (q.k === 'back') {
+      if (alive.length && now < q.late) return;
+      for (const u of alive) this.ents.delete(u.id); // не смог дойти — подобрали
+      q.k = 'leave'; this.drivePath.survey(this.map.grid, this.rail); c.path = this.route([c.x, c.y], ...q.gate).path; c.v = 0; this.speak(c, any(TALK.swat.back));
+    }
+    if (this.drive(c)) { this.ents.delete(c.id); this.squad = null; this.squadAt = now + SWAT.rest / DT; }
+  }
+  // Стреляют по всем бойцам игроков возле места драки. true — в этом шаге больше делать нечего
+  stepSwat(u) {
+    const q = u.squad, now = this.tick, c = q.car;
+    if (now >= u.shout) { u.shout = now + 60 + Math.random() * 80 | 0; this.speak(u, any(TALK.swat[q.k !== 'fight' ? 'back' : u.ord?.k === 'attack' ? 'fight' : 'calm'])); }
+    if (q.k !== 'fight') { // садятся в машину
+      if (Math.hypot(c.x - u.x, c.y - u.y) < 1.7) { this.ents.delete(u.id); return true; }
+      if (u.ord?.k !== 'move') { const [x, y] = this.path.nearestFree(c.x - Math.sin(c.a) * u.spot[0], c.y + Math.cos(c.a) * u.spot[0]); u.ord = { k: 'move', x, y }; u.path = null; }
+      return false;
+    }
+    if (u.ord?.k === 'attack') {
+      const t = this.ents.get(u.ord.t); if (this.hostile(u, t) && this.wanted(u, t)) { q.seen = now; return false; }
+      u.ord = null; u.path = null;
+    }
+    if (now % 5 === u.id % 5) { const t = this.acquire(u, SWAT.sight); if (t) { u.ord = { k: 'attack', t: t.id, auto: true, hx: u.x, hy: u.y }; u.path = null; q.seen = now; return false; } }
+    if (!u.ord && Math.hypot(q.x - u.x, q.y - u.y) > 3.5) { const [x, y] = this.path.nearestFree(q.x + u.spot[0], q.y + u.spot[1]); u.ord = { k: 'move', x, y }; u.path = null; q.seen = now; }
+    return !u.ord;
+  }
+  // Кого трогает подмога: людей возле места драки, а рабочих — только если они сами дерутся
+  wanted(u, t) { const q = u.squad; return !t.s && Math.hypot(t.x - q.x, t.y - q.y) < SWAT.scene && (t.role !== 'worker' || t.ord?.k === 'attack' || t.id === u.ord?.t); }
+  // --- рабочие защищают здание ---
+  // Бьют здание — все рабочие рядом бросают дела и бьют обидчика, потом возвращаются к делу. Кому игрок уже после начала нападения приказал что-то сам, того не трогаем.
+  defend(b, by) {
+    const r = this.raid[b.o], now = this.tick; if (now - r.last > GUARD.over / DT) r.from = now; r.last = now;
+    if (r.at > now || !this.ents.has(by.id) || by.ghost || by.kind !== 'unit') return; r.at = now + 5; // не чаще четырёх раз в секунду
+    for (const u of this.all('unit')) {
+      if (u.o !== b.o || u.role !== 'worker' || u.ghost || u.charmed || u.told >= r.from || u.ord && u.ord.k !== 'gather' && u.ord.k !== 'build' || this.distPlace(u, b) > GUARD.near) continue;
+      u.ord = { k: 'attack', t: by.id, auto: true, hx: u.x, hy: u.y, guard: [b.cx, b.cy], job: u.ord }; u.path = null;
+    }
+  }
+  // Отбились — назад к прежнему делу
+  relieve(u) {
+    const j = u.ord.job; u.ord = null; u.path = null; u.rest = 0;
+    if (j?.k === 'build') { u.ord = { ...j, at: false, spot: null }; return; }
+    if (j?.k === 'gather') this.orderGather(u, j.t); // не вышло — через секунду сам найдёт, где добывать
+  }
   // --- бой ---
-  hostile(u, t) { return !!t && t.hp > 0 && t.o !== NONE && (u.charmed ? t.o === u.o && t !== u : t.o !== u.o); }
+  hostile(u, t) { return !!t && t.hp > 0 && t.o !== NONE && !DEF[t.type].proof && (u.charmed ? t.o === u.o && t !== u : t.o !== u.o); }
   gap(u, t) { return t.s ? this.distPlace(u, t) : Math.max(0, Math.hypot(t.x - u.x, t.y - u.y) - .5); }
   acquire(u, r) {
     let best = null, bd = r;
     for (const t of this.ents.values()) {
-      if (!this.hostile(u, t) || t.charmed || u.charmed && t.s || u.post && !u.charmed && !this.within(u, t)) continue;
+      if (!this.hostile(u, t) || t.charmed || u.charmed && t.s || u.post && !u.charmed && !this.within(u, t) || u.squad && !u.charmed && !this.wanted(u, t)) continue;
       if (this.strolls(t) && !u.charmed && u.ord?.k !== 'amove' && !u.ord?.back) continue; // без приказа «В атаку» мирных местных не трогаем
-      const d = this.gap(u, t) + (t.s ? 3 : t.role === 'worker' ? 1 : 0); // сначала бойцы, потом рабочие, потом дома
+      if (t.limp?.slip && !u.charmed) continue;
+      const d = this.gap(u, t) + (t.s ? 3 : t.limp ? 4 : t.role === 'worker' ? 1 : 0); // сначала бойцы, потом рабочие, потом дома, раненый мент — только если он совсем рядом
       if (d < bd) { bd = d; best = t; }
     }
     return best;
   }
   stepAttack(u, o) {
     const t = this.ents.get(o.t), d = DEF[u.type];
+    if (o.guard && (!this.hostile(u, t) || t.s || !this.sees(u.o, t) || Math.hypot(t.x - o.guard[0], t.y - o.guard[1]) > GUARD.leash)) { // этот готов или убежал: есть ли у здания ещё кто-то
+      const n = this.acquire(u, AGGRO); if (n && !n.s && n !== t && Math.hypot(n.x - o.guard[0], n.y - o.guard[1]) < GUARD.leash) { o.t = n.id; o.miss = 0; u.path = null; } else this.relieve(u);
+      return;
+    }
     if (!this.hostile(u, t) || t.charmed && o.auto) {
       const n = this.acquire(u, AGGRO);
       u.path = null;
@@ -686,14 +802,14 @@ export class Sim {
       return;
     }
     // догоняем; если увели слишком далеко от поста — возвращаемся
-    if (o.auto && !o.back && Math.hypot(u.x - o.hx, u.y - o.hy) > 13) { u.ord = { k: 'move', x: o.hx, y: o.hy }; u.path = null; return; }
+    if (o.auto && !o.back && !o.guard && Math.hypot(u.x - o.hx, u.y - o.hy) > 13) { u.ord = { k: 'move', x: o.hx, y: o.hy }; u.path = null; return; }
     if (o.auto && t.s && this.tick % 20 === u.id % 20) { const n = this.acquire(u, 5); if (n && !n.s) { o.t = n.id; u.path = null; return; } }
     if (!u.path || !t.s && this.tick % 10 === u.id % 10 && Math.hypot(t.x - o.lx, t.y - o.ly) > .8) {
       if (t.s && u.role !== 'ranged') { const p = o.spot = this.buildSpot(u, t); if (p) this.goPoint(u, p[0], p[1]); else this.goPlace(u, t); }
       else if (t.s) this.goPlace(u, t);
       else { this.goPoint(u, t.x, t.y); o.lx = t.x; o.ly = t.y; }
     }
-    if (this.walk(u)) { u.path = null; if ((o.miss = (o.miss || 0) + 1) > 30) u.ord = o.back || null; }
+    if (this.walk(u)) { u.path = null; if ((o.miss = (o.miss || 0) + 1) > 30) { if (o.guard) this.relieve(u); else u.ord = o.back || null; } }
   }
   power(u) { return u.ghost ? 0 : DEF[u.type].dmg * (u.weak > this.tick ? .5 : 1); }
   strike(u, t) {
@@ -703,7 +819,7 @@ export class Sim {
   }
   shoot(u, t) {
     if (t.post) this.provoke(t, u); // видят замах и бегут, не дожидаясь, пока долетит
-    const x = t.s ? t.cx : t.x, y = t.s ? t.cy : t.y, n = Math.max(5, Math.round(Math.hypot(x - u.x, y - u.y) / 11 / DT)) + 4;
+    const x = t.s ? t.cx : t.x, y = t.s ? t.cy : t.y, n = u.type === 'swat' ? 6 : Math.max(5, Math.round(Math.hypot(x - u.x, y - u.y) / 11 / DT)) + 4; // пуля долетает почти сразу
     let card = -1;
     if (u.type === 'goth_ranged') {
       const r = Math.random(); card = r < .4 ? 0 : r < .7 ? 1 : r < .85 ? 2 : 3;
@@ -737,16 +853,19 @@ export class Sim {
     this.hurt(t, p.dmg, p.u);
   }
   hurt(t, dmg, by) {
-    if (t.hp <= 0 || !dmg) return;
+    if (t.hp <= 0 || !dmg || DEF[t.type].proof) return;
     t.hp -= t.ghost ? dmg * 2 : dmg;
+    if (t.squad && by.o < NONE) (t.squad.hit ||= new Set()).add(by.o);
     if (t.o < NONE && by.o !== t.o && this.tick - this.alarm[t.o] > 300) this.say(t.o, 'На вас напали!', t.s ? t.cx : t.x, t.s ? t.cy : t.y);
     if (t.o < NONE && by.o !== t.o) this.alarm[t.o] = this.tick;
-    if (by.o !== t.o && !t.ghost && by.type !== 'cop' && by.type !== 'ded') this.noise(t, by, !!t.s); // драки самой полиции других патрулей не зовут
+    if (by.o !== t.o && !t.ghost && by.type !== 'cop' && by.type !== 'swat' && by.type !== 'ded') this.noise(t, by, !!t.s); // драки самой полиции других патрулей не зовут
     if (t.post) this.provoke(t, by); // напарник узнаёт, даже если первого убили сразу
     if (t.hp <= 0) {
       if (t.loot && by.o < NONE) { this.food[by.o] += t.loot; this.fx.push([this.tick, 'z', +t.x.toFixed(1), +t.y.toFixed(1), by.o, t.loot]); }
       this.remove(t); return;
     }
+    if (t.s && t.o < NONE && by.o !== t.o) this.defend(t, by);
+    if (t.type === 'cop' && by.o < NONE) this.limp(t, by);
     if (t.post) return;
     if (!t.s && !t.ord && !t.charmed && this.hostile(t, by)) t.ord = { k: 'attack', t: by.id, auto: true, hx: t.x, hy: t.y };
   }
@@ -758,7 +877,7 @@ export class Sim {
   separate() {
     const us = [...this.all('unit')], rad = u => u.role === 'worker' ? .32 : .42;
     for (let i = 0; i < us.length; i++) for (let j = i + 1; j < us.length; j++) {
-      const a = us[i], b = us[j]; if (a.type === 'ded' || b.type === 'ded') continue;
+      const a = us[i], b = us[j]; if (a.type === 'ded' || b.type === 'ded' || a.type === 'bobik' || b.type === 'bobik') continue;
       // занятые делом стоят на местах, рабочие на маршруте друг друга не задерживают
       if (a.st === 2 || a.st === 3 || b.st === 2 || b.st === 3 || a.ord?.k === 'gather' || b.ord?.k === 'gather') continue;
       if (a.post && a.post === b.post && this.strolls(a) && this.strolls(b)) continue; // на медленном шаге толчок сильнее ходьбы: напарники застряли бы
@@ -780,7 +899,7 @@ export class Sim {
     for (const b of [...this.all('building')]) this.stepBuilding(b);
     if (this.tick % 4 === 0) this.stepFog();
     if (this.tick % 20 === 0) this.stepLost();
-    this.separate(); this.stepTram(); this.stepBonus();
+    this.separate(); this.stepTram(); this.stepSquad(); this.stepBonus();
     for (const o of this.players) if (!this.out[o] && !this.count('building', o)) this.knock(o, 1); // без зданий — проигрыш
   }
   // Игрок выбыл: why 1 — снесли все здания, 2 — сдался, 3 — отключился. Последний оставшийся побеждает, а если остались двое и больше, партия идёт дальше без него
@@ -793,7 +912,7 @@ export class Sim {
     for (const m of this.mem) for (const [id, q] of m) if (q[2] === o) m.delete(id); // не помним домов, которых точно нет
     for (const p of this.players) if (p !== o) this.say(p, `${this.names[o]} ${['', 'теряет все здания и выбывает', 'сдаётся', 'отключается и выбывает'][why]}. Осталось игроков: ${left.length}`);
   }
-  mask(u) { const t = this.tick; return (u.stun > t ? FX.stun : 0) | (u.slow > t ? FX.slow : 0) | (u.weak > t ? FX.weak : 0) | (u.charm > t ? FX.charm : 0) | (u.rush ? FX.rush : 0) | (u.ghost ? FX.ghost : 0) | (this.ambles(u) ? FX.stroll : 0); }
+  mask(u) { const t = this.tick; return (u.stun > t ? FX.stun : 0) | (u.slow > t ? FX.slow : 0) | (u.weak > t ? FX.weak : 0) | (u.charm > t ? FX.charm : 0) | (u.rush ? FX.rush : 0) | (u.ghost ? FX.ghost : 0) | (this.ambles(u) ? FX.stroll : 0) | (u.limp ? FX.limp : 0); }
 
   // Куда юнит идёт по делу: номер здания или свалки, со знаком минус — на стройку
   target(u) {

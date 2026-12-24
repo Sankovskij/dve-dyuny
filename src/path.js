@@ -94,3 +94,21 @@ export class Pather {
     return out;
   }
 }
+// Путь для машины: по дороге охотнее, чем по траве, и подальше от стен. slow пересчитывает survey перед каждой поездкой, потому что здания появляются и исчезают.
+export class Driver extends Pather {
+  survey(grid, rail) {
+    const { N, blocked } = this;
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const c = y * N + x; let wall = false;
+      for (let j = -1; j <= 1 && !wall; j++) for (let i = -1; i <= 1; i++) if (x + i >= 0 && y + j >= 0 && x + i < N && y + j < N && blocked[c + j * N + i]) { wall = true; break; }
+      this.slow[c] = (grid[c] === 3 ? 0 : 1) + (wall ? 3 : 0) + (rail[c] && grid[c] !== 3 ? 2 : 0);
+    }
+  }
+  // срезать можно, только если по пути не станет хуже
+  clear(x0, y0, x1, y1) {
+    if (!super.clear(x0, y0, x1, y1)) return false;
+    const at = (x, y) => this.slow[(y | 0) * this.N + (x | 0)], max = Math.max(at(x0, y0), at(x1, y1)), n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) * 3);
+    for (let i = 1; i < n; i++) if (at(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n) > max) return false;
+    return true;
+  }
+}

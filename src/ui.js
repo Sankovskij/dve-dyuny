@@ -54,6 +54,7 @@ export class UI {
     for (const e of view.list) {
       if (e.kind === 'bonus') { const q = 6 + Math.sin(performance.now() / 200) * 1.5; c.fillStyle = '#35191a'; c.beginPath(); c.arc(e.x * k, e.y * k, q + 2, 0, 7); c.fill(); c.fillStyle = '#ff7a2c'; c.beginPath(); c.arc(e.x * k, e.y * k, q, 0, 7); c.fill(); continue; }
       c.fillStyle = e.o === NONE ? '#ffd24a' : TEAM_CSS[e.o];
+      if (e.type === 'bobik') { c.fillStyle = performance.now() % 500 < 250 ? '#2f6bff' : '#cfdcff'; c.fillRect(e.x * k - 6, e.y * k - 6, 12, 12); continue; } // мигалку видно и на миникарте
       if (e.s) c.fillRect(e.x * k, e.y * k, e.s * k, e.s * k); else c.fillRect(e.x * k - 2.5, e.y * k - 2.5, 5, 5);
     }
     const now = performance.now(); // над зданиями, которые бьют, мигает красный кружок
@@ -141,6 +142,8 @@ export class UI {
   status(e) {
     if (e.kind === 'unit' && e.fx & FX.stun) return 'Оглушён';
     if (e.kind === 'unit' && e.fx & FX.charm) return 'Одурманен, бьёт своих';
+    if (e.kind === 'unit' && e.st === 5) return 'Звонит, вызывает подмогу! Ударьте, и звонок сорвётся';
+    if (e.kind === 'unit' && e.fx & FX.limp) return 'Ранен. Уйдёт — позвонит и вызовет подмогу';
     if (e.role === 'local' && e.st !== 4) return DEF[e.type].hint;
     if (e.kind === 'unit' && e.st === 4) return 'Дерётся';
     if (e.kind === 'unit') return e.st === 3 ? 'Строит' : e.st === 2 ? 'Набирает добычу' : e.carry ? 'Несёт добычу' : e.st === 1 ? 'Идёт' : 'Ждёт приказа';
