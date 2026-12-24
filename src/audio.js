@@ -19,13 +19,12 @@ const pickOne = (l, last) => l.length < 2 ? l[0] : (l = l.filter(x => x !== last
 
 export class Sound {
   constructor() {
-    this.set = { sfx: .8, music: .6, only: false };
-    try { const s = JSON.parse(localStorage.sound); for (const k of ['sfx', 'music']) if (s[k] >= 0 && s[k] <= 1) this.set[k] = s[k]; this.set.only = s.only === true; } catch {}
+    this.set = { sfx: .8, music: .6 };
+    try { const s = JSON.parse(localStorage.sound); for (const k of ['sfx', 'music']) if (s[k] >= 0 && s[k] <= 1) this.set[k] = s[k]; } catch {}
     this.bytes = {}; this.bufs = new Map(); this.last = {}; this.at = {}; this.live = new Set(); this.loops = {}; this.queue = []; this.seen = null; this.where = 'menu'; this.fac = null; this.music = new Music(this);
     const go = () => this.unlock(); for (const e of ['pointerdown', 'keydown']) addEventListener(e, go, { capture: true });
   }
   get empty() { return !Object.keys(SOUNDS.list).length && !SOUNDS.music.play.length && !SOUNDS.music.menu.length; }
-  get voiced() { return Object.keys(SOUNDS.list).some(k => k.startsWith('sys.')); }
   // Браузер разрешает звук только после первого щелчка или клавиши
   unlock() {
     if (!this.ctx) {
@@ -36,7 +35,7 @@ export class Sound {
     }
     if (this.ctx.state === 'suspended') this.ctx.resume(); this.music.kick();
   }
-  change(d) { Object.assign(this.set, d); try { localStorage.sound = JSON.stringify(this.set); } catch {} if (this.set.only) this.hush(); this.apply(); }
+  change(d) { Object.assign(this.set, d); try { localStorage.sound = JSON.stringify(this.set); } catch {} this.apply(); }
   apply() { if (this.ctx) this.out.gain.setTargetAtTime(this.set.sfx ** 2, this.ctx.currentTime, .03); this.music.level(); }
   hush() { for (const s of [...this.live]) if (!s.sys) s.stop(); for (const k in this.loops) this.loop(k, null); }
 
@@ -63,7 +62,7 @@ export class Sound {
   // --- проиграть ---
   // o: x, y — место на карте (дальше от камеры тише), vol, gap — не чаще, чем раз в столько секунд, text — запись именно этой реплики
   play(id, o = {}) {
-    const sys = id.startsWith('sys.'), l = SOUNDS.list[id]; if (!l || !this.ctx || this.ctx.state !== 'running' || this.set.only && !sys || !this.set.sfx) return null;
+    const sys = id.startsWith('sys.'), l = SOUNDS.list[id]; if (!l || !this.ctx || this.ctx.state !== 'running' || !this.set.sfx) return null;
     const now = this.ctx.currentTime, fight = FIGHT.has(id); if (now - (this.at[id] ?? -99) < (o.gap ?? (fight ? BRAWL.again : .07)) || fight && this.crowded(id, now)) return null;
     const pos = o.x === undefined ? { v: 1, p: 0 } : this.spot(o.x, o.y); if (pos.v < .03 || !sys && this.live.size >= MAX) return null;
     const v = o.text ? l.find(q => q[6] === o.text) : pickOne(l, this.last[id]); if (!v || !this.bytes[v[0]]) return null;
@@ -138,7 +137,7 @@ export class Sound {
         if (e.kind === 'unit' && e.fx & FX.stun && !was.stun && ded && Math.hypot(ded.x - e.x, ded.y - e.y) < 3) this.play('fx.thud', { x: e.x, y: e.y });
       }
     }
-    this.seen = seen; if (this.set.only) return;
+    this.seen = seen;
     for (const f of fx) {
       if (f[1] === 'h') { let b = null, bd = 2.2; for (const e of list) if (e.kind === 'unit' && e.st === 4) { const d = Math.hypot(e.x - f[2], e.y - f[3]); if (d < bd && DEF[e.type].range < 2) { bd = d; b = e; } } this.play('fx.' + (HIT[b?.type] || 'punch'), { x: f[2], y: f[3] }); }
       else if (f[1] === 's') { const type = TYPES[f[2]]; this.play('fx.' + (THROW[type] || 'throw'), { x: f[5], y: f[6], vol: .7 }); const l = LAND[type]; if (l) setTimeout(() => this.play('fx.' + l, { x: f[5], y: f[6] }), f[7] * 50); }

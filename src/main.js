@@ -379,8 +379,6 @@ function settings(snd) {
   const box = $('#setbox'), pct = v => Math.round(v * 100);
   const draw = () => {
     for (const k of ['sfx', 'music']) { $('#v' + k).value = pct(snd.set[k]); $(`#v${k}+output`).textContent = snd.set[k] ? pct(snd.set[k]) + '%' : 'выкл.'; }
-    for (const b of $('#vmode').children) b.setAttribute('aria-pressed', (b.dataset.m === 'sys') === snd.set.only);
-    $('#vhint').textContent = snd.empty ? 'Звуков в этой версии игры пока нет, настройки сохранятся.' : snd.set.only && !snd.voiced ? 'Системные голоса ещё не записаны, поэтому пока слышна только музыка.' : snd.set.only ? 'Слышны только объявления: на вас напали, едет подмога, появился дошик. Музыка играет.' : 'Слышно всё: голоса, драки, трамвай и объявления.';
   };
   const show = v => { box.hidden = !v; $('#gear').setAttribute('aria-expanded', v); if (v) draw(); };
   $('#gear').onclick = () => { show(box.hidden); $('#gear').blur(); };
@@ -389,7 +387,6 @@ function settings(snd) {
   addEventListener('keydown', e => { if (e.code === 'Escape' && !box.hidden) { show(false); e.stopImmediatePropagation(); } }, { capture: true });
   for (const k of ['sfx', 'music']) $('#v' + k).oninput = e => { snd.change({ [k]: e.target.value / 100 }); draw(); };
   $('#vsfx').onchange = () => { if (!snd.play('fx.click', { gap: 0 })) snd.sys('alarm'); }; // отпустили — слышно, насколько громко
-  for (const b of $('#vmode').children) b.onclick = () => { snd.change({ only: b.dataset.m === 'sys' }); draw(); };
   document.addEventListener('click', e => { if (e.target.closest?.('button') && !e.target.closest('#acts')) snd.play('fx.click', { vol: .5 }); });
 }
 

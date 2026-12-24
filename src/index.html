@@ -42,7 +42,6 @@ h1{font-size:clamp(52px,6.6vw,80px);line-height:.88;margin:0 0 14px;font-weight:
 #full{position:fixed;top:10px;right:12px;width:44px;height:44px;border:0;border-radius:6px;background:var(--bg);display:grid;place-items:center;z-index:5}#full:hover{background:#66342c}
 #gear{position:fixed;top:10px;right:64px;width:44px;height:44px;border:0;border-radius:6px;background:var(--bg);display:grid;place-items:center;z-index:5}#gear:hover{background:#66342c}
 #setbox>div{width:min(460px,100%)}#setbox label{display:grid;grid-template-columns:84px 1fr 54px;gap:14px;align-items:center;min-height:44px;font-size:20px}#setbox input{accent-color:var(--hot);width:100%;height:32px;margin:0}#setbox output{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
-#vmode{display:grid;grid-template-columns:1fr 1fr;gap:8px}#vmode button{border:3px solid transparent;border-radius:8px;background:var(--bg2);padding:9px 8px;font-size:19px;font-weight:700}#vmode button:hover{background:#66342c}#vmode button[aria-pressed=true]{border-color:var(--hot);background:#66342c}#vhint{color:var(--dim);min-height:2.8em}
 #full .b,#full.on .a{display:none}#full.on .b{display:inline}
 #curi{width:30px;height:30px;margin:-4px 0 -4px -6px}.modal p{margin:0}#info .hp{color:var(--ink);font-size:15px}
 #hud{position:fixed;inset:0;pointer-events:none}#hud button,#mini,.panel{pointer-events:auto}
@@ -121,8 +120,6 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:7px 18px;margin:0}dt{font-wei
   <h2>Настройки</h2>
   <div><label for="vsfx">Звуки<input type="range" id="vsfx" min="0" max="100" step="5"><output></output></label>
   <label for="vmusic">Музыка<input type="range" id="vmusic" min="0" max="100" step="5"><output></output></label></div>
-  <div id="vmode" role="group" aria-label="Какие звуки слышны"><button type="button" data-m="all">Все звуки</button><button type="button" data-m="sys">Только системные</button></div>
-  <p id="vhint"></p>
   <button class="btn">Готово</button>
 </div></div>
 
