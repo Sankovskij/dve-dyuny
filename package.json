@@ -1,0 +1,15 @@
+{
+  "name": "dve-dyuny",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node test/sim.test.mjs",
+    "serve": "node serve.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "peerjs": "^1.5.5",
+    "three": "^0.188.0"
+  }
+}

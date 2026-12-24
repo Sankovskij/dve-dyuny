@@ -1,0 +1,264 @@
+import { Renderer } from './render.js';
+import { UI } from './ui.js';
+import { View } from './view.js';
+import { Sim } from './sim.js';
+import { genMap } from './map.js';
+import { DEF, TICK, canPlace } from './defs.js';
+import { HostLink, GuestLink, cleanCode } from './net.js';
+
+const $ = s => document.querySelector(s);
+const MAC = /Mac/.test(navigator.platform);
+
+// Часы в отдельном потоке: игра не замирает, когда создатель сессии свернул окно.
+function clock(fn) {
+  try {
+    const w = new Worker(URL.createObjectURL(new Blob([`setInterval(()=>postMessage(0),${TICK / 2})`], { type: 'text/javascript' })));
+    w.onmessage = fn; w.onerror = () => setInterval(fn, TICK / 2);
+  } catch { setInterval(fn, TICK / 2); }
+}
+
+class Game {
+  constructor() {
+    this.r = new Renderer($('#c')); this.sel = []; this.groups = {}; this.keys = new Set(); this.mouse = { x: innerWidth / 2, y: innerHeight / 2, in: false };
+    this.me = 0; this.mode = 'lobby';
+    this.host(new Sim(genMap((Math.random() * 1e9) | 0))); // за меню живёт настоящая карта
+    this.r.moveCam(20, 20); this.r.dist = 27;
+    this.ui = new UI(this); this.ui.setMap(this.map);
+    this.input();
+    this.next = performance.now(); this.beat = 0;
+    clock(() => this.tick());
+    this.prev = performance.now();
+    const loop = () => { requestAnimationFrame(loop); this.frame(); }; loop();
+  }
+  // --- запуск ---
+  host(sim) { this.sim = sim; this.map = sim.map; this.view = new View(TICK * 1.5); this.r.setMap(this.map); this.view.push(sim.snapshot(), performance.now()); }
+  enter(me, mode) {
+    this.me = me; this.mode = mode; this.sel = []; this.groups = {}; this.place = null;
+    this.ui.setMap(this.map); $('#lobby').hidden = true; $('#hud').hidden = false; $('#wait').hidden = true;
+    this.next = performance.now(); this.home(); this.r.dist = 32;
+    $('#side').textContent = me ? 'Вы за красных' : 'Вы за синих'; $('#side').dataset.o = me;
+    this.ui.toast('Рабочие уже собирают ягоды. Выделите их и нажмите R, чтобы поставить ферму');
+  }
+  home() { const [x, y] = this.map.starts[this.me]; this.r.moveCam(x + 2, y + 3); }
+  startHost(link) {
+    this.link = link; let begun = false;
+    link.on.join = () => {
+      if (!begun) { begun = true; this.host(new Sim(genMap((Math.random() * 1e9) | 0))); this.enter(0, 'host'); }
+      else this.ui.toast('Соперник вернулся');
+      const m = this.map;
+      link.send({ k: 'i', N: m.N, seed: m.seed, grid: Array.from(m.grid).join(''), starts: m.starts });
+      link.send(this.sim.snapshot()); this.pause(null);
+    };
+    link.on.msg = m => { if (m.k === 'c') this.sim.command(1, m.d); };
+    link.on.lost = () => this.pause(`Соперник отключился. Игра на паузе, он может вернуться по коду ${link.code}`);
+  }
+  startGuest(link) {
+    this.link = link; this.sim = null;
+    link.on.msg = m => {
+      if (m.k === 'i') { this.map = { N: m.N, seed: m.seed, grid: Uint8Array.from(m.grid, Number), starts: m.starts }; this.view = new View(170); this.r.setMap(this.map); this.enter(1, 'guest'); this.pause(null); }
+      else if (m.k === 's') this.view.push(m, performance.now());
+      else if (m.k === 'e') this.ui.toast(m.m);
+      else if (m.k === 'full') { this.full = true; }
+    };
+    link.on.lost = () => {
+      if (this.mode !== 'guest') return lobbyError(this.full ? 'В этой сессии уже играют двое.' : 'Связь прервалась. Попробуйте ещё раз.');
+      this.pause('Связь с создателем игры потеряна', async () => {
+        this.pause('Подключаемся снова…');
+        const l = new GuestLink();
+        try { await l.join(link.code); link.close(); this.startGuest(l); } catch (e) { l.close(); this.pause(e.message, link.on.lost); }
+      });
+    };
+  }
+  pause(text, retry) {
+    this.paused = !!text; $('#wait').hidden = !text; $('#waittext').textContent = text || '';
+    const b = $('#retry'); b.hidden = !retry; b.onclick = retry || null; b.textContent = 'Подключиться снова';
+  }
+  askQuit() { $('#quitbox').hidden = false; }
+
+  tick() {
+    const now = performance.now();
+    if (this.sim) {
+      if (this.paused) this.next = now + TICK;
+      if (now - this.next > 1000) this.next = now - 1000;
+      while (this.next <= now) {
+        this.sim.step(); this.next += TICK;
+        if (this.mode !== 'lobby') for (const [o, m] of this.sim.events) if (o === this.me) this.ui.toast(m); else this.link?.send({ k: 'e', m });
+        this.sim.events.length = 0;
+        const s = this.sim.snapshot();
+        if (this.mode === 'host' && this.sim.tick % 2 === 0) this.link.sendSoft(s);
+        this.view.push(s, now);
+      }
+    }
+    if (now - this.beat > 1000) { this.beat = now; this.link?.beat(); $('#ping').textContent = this.mode === 'solo' ? 'Тренировка' : this.link?.open ? `Связь ${this.link.ping} мс` : 'Нет связи'; }
+  }
+  send(d) { if (this.mode === 'guest') this.link.send({ k: 'c', d }); else this.sim?.command(this.me, d); }
+
+  // --- выделение и приказы ---
+  select(l) { this.sel = l; this.place = null; }
+  own(kind) { return this.sel.filter(e => e.o === this.me && (!kind || e.kind === kind)); }
+  orderAt(x, y, t) {
+    const us = this.own('unit'), ids = us.map(e => e.id), b = this.own('building');
+    if (us.length) {
+      const ws = us.some(e => e.type === 'worker');
+      if (ws && t && (t.type === 'berries' || t.type === 'farm' && t.o === this.me && t.prog >= 100)) { this.send({ c: 'gather', ids, t: t.id }); this.r.mark(t.x + t.s / 2, t.y + t.s / 2, 0xffe27a); }
+      else if (ws && t?.kind === 'building' && t.o === this.me && t.prog < 100) { this.send({ c: 'help', ids, t: t.id }); this.r.mark(t.x + t.s / 2, t.y + t.s / 2, 0xffe27a); }
+      else if (t?.type === 'town' && t.o === this.me && us.some(e => e.carry)) { this.send({ c: 'return', ids }); this.r.mark(t.x + 1.5, t.y + 1.5, 0xffe27a); }
+      else { this.send({ c: 'move', ids, x, y }); this.r.mark(x, y, 0x8dff7a); }
+    } else if (b.length === 1 && DEF[b[0].type].trains.length) {
+      this.send({ c: 'rally', t: b[0].id, x, y, f: t?.id }); this.r.mark(x, y, 0xffd27a);
+    }
+  }
+  startPlace(type) {
+    if (this.view.food[this.me] < DEF[type].cost) return this.ui.toast('Не хватает еды');
+    this.place = { type };
+  }
+  placeSpot() {
+    const g = this.r.ground(this.mouse.x, this.mouse.y); if (!g) return null;
+    const { type } = this.place, s = DEF[type].size, x = Math.round(g.x - s / 2), y = Math.round(g.z - s / 2), m = this.map;
+    const ok = canPlace(type, x, y, m.N, m.grid, (i, j) => this.view.list.some(e => e.s && i >= e.x && j >= e.y && i < e.x + e.s && j < e.y + e.s));
+    return { x, y, ok, s };
+  }
+  nextIdle() {
+    const l = this.view.list.filter(e => e.o === this.me && e.type === 'worker' && !e.busy); if (!l.length) return;
+    const e = l[(this.ii = (this.ii ?? -1) + 1) % l.length]; this.select([e]); this.r.moveCam(e.x, e.y + 2);
+  }
+
+  input() {
+    const c = $('#c'), box = $('#box'), playing = () => this.mode !== 'lobby' && !this.paused;
+    addEventListener('contextmenu', e => { if (e.target.tagName !== 'INPUT') e.preventDefault(); });
+    addEventListener('pointermove', e => { this.mouse.x = e.clientX; this.mouse.y = e.clientY; this.mouse.in = true; });
+    document.addEventListener('pointerleave', () => { this.mouse.in = false; });
+    addEventListener('blur', () => { this.keys.clear(); this.mouse.in = false; });
+    let drag = null, pan = null;
+    c.addEventListener('pointerdown', e => {
+      if (!playing()) return;
+      document.activeElement?.blur?.();
+      this.mouse.x = e.clientX; this.mouse.y = e.clientY;
+      if (e.button === 1) { e.preventDefault(); pan = this.r.ground(e.clientX, e.clientY); c.setPointerCapture(e.pointerId); return; }
+      const right = e.button === 2 || MAC && e.ctrlKey;
+      if (right) {
+        if (this.place) { this.place = null; return; }
+        const g = this.r.ground(e.clientX, e.clientY); if (g) this.orderAt(g.x, g.z, this.r.pick(e.clientX, e.clientY, this.view.list));
+        return;
+      }
+      if (e.button) return;
+      if (this.place) {
+        const p = this.placeSpot(); if (!p) return;
+        if (!p.ok) return this.ui.toast('Здесь строить нельзя');
+        const ids = this.own('unit').filter(u => u.type === 'worker').map(u => u.id);
+        this.send({ c: 'build', ids, b: this.place.type, x: p.x, y: p.y });
+        if (!e.shiftKey) this.place = null;
+        return;
+      }
+      drag = { x: e.clientX, y: e.clientY, on: false }; c.setPointerCapture(e.pointerId);
+    });
+    c.addEventListener('pointermove', e => {
+      if (pan) { const g = this.r.ground(e.clientX, e.clientY); if (g) { this.r.moveCam(this.r.look.x + pan.x - g.x, this.r.look.z + pan.z - g.z); this.r.placeCam(); } return; }
+      if (!drag) return;
+      if (!drag.on && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6) drag.on = true;
+      if (drag.on) { box.hidden = false; Object.assign(box.style, { left: Math.min(e.clientX, drag.x) + 'px', top: Math.min(e.clientY, drag.y) + 'px', width: Math.abs(e.clientX - drag.x) + 'px', height: Math.abs(e.clientY - drag.y) + 'px' }); }
+    });
+    c.addEventListener('pointercancel', () => { drag = pan = null; box.hidden = true; });
+    c.addEventListener('pointerup', e => {
+      if (e.button === 1) { pan = null; return; }
+      if (!drag) return;
+      const d = drag; drag = null; box.hidden = true;
+      const add = e.shiftKey ? this.own('unit') : [];
+      let got;
+      if (d.on) {
+        const x0 = Math.min(d.x, e.clientX), x1 = Math.max(d.x, e.clientX), y0 = Math.min(d.y, e.clientY), y1 = Math.max(d.y, e.clientY);
+        got = this.view.list.filter(u => { if (u.kind !== 'unit' || u.o !== this.me) return false; const p = this.r.screen(u.x, .5, u.y); return p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1; });
+      } else {
+        const t = this.r.pick(e.clientX, e.clientY, this.view.list), now = performance.now();
+        if (t && t.kind === 'unit' && t.o === this.me && this.lastClick?.id === t.id && now - this.lastClick.t < 350)
+          got = this.view.list.filter(u => { if (u.type !== t.type || u.o !== this.me) return false; const p = this.r.screen(u.x, .5, u.y); return p.x > 0 && p.y > 0 && p.x < this.r.w && p.y < this.r.h; });
+        else got = t ? [t] : [];
+        this.lastClick = t && { id: t.id, t: now };
+        if (add.length && t && add.includes(t)) return this.select(add.filter(u => u !== t));
+      }
+      this.select(add.length && got.every(u => u.kind === 'unit' && u.o === this.me) ? [...new Set([...add, ...got])] : got);
+    });
+    c.addEventListener('wheel', e => { e.preventDefault(); if (this.mode !== 'lobby') this.r.zoom(Math.exp(Math.max(-60, Math.min(60, e.deltaY * (e.deltaMode ? 20 : 1))) * (e.ctrlKey ? .01 : .0022))); }, { passive: false });
+    addEventListener('wheel', e => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+    addEventListener('keydown', e => {
+      if (!playing() || e.target.tagName === 'INPUT' || e.metaKey || e.ctrlKey || e.altKey) return;
+      this.keys.add(e.code);
+      const dg = /^Digit([1-9])$/.exec(e.code);
+      if (e.code === 'Escape') { if (!$('#quitbox').hidden) $('#quitbox').hidden = true; else if (!$('#helpbox').hidden) this.ui.toggleHelp(false); else if (this.place) this.place = null; else this.select([]); }
+      else if (e.code === 'Space') { e.preventDefault(); this.home(); }
+      else if (e.code === 'KeyF') this.nextIdle();
+      else if (e.code === 'KeyH') this.ui.toggleHelp();
+      else if (dg) {
+        if (e.shiftKey) { this.groups[dg[1]] = this.own().map(u => u.id); this.ui.toast(`Отряд ${dg[1]} сохранён`); }
+        else { const l = (this.groups[dg[1]] || []).map(i => this.view.ents.get(i)).filter(Boolean); if (l.length) this.select(l); }
+      } else if (!e.repeat) this.ui.hotkey(e.code);
+      if (e.code.startsWith('Arrow')) e.preventDefault();
+    });
+    addEventListener('keyup', e => this.keys.delete(e.code));
+    addEventListener('beforeunload', e => { if (this.link?.open && !this.leaving) e.preventDefault(); });
+  }
+  scroll(dt) {
+    const k = this.keys, m = this.mouse, E = 10, edge = m.in && document.hasFocus();
+    let x = (k.has('ArrowRight') || k.has('KeyD')) - (k.has('ArrowLeft') || k.has('KeyA')), z = (k.has('ArrowDown') || k.has('KeyS')) - (k.has('ArrowUp') || k.has('KeyW'));
+    if (edge) { x ||= (m.x > innerWidth - E) - (m.x < E); z ||= (m.y > innerHeight - E) - (m.y < E); }
+    if (x || z) { const s = this.r.dist * .85 * dt / Math.hypot(x, z); this.r.moveCam(this.r.look.x + x * s, this.r.look.z + z * s); }
+  }
+  frame() {
+    const now = performance.now(), dt = Math.min(.1, (now - this.prev) / 1000), raw = (now - this.prev) / 1000; this.prev = now;
+    if (this.mode === 'lobby') { const a = now / 9000; this.r.moveCam(19 + Math.cos(a) * 4, 19 + Math.sin(a) * 3); } else if (!this.paused) this.scroll(dt);
+    const list = this.view.update(now);
+    this.sel = this.sel.map(e => this.view.ents.get(e.id)).filter(Boolean);
+    const r = this.r;
+    for (const t in r.ghost) r.ghost[t].visible = false;
+    if (this.place) {
+      if (!this.own('unit').some(u => u.type === 'worker')) this.place = null;
+      else { const p = this.placeSpot(); if (p) { const g = r.ghost[this.place.type], c = p.ok ? 0x8dff7a : 0xff5a4a; g.visible = true; g.position.set(p.x + p.s / 2, 0, p.y + p.s / 2); r.ghostMat.color.set(c); g.userData.plate.material.color.set(c); } }
+    }
+    const b = this.own('building'); r.flag.visible = b.length === 1 && !!b[0].rally; if (r.flag.visible) r.flag.position.set(b[0].rally[0], 0, b[0].rally[1]);
+    r.draw(list, new Set(this.sel.map(e => e.id)), dt, now, this.me);
+    if (raw > .2) r.acc = r.frames = 0;
+    if (this.mode !== 'lobby') {
+      for (const d of this.view.drops) if (d.o === this.me) this.ui.float(d.x, d.y, '+' + d.n);
+      this.ui.overlay(dt); this.ui.update(); if ((this.fn = (this.fn || 0) + 1) % 5 === 0) this.ui.minimap();
+      $('#c').style.cursor = this.place ? 'none' : 'default';
+    }
+    this.view.drops.length = 0;
+  }
+}
+
+// --- меню ---
+const show = id => { for (const s of document.querySelectorAll('#lobby section')) s.hidden = s.id !== id; };
+const err = $('#err');
+let pending = null;
+function lobbyError(m) { pending?.close(); pending = null; err.textContent = m; err.hidden = false; show('start'); }
+function boot() {
+  let g;
+  try { g = window.game = new Game(); }
+  catch (e) { console.error(e); show('start'); err.textContent = 'Не удалось включить 3D-графику. Обновите браузер или откройте игру в Chrome или Edge.'; err.hidden = false; for (const b of document.querySelectorAll('#start button')) b.disabled = true; return; }
+  $('#create').onclick = async () => {
+    err.hidden = true; show('busy'); $('#busytext').textContent = 'Создаём сессию…';
+    const l = pending = new HostLink(); g.startHost(l);
+    try { const code = await l.open_(); if (pending !== l) return; $('#code').textContent = code; show('created'); }
+    catch (e) { if (pending === l) lobbyError(e.message); }
+  };
+  $('#copy').onclick = async () => {
+    try { await navigator.clipboard.writeText($('#code').textContent); $('#copy').textContent = 'Скопировано'; }
+    catch { getSelection().selectAllChildren($('#code')); $('#copy').textContent = 'Код выделен, скопируйте его'; }
+    setTimeout(() => { $('#copy').textContent = 'Скопировать код'; }, 1800);
+  };
+  $('#joinform').onsubmit = async e => {
+    e.preventDefault(); const code = cleanCode($('#codein').value); err.hidden = true;
+    if (code.length !== 5) return lobbyError('В коде должно быть 5 латинских букв и цифр.');
+    show('busy'); $('#busytext').textContent = 'Подключаемся к сопернику…';
+    const l = pending = new GuestLink();
+    try { await l.join(code); if (pending !== l) return l.close(); g.startGuest(l); }
+    catch (x) { if (pending === l) lobbyError(x.message); }
+  };
+  $('#codein').oninput = e => { e.target.value = cleanCode(e.target.value); };
+  $('#solo').onclick = () => { g.host(new Sim(genMap((Math.random() * 1e9) | 0))); g.enter(0, 'solo'); };
+  for (const b of document.querySelectorAll('.back')) b.onclick = () => { pending?.close(); pending = null; g.link = null; show('start'); };
+  $('#stay').onclick = () => { $('#quitbox').hidden = true; };
+  for (const b of [$('#leave'), $('#waitquit')]) b.onclick = () => { g.leaving = true; g.link?.close(); location.reload(); };
+  show('start');
+}
+boot();

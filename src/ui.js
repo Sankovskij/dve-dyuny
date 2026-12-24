@@ -1,0 +1,131 @@
+import { DEF, BUILDABLE, UNIT_CAP, QUEUE_MAX } from './defs.js';
+import { TEAM_CSS } from './render.js';
+
+const $ = s => document.querySelector(s);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+export const KEYS = ['KeyQ', 'KeyE', 'KeyR'], KN = ['Q', 'E', 'R'];
+
+// Панели внизу и вверху экрана. Все действия уходят наружу через g.act(...)
+export class UI {
+  constructor(g) {
+    this.g = g; this.key = ''; this.floats = []; this.bars = [];
+    this.mm = $('#mini'); this.mc = this.mm.getContext('2d');
+    const at = e => { const r = this.mm.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * g.map.N, (e.clientY - r.top) / r.height * g.map.N]; };
+    this.mm.addEventListener('pointerdown', e => {
+      const [x, y] = at(e);
+      if (e.button === 2 || e.ctrlKey && e.button === 0) return g.orderAt(x, y, null);
+      if (e.button === 0) { this.mm.setPointerCapture(e.pointerId); this.mdrag = true; g.r.moveCam(x, y); }
+    });
+    this.mm.addEventListener('pointermove', e => { if (this.mdrag) g.r.moveCam(...at(e)); });
+    for (const n of ['pointerup', 'pointercancel']) this.mm.addEventListener(n, () => { this.mdrag = false; });
+    $('#idle').addEventListener('click', () => g.nextIdle());
+    $('#help').addEventListener('click', () => this.toggleHelp());
+    $('#helpbox button').addEventListener('click', () => this.toggleHelp(false));
+    $('#quit').addEventListener('click', () => g.askQuit());
+  }
+  toggleHelp(v) { const h = $('#helpbox'); h.hidden = v === undefined ? !h.hidden : !v; }
+  setMap(map) {
+    const c = this.base = document.createElement('canvas'); c.width = c.height = map.N;
+    const x = c.getContext('2d'), im = x.createImageData(map.N, map.N), pal = [[214, 164, 108], [134, 70, 50], [47, 160, 155]];
+    map.grid.forEach((v, i) => im.data.set([...pal[v], 255], i * 4)); x.putImageData(im, 0, 0);
+    this.key = '';
+  }
+  minimap() {
+    const { map, view, me, r } = this.g, c = this.mc, S = this.mm.width, k = S / map.N;
+    c.imageSmoothingEnabled = false; c.drawImage(this.base, 0, 0, S, S);
+    for (const e of view.list) {
+      c.fillStyle = e.o === 2 ? '#ff5fa8' : TEAM_CSS[e.o];
+      if (e.s) c.fillRect(e.x * k, e.y * k, e.s * k, e.s * k); else c.fillRect(e.x * k - 2.5, e.y * k - 2.5, 5, 5);
+    }
+    c.strokeStyle = '#fff'; c.lineWidth = 2; c.beginPath();
+    for (const [x, y] of [[0, 0], [r.w, 0], [r.w, r.h], [0, r.h]]) { const p = r.ground(x, y); if (p) c.lineTo(p.x * k, p.z * k); }
+    c.closePath(); c.stroke();
+  }
+  toast(m) {
+    const box = $('#toasts');
+    if (box.lastChild?.textContent === m) box.lastChild.remove();
+    const t = el('div', '', m); box.append(t); while (box.children.length > 3) box.firstChild.remove();
+    setTimeout(() => t.remove(), 4500);
+  }
+  float(x, y, text) {
+    const e = el('span', 'float', text); $('#over').append(e); this.floats.push({ e, x, y, t: 0 });
+  }
+  overlay(dt) {
+    const r = this.g.r;
+    this.floats = this.floats.filter(f => {
+      f.t += dt; if (f.t > 1.1) { f.e.remove(); return false; }
+      const p = r.screen(f.x, 1.6 + f.t, f.y); f.e.style.transform = `translate(${p.x}px,${p.y}px) translate(-50%,-50%)`; f.e.style.opacity = Math.min(1, (1.1 - f.t) * 3); return true;
+    });
+    let n = 0;
+    for (const e of this.g.view.list) if (e.kind === 'building' && (e.prog < 100 || e.q.length && e.o === this.g.me)) {
+      const p = r.screen(e.x + e.s / 2, e.prog < 100 ? 1.8 : DEF[e.type].size * .8 + .5, e.y + e.s / 2);
+      if (p.x < -60 || p.y < -60 || p.x > r.w + 60 || p.y > r.h) continue;
+      let b = this.bars[n]; if (!b) { b = this.bars[n] = el('div', 'bar'); b.append(el('i')); $('#over').append(b); } n++;
+      b.hidden = false; b.classList.toggle('train', e.prog >= 100);
+      b.style.transform = `translate(${p.x}px,${p.y}px) translate(-50%,-50%)`; b.firstChild.style.width = (e.prog < 100 ? e.prog : e.tp) + '%';
+    }
+    for (; n < this.bars.length; n++) this.bars[n].hidden = true;
+  }
+  icon(type, o) { const i = el('img'); i.src = this.g.r.icons[type + (o === 1 ? 1 : 0)]; i.alt = ''; i.draggable = false; return i; }
+
+  // Кнопки для выделенного: [{id, key, label, hint, cost, icon, run}]
+  actions() {
+    const { sel, me } = this.g, own = sel.filter(e => e.o === me), a = [];
+    if (own.some(e => e.type === 'worker')) BUILDABLE.forEach((t, i) => a.push({ k: KEYS[i], kn: KN[i], label: DEF[t].name, hint: DEF[t].hint, cost: DEF[t].cost, icon: t, run: () => this.g.startPlace(t) }));
+    if (own.some(e => e.kind === 'unit')) a.push({ k: 'KeyX', kn: 'X', label: 'Стоп', hint: 'Бросить текущее дело', run: () => this.g.send({ c: 'stop', ids: own.map(e => e.id) }) });
+    const b = own.length === 1 && own[0].kind === 'building' ? own[0] : null;
+    if (b) {
+      if (b.prog < 100) a.push({ k: 'KeyX', kn: 'X', label: 'Отменить стройку', hint: 'Вся еда вернётся', run: () => this.g.send({ c: 'cancel', t: b.id }) });
+      else {
+        DEF[b.type].trains.forEach((t, i) => a.push({ k: KEYS[i], kn: KN[i], label: DEF[t].name, hint: DEF[t].hint, cost: DEF[t].cost, icon: t, run: () => this.g.send({ c: 'train', t: b.id, u: t }) }));
+        if (b.q.length) a.push({ k: 'KeyX', kn: 'X', label: 'Отменить найм', hint: 'Последний в очереди', run: () => this.g.send({ c: 'cancel', t: b.id }) });
+      }
+    }
+    return a;
+  }
+  status(e) {
+    if (e.kind === 'unit') return e.st === 3 ? 'Строит' : e.st === 2 ? 'Собирает еду' : e.carry ? 'Несёт еду' : e.st === 1 ? 'Идёт' : 'Ждёт приказа';
+    if (e.kind === 'resource') return `Осталось еды: ${e.amount}. Рабочих: ${e.workers} из ${DEF[e.type].slots}`;
+    if (e.prog < 100) return `Строится: ${e.prog}%`;
+    if (e.type === 'farm') return `Рабочих: ${e.workers} из ${DEF.farm.slots}`;
+    return e.q.length ? `Нанимается: ${DEF[e.q[0]].name}` : DEF[e.type].hint;
+  }
+  update() {
+    const { sel, me, view } = this.g, food = view.food[me];
+    $('#food').textContent = food;
+    let n = 0, idle = 0;
+    for (const e of view.list) if (e.o === me && e.kind === 'unit') { n++; if (e.type === 'worker' && !e.busy) idle++; }
+    $('#pop').textContent = `${n} / ${UNIT_CAP}`;
+    $('#idle').hidden = !idle; $('#idlen').textContent = idle;
+
+    const one = sel.length === 1 ? sel[0] : null;
+    const key = sel.map(e => e.id).join() + '|' + (one?.kind === 'building' ? `${one.prog < 100}${one.q}` : '');
+    if (key !== this.key) {
+      this.key = key;
+      const info = $('#info'), acts = $('#acts'); info.replaceChildren(); acts.replaceChildren(); this.live = null;
+      if (one) {
+        const tx = el('div', 'tx'); tx.append(el('h2', '', DEF[one.type].name), this.live = el('p'));
+        const im = this.icon(one.type, one.o); im.className = 'big'; info.append(im, tx);
+        if (one.kind === 'building' && one.prog >= 100 && DEF[one.type].trains.length && one.o === me) {
+          const q = el('div', 'queue');
+          for (let i = 0; i < QUEUE_MAX; i++) { const s = el('div', 'slot'); if (one.q[i]) s.append(this.icon(one.q[i], me)); if (!i) s.append(this.prog = el('i')); q.append(s); }
+          tx.append(q);
+        }
+      } else if (sel.length) {
+        const by = new Map(); for (const e of sel) by.set(e.type, (by.get(e.type) || 0) + 1);
+        for (const [t, c] of by) { const b = el('button', 'grp'); b.append(this.icon(t, me), el('b', '', c), el('span', '', DEF[t].name)); b.onclick = () => this.g.select(this.g.sel.filter(e => e.type === t)); info.append(b); }
+      } else info.append(el('p', 'none', 'Щёлкните по рабочему или дому. Рамкой можно выделить сразу нескольких.'));
+      this.acts = this.actions();
+      for (const a of this.acts) {
+        const b = el('button', a.icon ? 'act' : 'act plain'); b.title = a.hint;
+        if (a.icon) b.append(this.icon(a.icon, me));
+        b.append(el('span', '', a.label)); if (a.cost) b.append(el('em', '', a.cost)); b.append(el('kbd', '', a.kn));
+        b.onclick = () => { a.run(); b.blur(); }; a.el = b; acts.append(b);
+      }
+    }
+    if (one && this.live) this.live.textContent = (one.o === 1 - me ? 'Соперник. ' : '') + this.status(one);
+    if (one?.q?.length && this.prog) this.prog.style.width = one.tp + '%';
+    for (const a of this.acts) if (a.cost) a.el.classList.toggle('poor', food < a.cost);
+  }
+  hotkey(code) { this.update(); const a = this.acts?.find(q => q.k === code); if (a) { a.run(); a.el.classList.add('hit'); setTimeout(() => a.el.classList.remove('hit'), 120); } return !!a; }
+}

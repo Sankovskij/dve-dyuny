@@ -1,0 +1,38 @@
+// Превращает редкие снимки в плавную картинку: показывает мир с небольшим запаздыванием и подмешивает два соседних снимка.
+import { DEF, TYPES, TICK } from './defs.js';
+
+export class View {
+  constructor(delay) { this.delay = delay; this.buf = []; this.off = null; this.ents = new Map(); this.list = []; this.food = [0, 0]; this.drops = []; }
+  push(s, now) {
+    s.at = s.t * TICK;
+    const o = s.at - now;
+    this.off = this.off === null || Math.abs(o - this.off) > 1500 ? o : this.off + (o - this.off) * .08;
+    s.map = new Map(s.e.map(a => [a[0], a]));
+    if (this.buf.length && s.t < this.buf.at(-1).t) this.buf.length = 0;
+    this.buf.push(s); if (this.buf.length > 30) this.buf.shift();
+    this.food = s.f; this.last = s;
+  }
+  update(now) {
+    const b = this.buf; if (!b.length) return this.list;
+    const t = now + this.off - this.delay;
+    while (b.length > 2 && b[1].at <= t) b.shift();
+    const A = b[0], B = b[1] || A, k = B === A ? 1 : Math.min(1, Math.max(0, (t - A.at) / (B.at - A.at)));
+    const list = [], ents = new Map();
+    for (const q of B.e) {
+      const type = TYPES[q[1]], d = DEF[type], e = this.ents.get(q[0]) || { id: q[0], type, kind: d.kind, o: q[2], s: d.size || 0, carry: 0 };
+      if (d.kind === 'unit') {
+        const p = A.map.get(q[0]) || q;
+        e.x = (p[3] + (q[3] - p[3]) * k) / 100; e.y = (p[4] + (q[4] - p[4]) * k) / 100;
+        e.a = q[5] / 40; e.st = q[6]; e.busy = q[8];
+        if (e.carry && !q[7]) this.drops.push({ o: e.o, n: e.carry, x: e.x, y: e.y });
+        e.carry = q[7];
+      } else {
+        e.x = q[3]; e.y = q[4];
+        if (d.kind === 'resource') { e.amount = q[5]; e.workers = q[6]; }
+        else { e.prog = q[5]; e.q = q[6].map(i => TYPES[i]); e.tp = q[7]; e.rally = q[8]; e.workers = q[9]; }
+      }
+      ents.set(e.id, e); list.push(e);
+    }
+    this.ents = ents; return this.list = list;
+  }
+}
