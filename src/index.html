@@ -40,10 +40,13 @@ h1{font-size:clamp(52px,6.6vw,80px);line-height:.88;margin:0 0 14px;font-weight:
 #facs img{width:min(108px,100%);aspect-ratio:1}#facs b,#sizes b{font-size:19px}#kinds b{font-size:17px}#facs span,#sizes span{color:var(--dim);font-size:16px}
 #lobby #trait{font-size:17px;min-height:2.8em;margin:0}
 #full{position:fixed;top:10px;right:12px;width:44px;height:44px;border:0;border-radius:6px;background:var(--bg);display:grid;place-items:center;z-index:5}#full:hover{background:#66342c}
+#gear{position:fixed;top:10px;right:64px;width:44px;height:44px;border:0;border-radius:6px;background:var(--bg);display:grid;place-items:center;z-index:5}#gear:hover{background:#66342c}
+#setbox>div{width:min(460px,100%)}#setbox label{display:grid;grid-template-columns:84px 1fr 54px;gap:14px;align-items:center;min-height:44px;font-size:20px}#setbox input{accent-color:var(--hot);width:100%;height:32px;margin:0}#setbox output{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+#vmode{display:grid;grid-template-columns:1fr 1fr;gap:8px}#vmode button{border:3px solid transparent;border-radius:8px;background:var(--bg2);padding:9px 8px;font-size:19px;font-weight:700}#vmode button:hover{background:#66342c}#vmode button[aria-pressed=true]{border-color:var(--hot);background:#66342c}#vhint{color:var(--dim);min-height:2.8em}
 #full .b,#full.on .a{display:none}#full.on .b{display:inline}
 #curi{width:30px;height:30px;margin:-4px 0 -4px -6px}.modal p{margin:0}#info .hp{color:var(--ink);font-size:15px}
 #hud{position:fixed;inset:0;pointer-events:none}#hud button,#mini,.panel{pointer-events:auto}
-#top{position:absolute;top:0;left:0;right:0;display:flex;gap:8px;padding:10px 66px 10px 12px;align-items:center}
+#top{position:absolute;top:0;left:0;right:0;display:flex;gap:8px;padding:10px 118px 10px 12px;align-items:center}
 .chip{background:var(--bg);border-radius:6px;padding:6px 13px;font-size:18px;font-weight:600;min-height:38px;display:flex;align-items:center;gap:8px}
 .chip b{font-size:22px;font-variant-numeric:tabular-nums}.chip small{font-size:15px;color:var(--dim)}
 #top button{border:0}#top button:hover{background:#66342c}#sp{flex:1}
@@ -81,6 +84,7 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:7px 18px;margin:0}dt{font-wei
 #squads button{position:relative;width:58px;height:58px;padding:0;border:3px solid transparent;border-radius:6px;background:var(--bg)}#squads button:hover{background:#66342c}#squads .on{border-color:var(--hot)}
 #squads img{width:100%;height:100%;pointer-events:none}#squads kbd{position:absolute;top:0;left:0;font:700 15px var(--cond);background:#240e10;border-radius:3px;padding:1px 6px}#squads b{position:absolute;right:4px;bottom:0;font-size:18px;line-height:1.2;text-shadow:0 0 4px #240e10,0 0 4px #240e10}
 @media(max-width:980px){#mini{width:140px;height:140px}#squads{bottom:160px}.act{width:84px}.big{width:64px;height:64px}#ping{display:none}}
+@media(max-width:480px){#lobby h1{font-size:40px;padding-right:100px}}
 @media(max-width:760px){#info{display:none}#players small{display:none}}
 </style>
 </head>
@@ -111,6 +115,16 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:7px 18px;margin:0}dt{font-wei
 </div>
 
 <button id="full" aria-label="На весь экран"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path class="a" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><path class="b" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg></button>
+
+<button id="gear" title="Настройки" aria-label="Настройки" aria-expanded="false" aria-controls="setbox"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 7h7M17 7h3M4 17h3M13 17h7"/><circle cx="14" cy="7" r="2.8"/><circle cx="10" cy="17" r="2.8"/></svg></button>
+<div id="setbox" class="modal" role="dialog" aria-label="Настройки" hidden><div>
+  <h2>Настройки</h2>
+  <div><label for="vsfx">Звуки<input type="range" id="vsfx" min="0" max="100" step="5"><output></output></label>
+  <label for="vmusic">Музыка<input type="range" id="vmusic" min="0" max="100" step="5"><output></output></label></div>
+  <div id="vmode" role="group" aria-label="Какие звуки слышны"><button type="button" data-m="all">Все звуки</button><button type="button" data-m="sys">Только системные</button></div>
+  <p id="vhint"></p>
+  <button class="btn">Готово</button>
+</div></div>
 
 <div id="over2" class="modal" hidden><div><h2 id="overtext"></h2><p id="oversub"></p><div class="row"><button class="btn" id="watch" hidden>Смотреть дальше</button><button class="btn" id="again">Сыграть ещё</button><button class="btn alt" id="overquit">Выйти в меню</button></div></div></div>
 

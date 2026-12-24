@@ -6,6 +6,7 @@ import { genMap } from './map.js';
 import { BONUS, DEF, FACS, FACTIONS, INCOME, KINDS, MAX_PLAYERS, NONE, SIZES, TICK, WORDS, canPlace, sideOf } from './defs.js';
 import { NAME_MAX, anyName, cleanName, distinct, nameFor } from './names.js';
 import { TEAM_CSS } from './render.js';
+import { Sound } from './audio.js';
 import { HostLink, GuestLink, cleanCode } from './net.js';
 
 const $ = s => document.querySelector(s);
@@ -24,7 +25,7 @@ function clock(fn) {
 class Game {
   constructor() {
     this.r = new Renderer($('#c')); this.sel = []; this.groups = {}; this.keys = new Set(); this.mouse = { x: innerWidth / 2, y: innerHeight / 2, in: false };
-    this.me = 0; this.mode = 'lobby';
+    this.me = 0; this.mode = 'lobby'; this.snd = new Sound();
     this.fac = 'gop'; this.size = 80; this.host(new Sim(newMap(this.size, this.kind), [anyFac(), anyFac()])); // за меню живёт настоящая карта
     this.r.dist = 27;
     this.ui = new UI(this); this.ui.setMap(this.map);
@@ -42,7 +43,8 @@ class Game {
     this.r.onBonus = (x, y, o) => { if (o === this.me) this.ui.float(x, y, `Дошик +${BONUS.give}`, '#ffb04a'); };
     this.r.onIncome = (x, y, o) => { if (o === this.me) this.ui.float(x, y, `+${INCOME.give}`); };
     this.r.onLoot = (x, y, o, n) => { if (o === this.me) this.ui.float(x, y, n > 0 ? `Отняли +${n}` : `Украли ${-n}`, n > 0 ? '#ffb04a' : '#ff7a6a'); };
-    this.r.onAlarm = (x, y) => this.ui.float(x, y, ['Виу-виу-виу!', 'Пиу-пиу-пиу!', 'Уа-уа-уа!'][Math.random() * 3 | 0], '#ffb04a');
+    this.snd.enter(this.facs[me], this.map.kind);
+    this.r.onAlarm = (x, y) => { this.snd.play('fx.alarm', { x, y, vol: .5, gap: 4 }); this.ui.float(x, y, ['Виу-виу-виу!', 'Пиу-пиу-пиу!', 'Уа-уа-уа!'][Math.random() * 3 | 0], '#ffb04a'); };
     this.r.onWord = (id, i) => this.ui.bubble(id, WORDS[i]);
     this.ui.setMap(this.map); $('#lobby').hidden = true; $('#hud').hidden = false; $('#wait').hidden = true;
     this.next = performance.now(); this.home(); this.r.dist = 32;
@@ -103,7 +105,7 @@ class Game {
   solo() { this.host(new Sim(newMap(this.size, this.kind), [this.fac, FACS[(FACS.indexOf(this.fac) + 1) % 3]], false, undefined, distinct([this.name, anyName()]))); this.enter(0, 'solo'); }
   // Все, кто на связи, снова собираются в комнате
   gather() { this.begun = false; this.pause(null); this.seats = this.seats.filter(s => s.host || s.link); this.leaveField(); this.sendRoom(); }
-  leaveField() { this.mode = 'lobby'; for (const k of ['onCard', 'onBonus', 'onIncome', 'onLoot', 'onAlarm', 'onWord']) this.r[k] = null; this.ended = false; this.sel = []; this.place = null; $('#hud').hidden = $('#over2').hidden = true; for (const q of ['#giveupbox', '#quitbox', '#helpbox']) $(q).hidden = true; $('#lobby').hidden = false; this.ui.clear(); }
+  leaveField() { this.mode = 'lobby'; this.snd.leave(); for (const k of ['onCard', 'onBonus', 'onIncome', 'onLoot', 'onAlarm', 'onWord']) this.r[k] = null; this.ended = false; this.sel = []; this.place = null; $('#hud').hidden = $('#over2').hidden = true; for (const q of ['#giveupbox', '#quitbox', '#helpbox']) $(q).hidden = true; $('#lobby').hidden = false; this.ui.clear(); }
   // Кто-то отключился посреди партии — все ждут. Создатель может продолжить без него, если останется с кем играть
   checkGone() {
     const gone = this.seats.map((s, i) => i).filter(i => !this.seats[i].host && !this.seats[i].link && !this.sim.out[i]), wait = this.sim.over < 0 && gone.length > 0;
@@ -144,10 +146,11 @@ class Game {
     };
   }
   pause(text, retry, label = 'Подключиться снова') {
+    if (text && !this.paused && this.mode !== 'lobby') { this.snd.hush(); this.snd.sys('pause'); }
     this.paused = !!text; $('#wait').hidden = !text; $('#waittext').textContent = text || '';
     const b = $('#retry'); b.hidden = !retry; b.onclick = retry || null; b.textContent = label;
   }
-  notice(m, x, y) { this.ui.toast(m); if (x !== undefined) this.ui.ping(x, y); }
+  notice(m, x, y) { this.ui.toast(m); this.snd.notice(m); if (x !== undefined) this.ui.ping(x, y); }
   askQuit() { $('#quitbox').hidden = false; }
 
   tick() {
@@ -172,7 +175,7 @@ class Game {
   send(d) { if (this.mode === 'guest') this.link.send({ k: 'c', d }); else this.sim?.command(this.me, d); }
 
   // --- выделение и приказы ---
-  select(l) { this.sel = l; this.place = null; this.aim = false; }
+  select(l) { if (l.length && l[0].o === this.me && (l.length !== this.sel.length || l.some((e, i) => e.id !== this.sel[i].id))) this.snd.picked(l); this.sel = l; this.place = null; this.aim = false; }
   foe(t) { return !!t && t.o !== this.me && t.o !== NONE; } // соперник или местные
   own(kind) { return this.sel.filter(e => e.o === this.me && (!kind || e.kind === kind)); }
   orderAt(x, y, t) {
@@ -180,17 +183,18 @@ class Game {
     if (us.length) {
       const ws = us.some(e => e.role === 'worker');
       if (ws && t?.s && (t.o === this.me || t.type === 'dump')) this.r.flash(t.id, t.kind === 'building' && t.prog < 100 ? 0x5ff0ff : 0xffe27a);
-      if (this.foe(t)) { if (t.s) this.r.flash(t.id, 0xff2f2f); this.send({ c: 'attack', ids, t: t.id }); this.r.mark(t.s ? t.x + t.s / 2 : t.x, t.s ? t.y + t.s / 2 : t.y, 0xff4a3a); }
-      else if (ws && t && (t.type === 'dump' || t.role === 'eco' && t.o === this.me && t.prog >= 100)) { this.send({ c: 'gather', ids, t: t.id }); this.r.mark(t.x + t.s / 2, t.y + t.s / 2, 0xffe27a); }
-      else if (ws && t?.kind === 'building' && t.o === this.me && t.prog < 100) { this.send({ c: 'help', ids, t: t.id }); this.r.mark(t.x + t.s / 2, t.y + t.s / 2, 0xffe27a); }
-      else if (t?.role === 'base' && t.o === this.me && us.some(e => e.carry)) { this.send({ c: 'return', ids }); this.r.mark(t.x + 1.5, t.y + 1.5, 0xffe27a); }
-      else { this.send({ c: 'move', ids, x, y }); this.r.mark(x, y, 0x8dff7a); }
+      const go = k => this.snd.order(k, us);
+      if (this.foe(t)) { go('attack'); if (t.s) this.r.flash(t.id, 0xff2f2f); this.send({ c: 'attack', ids, t: t.id }); this.r.mark(t.s ? t.x + t.s / 2 : t.x, t.s ? t.y + t.s / 2 : t.y, 0xff4a3a); }
+      else if (ws && t && (t.type === 'dump' || t.role === 'eco' && t.o === this.me && t.prog >= 100)) { go('work'); this.send({ c: 'gather', ids, t: t.id }); this.r.mark(t.x + t.s / 2, t.y + t.s / 2, 0xffe27a); }
+      else if (ws && t?.kind === 'building' && t.o === this.me && t.prog < 100) { go('build'); this.send({ c: 'help', ids, t: t.id }); this.r.mark(t.x + t.s / 2, t.y + t.s / 2, 0xffe27a); }
+      else if (t?.role === 'base' && t.o === this.me && us.some(e => e.carry)) { go('go'); this.send({ c: 'return', ids }); this.r.mark(t.x + 1.5, t.y + 1.5, 0xffe27a); }
+      else { go('go'); this.send({ c: 'move', ids, x, y }); this.r.mark(x, y, 0x8dff7a); }
     } else if (b.length) { // точка сбора общая для всех выделенных зданий, где нанимают
       for (const e of b) this.send({ c: 'rally', t: e.id, x, y, f: t?.id }); this.r.mark(x, y, 0xffd27a);
     }
   }
   startPlace(type) {
-    if (this.view.food[this.me] < DEF[type].cost) return this.ui.toast(`Не хватает ${FACTIONS[this.facs[this.me]].need}`);
+    if (this.view.food[this.me] < DEF[type].cost) return this.notice(`Не хватает ${FACTIONS[this.facs[this.me]].need}`);
     this.aim = false; this.place = { type };
   }
   startAttack() { this.place = null; this.aim = true; }
@@ -241,16 +245,16 @@ class Game {
       if (e.button) return;
       if (this.aim) {
         const g = this.r.ground(e.clientX, e.clientY), t = this.r.pick(e.clientX, e.clientY, this.view.list), ids = this.own('unit').map(u => u.id);
-        if (!e.shiftKey) this.aim = false;
+        if (!e.shiftKey) this.aim = false; this.snd.order('attack', this.own('unit'));
         if (this.foe(t)) { if (t.s) this.r.flash(t.id, 0xff2f2f); this.send({ c: 'attack', ids, t: t.id }); this.r.mark(g.x, g.z, 0xff4a3a); }
         else if (g) { this.send({ c: 'amove', ids, x: g.x, y: g.z }); this.r.mark(g.x, g.z, 0xff4a3a); }
         return;
       }
       if (this.place) {
         const p = this.placeSpot(); if (!p) return;
-        if (!p.ok) return this.ui.toast('Здесь строить нельзя');
+        if (!p.ok) return this.notice('Здесь строить нельзя');
         const ids = this.own('unit').filter(u => u.role === 'worker').map(u => u.id);
-        this.send({ c: 'build', ids, b: this.place.type, x: p.x, y: p.y });
+        this.snd.order('build', this.own('unit').filter(u => u.role === 'worker')); this.send({ c: 'build', ids, b: this.place.type, x: p.x, y: p.y });
         if (!e.shiftKey) this.place = null;
         return;
       }
@@ -311,7 +315,7 @@ class Game {
     this.ended = true; this.place = null; $('#giveup').hidden = $('#giveupbox').hidden = true;
     const quit = gaveUp >= 0, win = w === this.me, many = this.names.length > 2, title = win ? 'Победа! Район ваш' : 'Поражение. Район потерян';
     setTimeout(() => {
-      if (!this.ended) return;
+      if (!this.ended) return; this.snd.play(win ? 'fx.win' : 'fx.lose'); if (win || !this.fallen) this.snd.sys(win ? 'win' : 'lose');
       $('#overtext').textContent = many ? win ? title : this.fallen ? 'Партия окончена' : title : quit ? win ? 'Соперник сдался' : 'Вы сдались' : title;
       $('#oversub').textContent = many ? win ? 'Все соперники выбыли.' : `Победитель: ${this.names[w]}.` : quit ? win ? 'Район остался за вами.' : 'Район достался сопернику.' : win ? 'У соперника не осталось ни одного здания.' : 'Соперник снёс все ваши здания.';
       $('#watch').hidden = true; $('#again').hidden = false; $('#over2').hidden = false;
@@ -319,7 +323,7 @@ class Game {
   }
   // Выбыл, а остальные играют дальше: можно смотреть, вся карта открыта
   fall(why) {
-    this.fallen = true; this.place = null; this.aim = false; $('#giveup').hidden = $('#giveupbox').hidden = true;
+    this.fallen = true; this.snd.sys('lose'); this.place = null; this.aim = false; $('#giveup').hidden = $('#giveupbox').hidden = true;
     $('#overtext').textContent = why === 2 ? 'Вы сдались' : 'Вы выбыли'; $('#oversub').textContent = 'Остальные играют дальше. Можно досмотреть партию: теперь вам видна вся карта.' + (this.mode === 'host' ? ' Не закрывайте игру: она идёт на вашем компьютере.' : '');
     $('#watch').hidden = false; $('#again').hidden = true; $('#over2').hidden = false;
   }
@@ -336,6 +340,7 @@ class Game {
     }
     r.rallyAt(this.own('building').filter(e => e.rally).map(e => e.rally));
     r.live = this.view.ents; r.tramAt = this.view.tram;
+    this.snd.frame(this, list, this.view.fx, this.view.gone, this.view.drops);
     for (const f of this.view.fx) r.effect(f, this.view.ents);
     for (const e of this.view.gone) { r.phase.delete(e.id); if (e.fx & 32) r.puff(e.x, .8, e.y, 14, 1.4, 0x6fb4ff); else if (e.s ? e.hp > 0 || e.prog > 0 : true) r.dead.push({ type: e.type, s: e.s, o: e.o, x: e.x, y: e.y, a: e.a, t: 0 }); }
     this.view.fx.length = this.view.gone.length = 0;
@@ -369,6 +374,25 @@ class Game {
   d.addEventListener('fullscreenchange', upd); d.addEventListener('webkitfullscreenchange', upd); upd();
 }
 
+// --- настройки звука ---
+function settings(snd) {
+  const box = $('#setbox'), pct = v => Math.round(v * 100);
+  const draw = () => {
+    for (const k of ['sfx', 'music']) { $('#v' + k).value = pct(snd.set[k]); $(`#v${k}+output`).textContent = snd.set[k] ? pct(snd.set[k]) + '%' : 'выкл.'; }
+    for (const b of $('#vmode').children) b.setAttribute('aria-pressed', (b.dataset.m === 'sys') === snd.set.only);
+    $('#vhint').textContent = snd.empty ? 'Звуков в этой версии игры пока нет, настройки сохранятся.' : snd.set.only ? 'Слышны только объявления: на вас напали, едет подмога, появился дошик. Музыка играет.' : 'Слышно всё: голоса, драки, трамвай и объявления.';
+  };
+  const show = v => { box.hidden = !v; $('#gear').setAttribute('aria-expanded', v); if (v) draw(); };
+  $('#gear').onclick = () => { show(box.hidden); $('#gear').blur(); };
+  $('#setbox .btn').onclick = () => show(false);
+  box.addEventListener('pointerdown', e => { if (e.target === box) show(false); });
+  addEventListener('keydown', e => { if (e.code === 'Escape' && !box.hidden) { show(false); e.stopImmediatePropagation(); } }, { capture: true });
+  for (const k of ['sfx', 'music']) $('#v' + k).oninput = e => { snd.change({ [k]: e.target.value / 100 }); draw(); };
+  $('#vsfx').onchange = () => { if (!snd.play('fx.click', { gap: 0 })) snd.sys('alarm'); }; // отпустили — слышно, насколько громко
+  for (const b of $('#vmode').children) b.onclick = () => { snd.change({ only: b.dataset.m === 'sys' }); draw(); };
+  document.addEventListener('click', e => { if (e.target.closest?.('button') && !e.target.closest('#acts')) snd.play('fx.click', { vol: .5 }); });
+}
+
 // --- меню ---
 const show = id => { for (const s of document.querySelectorAll('#lobby section')) s.hidden = s.id !== id; $('#who').hidden = id === 'busy'; $('#lead').hidden = id !== 'start'; $('#lobby').classList.toggle('wide', id === 'room'); if (id !== 'room') $('#mapset').hidden = true; };
 const err = $('#err');
@@ -378,6 +402,7 @@ function boot() {
   let g;
   try { g = window.game = new Game(); }
   catch (e) { console.error(e); show('start'); err.textContent = 'Не удалось включить 3D-графику. Обновите браузер или откройте игру в Chrome или Edge.'; err.hidden = false; for (const b of document.querySelectorAll('#lobby button')) b.disabled = true; return; }
+  settings(g.snd);
   const web = /^https?:$/.test(location.protocol), say = (b, t) => { const was = b.dataset.t ||= b.textContent; b.textContent = t; setTimeout(() => { b.textContent = was; }, 1800); };
   // --- комната ---
   let solo = false;

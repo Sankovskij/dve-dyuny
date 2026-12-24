@@ -1,0 +1,176 @@
+// Звук: голоса, шумы и музыка. У каждого игрока свой, на симуляцию и сеть не влияет. Что и откуда играть, говорит sounds.js.
+// Короткие звуки лежат пачками (системные, шумы, фракция, местные) и качаются в фоне, музыка — отдельными файлами, по одной песне вперёд.
+import { DEF, FX, TYPES, WORDS } from './defs.js';
+import { SOUNDS } from './sounds.js';
+
+const WEB = 'https://sankovskij.github.io/dve-dyuny/sound/'; // игру открыли файлом с диска — звук берём с сайта
+const BASE = /^https?:$/.test(location.protocol) ? 'sound/' : WEB;
+const TINY = 'T2dnUwACAAAAAAAAAABTMGO/AAAAAABM7CMBE09wdXNIZWFkAQE4AYC7AAAAAABPZ2dTAAAAAAAAAAAAAFMwY78BAAAATD90fwE+T3B1c1RhZ3MNAAAATGF2ZjYwLjE2LjEwMAEAAAAdAAAAZW5jb2Rlcj1MYXZjNjAuMzEuMTAyIGxpYm9wdXNPZ2dTAAT4BAAAAAAAAFMwY78CAAAAJ3gKmgIHBggL5jsjq2AICKyzDsY='; // пустой opus: проверяем, понимает ли его браузер, иначе берём mp3
+const MUSIC = .5, FADE = 1.5; // музыка вдвое тише голосов при одинаковых ползунках; секунд на затухание
+const MAX = 16; // звуков одновременно
+// Уведомления игры, у которых есть системный голос
+const SAY = [[/^На вас напали/, 'alarm'], [/^Менты/, 'cops'], [/^Мент (дозвонился|вызвал)|едет бобик/i, 'squad'], [/^На районе появился дошик/, 'bonus'], [/^Дошик ваш/, 'bonus_mine'], [/^Дошик достался/, 'bonus_lost'], [/^Гадалка/, 'thief'],
+  [/^Подмога разбита|^Трамвай снёс/, 'squad_beaten'], [/переехал трамвай/, 'tram'], [/выбывает|сдаётся/, 'out'], [/^Здесь строить нельзя|нет места/, 'no_place'], [/^Построек уже|^Очередь заполнена|^Больше .* нельзя/, 'limit'], [/не может дойти|^Некуда нести/, 'stuck']];
+const HIT = { gop_melee: 'bat', alco_melee: 'bottle' }, THROW = { goth_ranged: 'card', swat: 'shot' }, LAND = { gop_ranged: 'brick', alco_ranged: 'bottle', goth_ranged: 'magic' };
+const pickOne = (l, last) => l.length < 2 ? l[0] : (l = l.filter(x => x !== last))[Math.random() * l.length | 0];
+
+export class Sound {
+  constructor() {
+    this.set = { sfx: .8, music: .6, only: false };
+    try { const s = JSON.parse(localStorage.sound); for (const k of ['sfx', 'music']) if (s[k] >= 0 && s[k] <= 1) this.set[k] = s[k]; this.set.only = s.only === true; } catch {}
+    this.bytes = {}; this.bufs = new Map(); this.last = {}; this.at = {}; this.live = new Set(); this.loops = {}; this.queue = []; this.seen = null; this.where = 'menu'; this.fac = null; this.music = new Music(this);
+    const go = () => this.unlock(); for (const e of ['pointerdown', 'keydown']) addEventListener(e, go, { capture: true });
+  }
+  get empty() { return !Object.keys(SOUNDS.list).length && !SOUNDS.music.play.length && !SOUNDS.music.menu.length; }
+  // Браузер разрешает звук только после первого щелчка или клавиши
+  unlock() {
+    if (!this.ctx) {
+      if (this.empty) return; const C = window.AudioContext || window.webkitAudioContext; if (!C) return;
+      this.ctx = new C(); this.out = this.ctx.createGain(); this.out.connect(this.ctx.destination); this.apply(); this.load();
+    }
+    if (this.ctx.state === 'suspended') this.ctx.resume(); this.music.kick();
+  }
+  change(d) { Object.assign(this.set, d); try { localStorage.sound = JSON.stringify(this.set); } catch {} if (this.set.only) this.hush(); this.apply(); }
+  apply() { if (this.ctx) this.out.gain.setTargetAtTime(this.set.sfx ** 2, this.ctx.currentTime, .03); this.music.level(); }
+  hush() { for (const s of [...this.live]) if (!s.sys) s.stop(); for (const k in this.loops) this.loop(k, null); }
+
+  // --- загрузка: системные, шумы, своя фракция, местные; одна пачка за раз, музыка после них ---
+  async load() {
+    if (this.loading || !this.ctx) return; this.loading = true;
+    try {
+      if (this.ext === undefined) { const u = Uint8Array.from(atob(TINY), c => c.charCodeAt(0)); try { await this.ctx.decodeAudioData(u.buffer); this.ext = 'opus'; } catch { this.ext = 'mp3'; } }
+      for (let p; (p = ['sys', 'fx', this.fac, 'local'].find(k => k && SOUNDS.packs[k] && !(k in this.bytes)));) {
+        this.bytes[p] = null; for (let i = 0; i < 3 && !this.bytes[p]; i++) try { const r = await fetch(`${BASE}${SOUNDS.packs[p]}.${this.ext}`); if (!r.ok) throw r.status; this.bytes[p] = await r.arrayBuffer(); } catch { await new Promise(f => setTimeout(f, 1500 * (i + 1))); }
+      }
+    } finally { this.loading = false; this.music.ready = true; this.music.kick(); }
+  }
+  async buf(v) { // распаковываем при первом проигрывании
+    if (this.bufs.has(v)) return this.bufs.get(v);
+    const b = this.bytes[v[0]]; if (!b) return null; const [o, n] = this.ext === 'opus' ? [v[1], v[2]] : [v[3], v[4]];
+    const p = this.ctx.decodeAudioData(b.slice(o, o + n)).catch(() => null); this.bufs.set(v, p); return p;
+  }
+  has(id) { return !!SOUNDS.list[id]; }
+
+  // --- проиграть ---
+  // o: x, y — место на карте (дальше от камеры тише), vol, gap — не чаще, чем раз в столько секунд, text — запись именно этой реплики
+  play(id, o = {}) {
+    const sys = id.startsWith('sys.'), l = SOUNDS.list[id]; if (!l || !this.ctx || this.ctx.state !== 'running' || this.set.only && !sys || !this.set.sfx) return null;
+    const now = this.ctx.currentTime; if (now - (this.at[id] ?? -99) < (o.gap ?? .07)) return null;
+    const pos = o.x === undefined ? { v: 1, p: 0 } : this.spot(o.x, o.y); if (pos.v < .03 || !sys && this.live.size >= MAX) return null;
+    const v = o.text ? l.find(q => q[6] === o.text) : pickOne(l, this.last[id]); if (!v || !this.bytes[v[0]]) return null;
+    this.at[id] = now; this.last[id] = v;
+    const s = { sys, id, loop: !!(o.loop && v[5]), stop: () => { s.dead = true; this.live.delete(s); if (s.n) { s.g.gain.setTargetAtTime(0, this.ctx.currentTime, .03); try { s.n.stop(this.ctx.currentTime + .15); } catch {} } o.end?.(); o.end = null; } };
+    this.live.add(s);
+    this.buf(v).then(b => {
+      if (s.dead) return; if (!b) return s.stop();
+      const n = s.n = this.ctx.createBufferSource(), g = s.g = this.ctx.createGain(); n.buffer = b; n.loop = s.loop; g.gain.value = pos.v * (o.vol ?? 1); n.connect(g);
+      if (this.ctx.createStereoPanner) { s.p = this.ctx.createStereoPanner(); s.p.pan.value = pos.p; g.connect(s.p); s.p.connect(this.out); } else g.connect(this.out);
+      n.onended = () => { this.live.delete(s); o.end?.(); o.end = null; }; n.start();
+    });
+    return s;
+  }
+  spot(x, y) { const c = this.cam || { x, z: y, d: 30 }, dx = x - c.x, d = Math.hypot(dx, y - c.z) / c.d; return { v: Math.max(0, 1 - d / 1.25) ** 1.4, p: Math.max(-.8, Math.min(.8, dx / c.d)) }; }
+  // Свой человек отвечает на щелчок или приказ: новый ответ перебивает прошлый
+  reply(role, gap = .25) {
+    const id = `${this.fac}.${role}`; if (!this.has(id) || this.ctx?.currentTime - this.said < gap) return; const s = this.play(id, { gap }); if (!s) return;
+    this.talk?.stop(); this.talk = s; this.said = this.ctx.currentTime;
+  }
+  // Крик своих сам по себе: не перебивает ответ и не частит
+  shout(role, gap) {
+    if (!this.ctx || this.ctx.currentTime - (this.cried ?? -9) < 2.5 || this.live.has(this.talk)) return; const s = this.play(`${this.fac}.${role}`, { gap }); if (s) { this.cried = this.ctx.currentTime; this.talk = s; }
+  }
+  // Системный голос: по одному, остальные ждут, устаревшие пропускаем
+  sys(k) { const id = 'sys.' + k; if (!this.has(id) || !this.ctx || this.queue.some(q => q.id === id)) return; this.queue.push({ id, t: performance.now() }); if (this.queue.length > 3) this.queue.shift(); this.nextSys(); }
+  nextSys() {
+    if (this.voice) return; let q; while ((q = this.queue.shift()) && performance.now() - q.t > 6000); if (!q) return;
+    this.voice = this.play(q.id, { gap: 2, end: () => { this.voice = null; this.music.level(); setTimeout(() => this.nextSys(), 150); } }); if (this.voice) this.music.level();
+  }
+  notice(m) {
+    const k = SAY.find(([r]) => r.test(m))?.[1]; if (k) this.sys(k);
+    if (k === 'alarm') this.play('fx.attack', { gap: 5 }); else if (k === 'tram') this.play('fx.thud'); else if (['no_place', 'limit', 'stuck'].includes(k)) this.play('fx.error');
+    if (/^Не хватает/.test(m)) { this.play('fx.error'); this.reply('poor', 1); }
+  }
+  // Приказ отряду: отвечает один случайный из выделенных. Добывать и строить идут только рабочие, за них и ответ
+  order(kind, us) {
+    const u = us[Math.random() * us.length | 0]; if (!u) return;
+    if (kind === 'attack') this.reply(u.role === 'worker' ? 'worker_attack' : u.role === 'ranged' ? 'ranged_attack' : 'attack', .6); else if (kind === 'go') this.reply(u.role === 'worker' ? 'worker_go' : 'army_go', .6); else this.reply(kind, .6);
+  }
+  picked(l) { const us = l.filter(e => e.kind === 'unit'), u = us[Math.random() * us.length | 0]; if (u) this.reply(u.role + '_pick', .4); }
+
+  enter(fac, kind) { this.fac = fac; this.kind = kind; this.seen = null; this.queue.length = 0; this.since = performance.now(); this.where = 'play'; this.load(); this.sys('start'); this.music.kick(); }
+  leave() { this.where = 'menu'; this.seen = null; this.hush(); this.queue.length = 0; this.music.kick(); }
+
+  // Звук, который тянется, пока рядом едет машина или трамвай. Не помеченный «по кругу» повторяется с паузами
+  loop(id, at, vol = 1) {
+    const L = this.loops[id]; if (!at || !this.has(id)) { if (L) { delete this.loops[id]; L.s?.stop(); } return; }
+    const pos = this.spot(...at), l = L || (this.loops[id] = { next: 0 }), now = this.ctx.currentTime;
+    if (l.s && this.live.has(l.s)) { if (l.s.g) { l.s.g.gain.setTargetAtTime(pos.v * vol, now, .08); l.s.p?.pan.setTargetAtTime(pos.p, now, .08); } if (pos.v < .02) { l.s.stop(); l.s = null; } }
+    else if (now > l.next) { l.s = this.play(id, { x: at[0], y: at[1], vol, loop: true, gap: 0 }); if (l.s && !l.s.loop) l.next = now + 5 + Math.random() * 3; }
+  }
+  // Каждый кадр партии: по тому, что изменилось на экране, решаем, что слышно
+  frame(g, list, fx, gone, drops) {
+    if (!this.ctx || this.ctx.state !== 'running' || g.mode === 'lobby') return;
+    const r = g.r, me = g.me, now = performance.now(), t = this.ctx.currentTime, first = !this.seen || now - this.since < 1200, seen = new Map(), near = (x, y) => Math.hypot(x - r.look.x, y - r.look.z) < r.dist;
+    this.cam = { x: r.look.x, z: r.look.z, d: r.dist }; let bobik, ded, fight = 0; const work = [];
+    for (const e of list) {
+      const was = this.seen?.get(e.id), mine = e.o === me;
+      if (e.type === 'bobik') bobik = e; else if (e.type === 'ded') ded = e;
+      if (e.kind === 'unit') { if (e.st === 4 && near(e.x, e.y)) fight++; if ((e.st === 2 || e.st === 3) && near(e.x, e.y)) work.push(e); if (e.st === 5 && was && was.st !== 5) this.play('fx.radio', { x: e.x, y: e.y }); }
+      if (e.kind === 'unit' || e.kind === 'building') seen.set(e.id, { hp: e.hp, prog: e.prog, st: e.st, stun: e.fx & FX.stun, limp: e.fx & FX.limp });
+      if (e.type === 'cop' && was && !was.limp && e.fx & FX.limp && near(e.x, e.y)) this.sys('cop_runs');
+      if (!mine || first || e.fx & FX.ghost && e.kind === 'unit') continue;
+      if (!was) { if (e.kind === 'unit') this.shout(e.role + '_new', .8); }
+      else {
+        if (e.hp < was.hp) this.shout(e.kind === 'building' ? 'base_hurt' : e.role === 'worker' ? 'worker_hurt' : 'army_hurt', e.kind === 'building' ? 12 : 9);
+        if (e.kind === 'building' && was.prog < 100 && e.prog >= 100) { this.play('fx.done'); this.shout('built', 3); }
+        if (e.kind === 'unit' && e.fx & FX.stun && !was.stun && ded && Math.hypot(ded.x - e.x, ded.y - e.y) < 3) this.play('fx.thud', { x: e.x, y: e.y });
+      }
+    }
+    this.seen = seen; if (this.set.only) return;
+    for (const f of fx) {
+      if (f[1] === 'h') { let b = null, bd = 2.2; for (const e of list) if (e.kind === 'unit' && e.st === 4) { const d = Math.hypot(e.x - f[2], e.y - f[3]); if (d < bd && DEF[e.type].range < 2) { bd = d; b = e; } } this.play('fx.' + (HIT[b?.type] || 'punch'), { x: f[2], y: f[3] }); }
+      else if (f[1] === 's') { const type = TYPES[f[2]]; this.play('fx.' + (THROW[type] || 'throw'), { x: f[5], y: f[6], vol: .7 }); const l = LAND[type]; if (l) setTimeout(() => this.play('fx.' + l, { x: f[5], y: f[6] }), f[7] * 50); }
+      else if (f[1] === 'm') this.play('fx.magic', { x: f[2], y: f[3] });
+      else if (f[1] === 'b' && f[4] === me) this.play('fx.doshik');
+      else if (f[1] === 'e' && f[4] === me) this.play('fx.income', { x: f[2], y: f[3], vol: .5 });
+      else if (f[1] === 'w') this.word(list.find(e => e.id === f[2]), WORDS[f[3]]);
+    }
+    for (const e of gone) if (!(e.fx & 32)) { if (e.kind === 'building') { if (e.hp > 0 || e.prog > 0) this.play('fx.crash', { x: e.x, y: e.y }); } else if (e.kind === 'unit') { this.play('fx.fall', { x: e.x, y: e.y, vol: .8 }); if (e.o === me) this.shout('death', 6); } }
+    if (this.fac === 'alco') for (const d of drops) if (d.o === me) this.play('fx.clink', { x: d.x, y: d.y, vol: .5, gap: .5 });
+    if (work.length && t > (this.workAt || 0)) { this.workAt = t + .7 + Math.random() * .8; const e = work[Math.random() * work.length | 0]; this.play(e.st === 3 ? 'fx.build' : 'fx.dig', { x: e.x, y: e.y, vol: .4 }); }
+    const close = l => l.reduce((a, b) => !a || Math.hypot(b[0] - r.look.x, b[1] - r.look.z) < Math.hypot(a[0] - r.look.x, a[1] - r.look.z) ? b : a, null), tram = close(r.tramCars.map(c => [c.x, c.y]));
+    this.loop('fx.siren', bobik && [bobik.x, bobik.y], .7); this.loop('fx.engine', ded && [ded.x, ded.y], .5); this.loop('fx.tram', tram, .5);
+    this.loop('fx.brawl', fight > 7 ? [r.look.x, r.look.z] : null, .4); this.loop('fx.night', this.kind === 'night' ? [r.look.x, r.look.z] : null, .3); this.loop('fx.wind', this.kind === 'winter' ? [r.look.x, r.look.z] : null, .3);
+    if (tram && list.some(e => e.kind === 'unit' && e.o === me && Math.hypot(e.x - tram[0], e.y - tram[1]) < 4)) this.play('fx.tram_horn', { x: tram[0], y: tram[1], gap: 9 });
+    if (ded && list.some(e => e.kind === 'unit' && e.o === me && Math.hypot(e.x - ded.x, e.y - ded.y) < 3.5)) this.play('fx.car', { x: ded.x, y: ded.y, gap: 7 });
+    if (t > (this.airAt ||= t + 15)) { this.airAt = t + 25 + Math.random() * 35; const c = g.map.props.find(p => p[0] === 'church' && near(p[1], p[2])), x = close(r.xing.map(q => [q[0], q[2]])); if (c && Math.random() < .6) this.play('fx.church', { x: c[1], y: c[2], vol: .7 }); else if (x && near(...x)) this.play('fx.crossing', { x: x[0], y: x[1], vol: .5 }); else this.play(Math.random() < .5 ? 'fx.dogs' : 'fx.crows', { vol: .25 }); }
+  }
+  // Реплика из облачка: голос есть, только если записали именно её
+  word(e, text) { if (!e || !text) return; for (const id of this.lines(e.type)) if (this.play(id, { x: e.x, y: e.y, text, gap: 0 })) return; }
+  lines(type) { return (this.lineOf ||= {})[type] ||= Object.keys(SOUNDS.list).filter(k => k.startsWith(`local.${type}.`) || type === 'granny' && k.startsWith('local.grave.')); }
+}
+
+// Музыка: песни в случайном порядке без повторов. Следующую начинаем качать, только когда нынешняя подходит к концу
+class Music {
+  constructor(s) { this.s = s; this.bag = []; this.vol = 0; }
+  list() { const m = SOUNDS.music, a = this.s.where === 'menu' ? m.menu : m.play; return a.length ? a : m.play; }
+  // Включить, если пора: после первого щелчка и когда звуки уже скачались
+  kick() {
+    if (!this.ready || !this.s.set.music) return; const l = this.list();
+    if (this.el && !l.includes(this.el.song)) { this.fade(this.el); this.el = null; this.drop(); }
+    if (this.el) { if (this.el.paused) this.el.play().catch(() => {}); return; }
+    if (l.length) this.start();
+  }
+  take() { const l = this.list(); this.bag = this.bag.filter(x => l.includes(x)); if (!this.bag.length) { this.bag = [...l].sort(() => Math.random() - .5); if (l.length > 1 && this.bag[0] === this.was) this.bag.push(this.bag.shift()); } return this.was = this.bag.shift(); }
+  make(song) { const a = new Audio(); a.preload = 'auto'; a.song = song; a.src = `${BASE}${song.f}.${a.canPlayType('audio/ogg; codecs=opus') ? 'opus' : 'mp3'}`; return a; }
+  drop() { if (this.next) { this.next.removeAttribute('src'); this.next.load(); this.next = null; } }
+  start() {
+    const a = this.el = this.next || this.make(this.take()); this.next = null; a.k = 1; this.level();
+    a.ontimeupdate = () => { if (this.el === a && !this.next && a.duration - a.currentTime < 40) this.next = this.make(this.take()); };
+    a.onended = () => { if (this.el === a) { this.el = null; this.bad = 0; this.kick(); } };
+    a.onerror = () => { if (this.el === a) { this.el = null; this.drop(); this.bad = (this.bad || 0) + 1; setTimeout(() => this.kick(), Math.min(60, 3 * 2 ** this.bad) * 1000); } };
+    a.play().catch(() => {});
+  }
+  level() { const v = (this.s.set.music ** 2) * MUSIC * (this.s.voice ? .5 : 1); if (this.el) { this.el.volume = v; if (!v) this.el.pause(); else if (this.el.paused && this.ready) this.el.play().catch(() => {}); } else if (v) this.kick(); }
+  fade(a) { const v = a.volume; let i = 0; a.ontimeupdate = a.onended = a.onerror = null; const h = setInterval(() => { if (++i >= 20) { clearInterval(h); a.pause(); a.removeAttribute('src'); a.load(); } else a.volume = v * (1 - i / 20); }, FADE * 50); }
+}
