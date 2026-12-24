@@ -1,5 +1,5 @@
 import { DEF, INCOME, FACTIONS, FX, LOCAL, buildable, UNIT_CAP, QUEUE_MAX } from './defs.js';
-import { TEAM_CSS } from './render.js';
+import { TEAM_CSS, blinkOn, raided } from './render.js';
 
 const $ = s => document.querySelector(s);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
@@ -55,6 +55,8 @@ export class UI {
       c.fillStyle = e.o === 2 ? '#ffd24a' : TEAM_CSS[e.o];
       if (e.s) c.fillRect(e.x * k, e.y * k, e.s * k, e.s * k); else c.fillRect(e.x * k - 2.5, e.y * k - 2.5, 5, 5);
     }
+    const now = performance.now(); // над зданиями, которые бьют, мигает красный кружок
+    if (blinkOn(now)) for (const e of view.list) if (raided(e, now)) { c.strokeStyle = '#ff2f2f'; c.lineWidth = 4; c.beginPath(); c.arc((e.x + e.s / 2) * k, (e.y + e.s / 2) * k, e.s * k * .5 + 7, 0, 7); c.stroke(); }
     this.pings = this.pings.filter(p => performance.now() - p.t < 4000);
     for (const p of this.pings) { c.strokeStyle = '#ff2f2f'; c.lineWidth = 4; c.beginPath(); c.arc(p.x * k, p.y * k, 8 + (performance.now() - p.t) / 30 % 30, 0, 7); c.stroke(); }
     c.strokeStyle = '#fff'; c.lineWidth = 2; c.beginPath();

@@ -33,7 +33,7 @@ export class View {
       else {
         e.x = q[3]; e.y = q[4];
         if (d.kind === 'resource') { e.amount = q[5]; e.workers = q[6]; }
-        else { e.prog = q[5]; e.q = q[6].map(i => TYPES[i]); e.tp = q[7]; e.rally = q[8]; e.workers = q[9]; e.hp = q[10]; }
+        else { e.prog = q[5]; e.q = q[6].map(i => TYPES[i]); e.tp = q[7]; e.rally = q[8]; e.workers = q[9]; if (q[10] < e.hp) e.hitAt = now; e.hp = q[10]; }
       }
       ents.set(e.id, e); list.push(e);
     }

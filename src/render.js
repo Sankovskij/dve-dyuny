@@ -9,6 +9,8 @@ import { Haze } from './haze.js';
 export const TEAM_CSS = ['#3f8cff', '#e8324a', '#8fae4e', '#f4f1ea']; // последний — местные
 const TEAM = TEAM_CSS.map(c => new THREE.Color(c));
 export const UNIT_SCALE = 1.22;
+// здание бьют: красный кружок мигает, пока удары идут, и ещё две с половиной секунды
+export const raided = (e, now) => e.kind === 'building' && now - (e.hitAt ?? -1e9) < 2500, blinkOn = now => now % 500 < 300;
 const CARD_COL = [0xff8a2c, 0xe8f0e0, 0xff2c4a, 0x6fb4ff].map(c => new THREE.Color(c));
 // Вид карты: небо и дымка, рассеянный свет [сверху, снизу, сила], солнце или луна [цвет, сила], lit — доля горящих окон,
 // lamp — сила фонарей, lift — подсветка юнитов, чтобы ночью их было видно, water — цвет воды
@@ -503,6 +505,7 @@ export class Renderer {
         else {
           const k = e.prog / 100, busy = e.q.length ? Math.sin(t * 6) * .012 : 0, H = 3.6, m = DEF[e.type].hp;
           B[e.type].add(cx, -(1 - k) * H, cy, 0, 1 - busy * .4, TEAM[e.o], null, 1 + busy + hop(e.id));
+          if (raided(e, now) && blinkOn(now) && rn < 160) { d.rotation.set(0, 0, 0); d.position.set(cx, .09, cy); d.scale.set(e.s * .8, 1, e.s * .8); d.updateMatrix(); this.rings.setMatrixAt(rn, d.matrix); this.rings.setColorAt(rn, col.set(0xff2f2f)); rn++; }
           if (k < 1) B.scaffold.add(cx, 0, cy, 0, e.s, null, null, 1.2);
           if (e.hp < m || sel.has(e.id)) life(cx, 3.4, cy, e.hp / m, 2);
           if (e.hp < m * .5 && Math.random() < dt * 5) this.puff(cx + Math.random() * 1.6 - .8, 1.6, cy + Math.random() - .5, 1, .5, Math.random() < .4 ? 0xff8a2c : 0x55505a);

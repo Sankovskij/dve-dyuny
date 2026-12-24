@@ -17,7 +17,7 @@ const spot = (s, type, o, near) => {
   }
 };
 const hire = (s, n) => { for (const o of [0, 1]) for (let i = 0; i < n; i++) { const b = mine(s, o, 'base')[0], u = s.spawn(`${s.facs[o]}_worker`, b); s.orderGather(u, b.rally.f); } };
-const only = process.argv[2], part = p => !only || only === p; // map, kinds, game, local или fight, без аргумента — всё
+const only = process.argv[2], part = p => !only || only === p; // map, kinds, game, local, police или fight, без аргумента — всё
 if (part('map')) {
   // каждая модель собирается, и у каждого предмета карты она есть
   for (const k in MODELS) assert(!MODELS[k]().attributes.position.array.some(Number.isNaN), 'модель ' + k);
@@ -229,6 +229,60 @@ for (const k of ['builder', 'cop']) {
   const g = [...s.all('unit')].find(u => u.type === 'granny'), spot = g.post.spots[0]; for (const u of [...s.all('unit')]) if (u !== g && u.o === 3) { s.remove(u); } s.remove(g); s.lost = s.lost.filter(l => l.u === g);
   const v = s.addUnit('gop_melee', 0, ...s.path.nearestFree(...spot)); run(s, w.granny + 20); assert(!s.ents.has(g.post.us[0].id), 'при игроке не появляется');
   s.remove(v); run(s, 3); assert(s.ents.has(g.post.us[0].id), 'ушёл — появилась');
+}
+}
+if (part('police')) {
+const clean = (N = 80, ok = () => true) => { for (let seed = 1; ; seed++) { const m = genMap(seed, N); if (ok(m)) return { ...m, tram: null }; } };
+const cops = s => [...s.all('unit')].filter(u => u.type === 'cop'), gone = s => cops(s).every(u => !u.post.call);
+// на больших картах патрулей больше, всем игрокам поровну; памятники не стоят на дороге
+for (const { N } of SIZES) for (let seed = 1; seed <= 25; seed++) {
+  const m = genMap(seed, N), l = m.posts.filter(p => p.k === 'cop'); assert.equal(l.length, NPC.patrols[N]);
+  l.forEach((p, i) => { if (i % 2) p.route.forEach(([x, y], j) => assert(Math.hypot(N - x - l[i - 1].route[j][0], N - y - l[i - 1].route[j][1]) < .01, 'патрули зеркальны')); });
+  for (const [t, x, y, w, h] of m.props) if (t === 'lenin' || t === 'plane') for (let j = y - 2; j < y + h + 2; j++) for (let i = x - 2; i < x + w + 2; i++) assert(m.surf[j * N + i] !== 9 && !m.roads.some(r => r.some(p => Math.hypot(p[0] - i - .5, p[1] - j - .5) < 1.5)), `${t} не на дороге, карта ${seed}, ${N}`);
+}
+// рушат здание: ближайший патруль бежит откуда угодно, бьёт и потом уходит
+for (let seed = 1, n = 0; n < 8; seed++) {
+  const s = new Sim({ ...genMap(seed), tram: null, posts: genMap(seed).posts.filter(p => p.k === 'cop') }), b = mine(s, 0, 'base')[0], v = s.addUnit('goth_melee', 1, ...s.path.nearestFree(b.cx, b.y + 3.6)); n++;
+  const d = cops(s).map(u => Math.hypot(u.x - v.x, u.y - v.y)), first = cops(s)[d.indexOf(Math.min(...d))].post; b.hp = 1e6; v.hp = 1e6;
+  s.command(1, { c: 'attack', ids: [v.id], t: b.id }); run(s, 3);
+  assert(first.call, 'ближайший патруль вызван, карта ' + seed); assert(s.events.some(e => e[0] === 0 && /Менты/.test(e[1])) && s.events.some(e => e[0] === 1 && /Менты/.test(e[1])));
+  run(s, 45); assert(v.hp < 1e6, 'прибежал и бьёт, карта ' + seed);
+  assert.equal(s.events.filter(e => e[0] === 1 && /Менты/.test(e[1])).length, 1, 'о вызове говорят один раз');
+  s.command(1, { c: 'move', ids: [v.id], x: s.N / 2, y: s.N / 2 }); s.remove(v); run(s, NPC.stay + 3); assert(gone(s), 'успокоились'); run(s, 60);
+  assert(first.us.every(u => s.inArea(first, u, 6)), 'вернулись на маршрут, карта ' + seed);
+}
+// простая драка: слышно в 2 раза дальше обычного, дальше — нет; бьют обе стороны
+{
+  const s = new Sim(clean(80, m => m.posts.some(p => p.k === 'cop'))); for (const u of [...s.all('unit')]) if (u.type !== 'cop') s.ents.delete(u.id);
+  const [c] = cops(s), R = DEF.cop.sight * NPC.hear.fight, at = r => { for (let i = 0; i < 48; i++) { const q = [c.x + Math.cos(i / 48 * 6.28) * r, c.y + Math.sin(i / 48 * 6.28) * r]; if (s.path.free(...q) && Math.min(...cops(s).map(u => Math.hypot(u.x - q[0], u.y - q[1]))) > r - 1) return q; } };
+  const duo = q => [s.addUnit('gop_melee', 0, ...q), s.addUnit('goth_melee', 1, ...s.path.nearestFree(q[0] + .8, q[1]))].map(u => Object.assign(u, { hp: 1e6 }));
+  const far = duo(at(R + 3)); s.hurt(far[0], 1, far[1]); assert(gone(s), 'далёкую драку не слышно'); for (const u of far) s.remove(u);
+  const l = duo(at(R - 2)); s.hurt(l[0], 1, l[1]); assert(c.post.call, 'близкую слышно'); s.command(0, { c: 'attack', ids: [l[0].id], t: l[1].id }); s.command(1, { c: 'attack', ids: [l[1].id], t: l[0].id });
+  const hit = new Set(), hurt = s.hurt; s.hurt = function (t, d, by) { if (by.type === 'cop') hit.add(t.o); return hurt.call(this, t, d, by); }; run(s, 15); assert(hit.size, 'бьют дерущихся');
+  for (const u of [l[0]]) s.remove(u); run(s, 6); assert(hit.has(1) || hit.has(0));
+}
+// гадалку ударили — убегает сразу и далеко
+for (let seed = 1, n = 0; n < 6; seed++) {
+  const m = genMap(seed), p = m.posts.find(p => p.k === 'gadalka'); if (!p) continue; n++;
+  const s = new Sim({ ...m, posts: [p], tram: null }), u = [...s.all('unit')][0], v = s.addUnit('gop_melee', 0, ...s.path.nearestFree(u.x + .8, u.y)); v.stun = 1e9;
+  s.hurt(u, 5, v); const d0 = Math.hypot(u.x - v.x, u.y - v.y); run(s, 3); assert(Math.hypot(u.x - v.x, u.y - v.y) > d0 + 3, 'убежала, карта ' + seed); s.remove(v); run(s, 40); assert(!u.flee && s.inArea(p, u, DEF.gadalka.leash), 'вернулась');
+}
+// строителя и бабку перестали бить или ушли — возвращаются к себе
+for (const k of ['builder', 'granny']) for (const leave of [false, true]) {
+  const s = new Sim(clean(80, m => m.posts.some(p => p.k === k))); for (const u of [...s.all('unit')]) if (u.type !== k) s.ents.delete(u.id); s.patrols = [];
+  const u = [...s.all('unit')][0], p = u.post, l = DEF[k].leash, q = [...Array(400)].map((_, i) => [u.x + Math.cos(i) * i / 30, u.y + Math.sin(i) * i / 30]).find(q => s.path.free(...q) && !s.within(u, { x: q[0], y: q[1] }) && s.within(u, { x: q[0], y: q[1] }, true)); 
+  const v = s.addUnit('gop_ranged', 0, ...(q || s.path.nearestFree(u.x + 1, u.y))); v.hp = 1e6; v.stun = 1e9; s.hurt(u, 1, v); assert.equal(u.ord?.t, v.id, k + ' отвечает');
+  if (leave) [v.x, v.y] = s.path.nearestFree(...s.map.starts[0].map(c => c + 4)); else if (!q) continue;
+  run(s, NPC.cool + 1.5); assert(u.ord?.k !== 'attack', k + ' простил'); run(s, 20); assert(s.inArea(p, u, l + .5), k + ' вернулся');
+}
+// на занятое место новые не приходят, пока здание стоит
+{
+  const s = new Sim(clean(80, m => m.posts.some(p => p.say === 'grave'))), p = [...s.all('unit')].find(u => u.post.say === 'grave').post; s.lost = [];
+  for (const u of [...s.all('unit')]) if (u.post !== p) s.ents.delete(u.id); s.patrols = [];
+  const n = s.N, S = DEF.gop_eco.size; let at; for (let y = 2; y < n - 5 && !at; y++) for (let x = 2; x < n - 5 && !at; x++) if ([...Array(S * S)].every((_, i) => !s.blocked[(y + (i / S | 0)) * n + x + i % S]) && p.spots.some(([a, b]) => s.distPlace({ x: a, y: b }, { x, y, s: S }) < 2)) at = [x, y];
+  const b = s.addPlace('gop_eco', 0, ...at); b.prog = 1; for (const u of p.us) s.remove(u);
+  const alive = () => p.us.filter(u => s.ents.has(u.id)).length; run(s, NPC.back.granny * 3); assert.equal(alive(), 0, 'место занято');
+  s.remove(b); run(s, 5); assert.equal(alive(), p.n, 'здание снесли — вернулись');
 }
 }
 if (part('fight')) {

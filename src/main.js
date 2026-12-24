@@ -119,7 +119,7 @@ class Game {
     if (us.length) {
       const ws = us.some(e => e.role === 'worker');
       if (ws && t?.s && (t.o === this.me || t.type === 'dump')) this.r.flash(t.id, t.kind === 'building' && t.prog < 100 ? 0x5ff0ff : 0xffe27a);
-      if (this.foe(t)) { this.send({ c: 'attack', ids, t: t.id }); this.r.mark(t.s ? t.x + t.s / 2 : t.x, t.s ? t.y + t.s / 2 : t.y, 0xff4a3a); }
+      if (this.foe(t)) { if (t.s) this.r.flash(t.id, 0xff2f2f); this.send({ c: 'attack', ids, t: t.id }); this.r.mark(t.s ? t.x + t.s / 2 : t.x, t.s ? t.y + t.s / 2 : t.y, 0xff4a3a); }
       else if (ws && t && (t.type === 'dump' || t.role === 'eco' && t.o === this.me && t.prog >= 100)) { this.send({ c: 'gather', ids, t: t.id }); this.r.mark(t.x + t.s / 2, t.y + t.s / 2, 0xffe27a); }
       else if (ws && t?.kind === 'building' && t.o === this.me && t.prog < 100) { this.send({ c: 'help', ids, t: t.id }); this.r.mark(t.x + t.s / 2, t.y + t.s / 2, 0xffe27a); }
       else if (t?.role === 'base' && t.o === this.me && us.some(e => e.carry)) { this.send({ c: 'return', ids }); this.r.mark(t.x + 1.5, t.y + 1.5, 0xffe27a); }
@@ -166,7 +166,7 @@ class Game {
       if (this.aim) {
         const g = this.r.ground(e.clientX, e.clientY), t = this.r.pick(e.clientX, e.clientY, this.view.list), ids = this.own('unit').map(u => u.id);
         if (!e.shiftKey) this.aim = false;
-        if (this.foe(t)) { this.send({ c: 'attack', ids, t: t.id }); this.r.mark(g.x, g.z, 0xff4a3a); }
+        if (this.foe(t)) { if (t.s) this.r.flash(t.id, 0xff2f2f); this.send({ c: 'attack', ids, t: t.id }); this.r.mark(g.x, g.z, 0xff4a3a); }
         else if (g) { this.send({ c: 'amove', ids, x: g.x, y: g.z }); this.r.mark(g.x, g.z, 0xff4a3a); }
         return;
       }
