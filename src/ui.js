@@ -1,4 +1,4 @@
-import { DEF, FACTIONS, FX, LOCAL, buildable, UNIT_CAP, QUEUE_MAX } from './defs.js';
+import { DEF, INCOME, FACTIONS, FX, LOCAL, buildable, UNIT_CAP, QUEUE_MAX } from './defs.js';
 import { TEAM_CSS } from './render.js';
 
 const $ = s => document.querySelector(s);
@@ -22,6 +22,7 @@ export class UI {
     $('#help').addEventListener('click', () => this.toggleHelp());
     $('#helpbox button').addEventListener('click', () => this.toggleHelp(false));
     $('#quit').addEventListener('click', () => g.askQuit());
+    $('#giveup').addEventListener('click', () => { if (!g.ended) $('#giveupbox').hidden = false; });
   }
   toggleHelp(v) { const h = $('#helpbox'); h.hidden = v === undefined ? !h.hidden : !v; }
   setMap(map) {
@@ -117,7 +118,7 @@ export class UI {
     if (e.kind === 'unit') return e.st === 3 ? 'Строит' : e.st === 2 ? 'Набирает добычу' : e.carry ? 'Несёт добычу' : e.st === 1 ? 'Идёт' : 'Ждёт приказа';
     if (e.kind === 'resource') return `Осталось добра: ${e.amount}. Рабочих: ${e.workers} из ${DEF[e.type].slots}`;
     if (e.prog < 100) return `Строится: ${e.prog}%`;
-    if (e.role === 'eco') return `Рабочих: ${e.workers} из ${DEF[e.type].slots}`;
+    if (e.role === 'eco') return `Доход: +${INCOME.give} за ${INCOME.every} секунд. Рабочих: ${e.workers} из ${DEF[e.type].slots}`;
     return e.q.length ? `Нанимается: ${DEF[e.q[0]].name}` : DEF[e.type].hint;
   }
   update() {

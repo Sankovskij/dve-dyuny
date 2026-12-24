@@ -84,6 +84,7 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:7px 18px;margin:0}dt{font-wei
     <div class="chip" id="side"></div>
     <div class="chip"><small id="ping"></small></div>
     <button class="chip" id="help">Управление</button>
+    <button class="chip" id="giveup">Сдаться</button>
     <button class="chip" id="quit">Выйти</button>
   </div>
   <div id="toasts" role="status"></div>
@@ -121,6 +122,8 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:7px 18px;margin:0}dt{font-wei
 
 <div id="wait" class="modal" hidden><div><h2 id="waittext"></h2><div class="row"><button class="btn" id="retry" hidden></button><button class="btn alt" id="waitquit">Выйти в меню</button></div></div></div>
 <div id="quitbox" class="modal" hidden><div><h2>Выйти из игры?</h2><div class="row"><button class="btn" id="stay">Остаться</button><button class="btn alt" id="leave">Выйти</button></div></div></div>
+
+<div id="giveupbox" class="modal" hidden><div><h2>Сдаться?</h2><p>Партия сразу закончится вашим поражением.</p><div class="row"><button class="btn" id="keep">Играть дальше</button><button class="btn alt" id="surrender">Сдаться</button></div></div></div>
 
 <div id="lobby"><div>
   <h1>Разборки в ПГТ</h1>

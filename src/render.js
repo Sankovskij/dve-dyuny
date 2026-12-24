@@ -214,6 +214,7 @@ export class Renderer {
     else if (f[1] === 'm') this.puff(f[2], .8, f[3], 16, 1.6, 0x6fb4ff);
     else if (f[1] === 'w') this.onWord?.(f[2], f[3]);
     else if (f[1] === 'b') { this.puff(f[2], .5, f[3], 22, 1.8, 0xffd24a); this.onBonus?.(f[2], f[3], f[4]); }
+    else if (f[1] === 'e') this.onIncome?.(f[2], f[3], f[4]);
     else if (f[1] === 's') {
       const [, , ti, from, to, x, y, n, card] = f, a = ents.get(from), type = TYPES[ti];
       const kind = type === 'goth_ranged' ? 'card' : type === 'alco_ranged' ? 'flask' : 'brick', wait = .2;

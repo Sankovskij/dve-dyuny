@@ -1,5 +1,5 @@
 // Симуляция. Работает только у создателя сессии; оба игрока видят её через снимки.
-import { DEF, TI, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, CARRY, AGGRO, RUSH, BONUS, FACTIONS, FX, LOCAL, NPC, CURSES, TRAM, buildable, canPlace, solid } from './defs.js';
+import { DEF, TI, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, CARRY, INCOME, AGGRO, RUSH, BONUS, FACTIONS, FX, LOCAL, NPC, CURSES, TRAM, buildable, canPlace, solid } from './defs.js';
 import { Pather } from './path.js';
 
 const DT = TICK / 1000;
@@ -8,7 +8,7 @@ const num = v => typeof v === 'number' && Number.isFinite(v);
 
 export class Sim {
   constructor(map, facs = ['gop', 'goth']) {
-    Object.assign(this, { facs, over: -1, shots: [], fx: [], alarm: [-999, -999], map, N: map.N, tick: 0, nextId: 1, bonusAt: BONUS.first / DT, food: [START_FOOD, START_FOOD], ents: new Map(), events: [] });
+    Object.assign(this, { facs, over: -1, gaveUp: -1, shots: [], fx: [], alarm: [-999, -999], map, N: map.N, tick: 0, nextId: 1, bonusAt: BONUS.first / DT, food: [START_FOOD, START_FOOD], ents: new Map(), events: [] });
     this.blocked = Uint8Array.from(map.grid, v => solid(v) ? 1 : 0);
     this.occ = new Uint8Array(this.N * this.N);
     this.setTram(map.tram);
@@ -131,6 +131,7 @@ export class Sim {
     const units = Array.isArray(c.ids) ? [...new Set(c.ids.slice(0, 200))].map(own).filter(e => e?.kind === 'unit' && e.charm <= this.tick) : [];
     const px = num(c.x) ? Math.min(this.N - .01, Math.max(0, c.x)) : null, py = num(c.y) ? Math.min(this.N - .01, Math.max(0, c.y)) : null;
     switch (c.c) {
+      case 'surrender': this.gaveUp = o; this.over = 1 - o; break; // партия кончается сразу
       case 'move': if (px !== null && py !== null) this.moveGroup(units, px, py); break;
       case 'amove': if (px !== null && py !== null) this.moveGroup(units, px, py, 'amove'); break;
       case 'attack': {
@@ -367,6 +368,9 @@ export class Sim {
       if (b.nb) b.prog = Math.min(1, b.prog + DT / d.time * (1 + (b.nb - 1) * .6));
       if (b.prog >= 1) this.say(b.o, `${d.name}: стройка закончена`);
       b.nb = 0; return;
+    }
+    if (b.role === 'eco' && this.over < 0 && (b.tm = (b.tm || 0) + 1) >= INCOME.every / DT) {
+      b.tm = 0; this.food[b.o] += INCOME.give; this.fx.push([this.tick, 'e', b.cx, b.cy, b.o]);
     }
     if (!b.q.length) return;
     b.tp += DT;
@@ -607,6 +611,6 @@ export class Sim {
       else if (u.kind === 'resource') e.push([u.id, t, u.o, u.x, u.y, u.amount, w.get(u.id) || 0]);
       else e.push([u.id, t, u.o, u.x, u.y, Math.floor(u.prog * 100), u.q.map(k => TI[k]), u.q.length ? Math.floor(u.tp / DEF[u.q[0]].time * 100) : 0, u.rally ? [+u.rally.x.toFixed(1), +u.rally.y.toFixed(1)] : 0, w.get(u.id) || 0, Math.ceil(u.hp)]);
     }
-    return { k: 's', t: this.tick, f: this.food, w: this.over, r: this.tram ? Math.round(this.tram.s * 100) : -1, e };
+    return { k: 's', t: this.tick, f: this.food, w: this.over, g: this.gaveUp, r: this.tram ? Math.round(this.tram.s * 100) : -1, e };
   }
 }

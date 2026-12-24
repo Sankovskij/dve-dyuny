@@ -3,7 +3,7 @@ import { UI } from './ui.js';
 import { View } from './view.js';
 import { Sim } from './sim.js';
 import { genMap } from './map.js';
-import { BONUS, CURSES, DEF, FACS, FACTIONS, TICK, canPlace } from './defs.js';
+import { BONUS, CURSES, DEF, FACS, FACTIONS, INCOME, TICK, canPlace } from './defs.js';
 import { HostLink, GuestLink, cleanCode } from './net.js';
 
 const $ = s => document.querySelector(s);
@@ -34,15 +34,16 @@ class Game {
   // --- запуск ---
   host(sim) { this.sim = sim; this.map = sim.map; this.facs = sim.facs; this.netFx = []; this.view = new View(TICK * 1.5); this.r.setMap(this.map); this.view.push(sim.snapshot(), performance.now()); }
   enter(me, mode) {
-    this.me = me; this.mode = mode; this.sel = []; this.groups = {}; this.place = null; this.aim = false; this.ended = false; $('#over2').hidden = true;
+    this.me = me; this.mode = mode; this.sel = []; this.groups = {}; this.place = null; this.aim = false; this.ended = false; $('#over2').hidden = $('#giveupbox').hidden = true; $('#giveup').hidden = false;
     this.r.onCard = (x, y, name, c) => this.ui.float(x, y, name, c);
     this.r.onBonus = (x, y, o) => { if (o === this.me) this.ui.float(x, y, `Дошик +${BONUS.give}`, '#ffb04a'); };
+    this.r.onIncome = (x, y, o) => { if (o === this.me) this.ui.float(x, y, `+${INCOME.give}`); };
     this.r.onWord = (id, i) => this.ui.bubble(id, CURSES[i]);
     this.ui.setMap(this.map); $('#lobby').hidden = true; $('#hud').hidden = false; $('#wait').hidden = true;
     this.next = performance.now(); this.home(); this.r.dist = 32;
     $('#side').textContent = me ? 'Вы за красных' : 'Вы за синих'; $('#side').dataset.o = me;
     const nm = r => DEF[`${this.facs[me]}_${r}`].name;
-    this.ui.toast(`Щёлкните по зданию «${nm('base')}» и наймите двух рабочих, они сами пойдут на свалку. Домашней свалки надолго не хватит: стройте «${nm('army')}» и забирайте остальные`);
+    this.ui.toast(`Щёлкните по зданию «${nm('base')}» и наймите двух рабочих, они сами пойдут на свалку. Когда освоитесь, стройте «${nm('army')}» и забирайте остальные`);
   }
   home() { const [x, y] = this.map.starts[this.me]; this.r.moveCam(x + 2, y + 3); }
   startHost(link) {
@@ -209,7 +210,7 @@ class Game {
       if (!playing() || e.target.tagName === 'INPUT' || e.metaKey || e.ctrlKey || e.altKey) return;
       this.keys.add(e.code);
       const dg = /^Digit([1-9])$/.exec(e.code);
-      if (e.code === 'Escape') { if (!$('#quitbox').hidden) $('#quitbox').hidden = true; else if (!$('#helpbox').hidden) this.ui.toggleHelp(false); else if (this.place || this.aim) { this.place = null; this.aim = false; } else this.select([]); }
+      if (e.code === 'Escape') { if (!$('#giveupbox').hidden) $('#giveupbox').hidden = true; else if (!$('#quitbox').hidden) $('#quitbox').hidden = true; else if (!$('#helpbox').hidden) this.ui.toggleHelp(false); else if (this.place || this.aim) { this.place = null; this.aim = false; } else this.select([]); }
       else if (e.code === 'Space') { e.preventDefault(); this.home(); }
       else if (e.code === 'KeyF') this.nextIdle();
       else if (e.code === 'KeyH') this.ui.toggleHelp();
@@ -227,6 +228,16 @@ class Game {
     let x = (k.has('ArrowRight') || k.has('KeyD')) - (k.has('ArrowLeft') || k.has('KeyA')), z = (k.has('ArrowDown') || k.has('KeyS')) - (k.has('ArrowUp') || k.has('KeyW'));
     if (edge) { x ||= (m.x > innerWidth - E) - (m.x < E); z ||= (m.y > innerHeight - E) - (m.y < E); }
     if (x || z) { const s = this.r.dist * .85 * dt / Math.hypot(x, z); this.r.moveCam(this.r.look.x + x * s, this.r.look.z + z * s); }
+  }
+  finish(win, gaveUp) {
+    this.ended = true; this.place = null; $('#giveup').hidden = $('#giveupbox').hidden = true;
+    const quit = gaveUp >= 0;
+    setTimeout(() => {
+      if (!this.ended) return;
+      $('#overtext').textContent = quit ? win ? 'Соперник сдался' : 'Вы сдались' : win ? 'Победа! Район ваш' : 'Поражение. Район потерян';
+      $('#oversub').textContent = quit ? win ? 'Район остался за вами.' : 'Район достался сопернику.' : win ? 'У соперника не осталось ни одного здания.' : 'Соперник снёс все ваши здания.';
+      $('#over2').hidden = false;
+    }, quit ? 0 : 1500);
   }
   frame() {
     const now = performance.now(), dt = Math.min(.1, (now - this.prev) / 1000), raw = (now - this.prev) / 1000; this.prev = now;
@@ -251,7 +262,7 @@ class Game {
       this.ui.overlay(dt); this.ui.update(); if ((this.fn = (this.fn || 0) + 1) % 5 === 0) this.ui.minimap();
       $('#c').style.cursor = this.place ? 'none' : this.aim ? 'crosshair' : 'default';
       const w = this.view.last?.w ?? -1;
-      if (w >= 0 && !this.ended) { this.ended = true; this.place = null; const win = w === this.me; setTimeout(() => { if (!this.ended) return; $('#overtext').textContent = win ? 'Победа! Район ваш' : 'Поражение. Район потерян'; $('#oversub').textContent = win ? 'У соперника не осталось ни одного здания.' : 'Соперник снёс все ваши здания.'; $('#over2').hidden = false; }, 1500); }
+      if (w >= 0 && !this.ended) this.finish(w === this.me, this.view.last.g ?? -1);
     }
     this.view.drops.length = 0;
   }
@@ -312,6 +323,8 @@ function boot() {
   let saved; try { saved = localStorage.fac; } catch {}
   choose(FACS.includes(saved) ? saved : 'gop');
   for (const b of document.querySelectorAll('.back')) b.onclick = () => { pending?.close(); pending = null; g.link = null; show('start'); };
+  $('#keep').onclick = () => { $('#giveupbox').hidden = true; };
+  $('#surrender').onclick = () => { $('#giveupbox').hidden = true; g.send({ c: 'surrender' }); };
   $('#stay').onclick = () => { $('#quitbox').hidden = true; };
   for (const b of [$('#leave'), $('#waitquit'), $('#overquit')]) b.onclick = () => { g.leaving = true; g.link?.close(); location.reload(); };
   show('start');

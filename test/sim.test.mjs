@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { genMap } from '../src/map.js';
 import { Sim } from '../src/sim.js';
 import { MODELS } from '../src/models.js';
-import { BONUS, DEF, DUMP, FACS } from '../src/defs.js';
+import { BONUS, DEF, DUMP, FACS, INCOME } from '../src/defs.js';
 
 // пустырь в центре карты: бои не зависят от застройки
 const arena = () => { const m = genMap(3); m.grid.fill(0); m.posts = []; m.tram = null; return m; };
@@ -82,6 +82,19 @@ for (const f of FACS) {
   const foe = mine(s, 0, 'melee')[0], fx = foe.x;
   s.command(1, { c: 'move', ids: [foe.id], x: 5, y: 5 }); run(s, 2); assert(Math.abs(foe.x - fx) < .5);
   for (const bad of [null, 5, {}, { c: 'move', ids: 'x' }, { c: 'move', ids: [1, null, {}], x: NaN, y: 1 }, { c: 'build', ids: [], b: '__proto__' }, { c: 'train', t: {}, u: 1 }, { c: 'rally', t: 9999 }, { c: 'attack', t: null, ids: [1] }, { c: 'amove' }]) s.command(1, bad);
+}
+// ларёк сам приносит добычу, без рабочих; недостроенный — нет
+{
+  const s = new Sim({ ...genMap(5), posts: [], tram: null }), home = mine(s, 1, 'base')[0]; hire(s, 1); s.food[1] = 1000;
+  const eco = spot(s, 'goth_eco', 1, home); for (const u of [...s.all('unit')]) s.remove(u);
+  const f0 = s.food[1]; run(s, INCOME.every + 1); assert.equal(s.food[1], f0);
+  eco.prog = 1; run(s, INCOME.every * 3 + 1); assert.equal(s.food[1], f0 + INCOME.give * 3); assert.equal(DUMP.home, 1250);
+}
+// сдаться: партия кончается сразу, снимок говорит, кто сдался
+{
+  const s = new Sim(genMap(5)); assert.equal(s.snapshot().g, -1);
+  s.command(1, { c: 'surrender' }); assert.equal(s.over, 0); assert.equal(s.snapshot().g, 1);
+  s.command(0, { c: 'surrender' }); assert.equal(s.over, 0); assert.equal(s.gaveUp, 1);
 }
 // дошик: один на карте, путь до него примерно равный, новый через 3 минуты и в другом месте
 {
