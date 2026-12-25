@@ -3,7 +3,7 @@ import { Batch, makeMaterial, makeSign, MODELS, WORLD } from './models.js';
 import { STELA } from './sights3.js';
 import { phone, pose } from './poses.js';
 import { paintWood, thicket } from './les.js';
-import { FROST, ICE_SURF, EDGE, WALK_SURF, WOOD_SURF, DEF, HOMES, TYPES, FACS, FX, CARDS, SIGHT, STORM, TRAIN, MAX_PLAYERS, NONE } from './defs.js';
+import { FROST, ICE_SURF, EDGE, WALK_SURF, WOOD_SURF, DEF, HOMES, TYPES, FACS, FX, CARDS, SIGHT, builtHp, STORM, TRAIN, MAX_PLAYERS, NONE } from './defs.js';
 import { noise2, rng } from './map.js';
 import { look } from './fog.js';
 import { BEACH, coast, seaAxes, seaPlace, shoreField } from './water.js';
@@ -569,7 +569,7 @@ export class Renderer {
   // --- туман войны: где видно, светлеет и темнеет плавно ---
   veil(on, ents, me, dt) {
     const was = FOG.veilOn.value; FOG.veilOn.value = on ? 1 : 0; if (!on) return;
-    const first = !was; if (first || (this.litAt -= dt) <= 0) { this.litAt = .15; look(this.N, this.lit, ents.filter(e => e.o === me), this.map.kind === 'night' ? SIGHT.night : 1); }
+    const first = !was; if (first || (this.litAt -= dt) <= 0) { this.litAt = .15; look(this.N, this.lit, ents.filter(e => e.o === me && !(e.kind === 'building' && e.prog < 100)), this.map.kind === 'night' ? SIGHT.night : 1); }
     const px = FOG.tVeil.value.image.data, k = first ? 1 : Math.min(1, dt * 5);
     for (let i = 0; i < this.lit.length; i++) px[i * 4] = (this.litK[i] += (this.lit[i] - this.litK[i]) * k) * 255;
     FOG.tVeil.value.needsUpdate = true;
@@ -633,12 +633,12 @@ export class Renderer {
         const cx = e.x + e.s / 2, cy = e.y + e.s / 2;
         if (e.type === 'dump') { const k = .45 + .55 * Math.min(1, e.amount / 1500); B.dump.add(cx, 0, cy, e.id, 1, null, null, k * (1 + hop(e.id))); }
         else {
-          const k = e.prog / 100, busy = e.q.length ? Math.sin(t * 6) * .012 : 0, H = 3.6, m = DEF[e.type].hp;
+          const k = e.prog / 100, busy = e.q.length ? Math.sin(t * 6) * .012 : 0, H = 3.6, m = DEF[e.type].hp, whole = builtHp(e.type, k); // whole — сколько здоровья у целого здания на этом шаге стройки
           B[e.type].add(cx, -(1 - k) * H, cy, 0, 1 - busy * .4, TEAM[e.o], null, 1 + busy + hop(e.id));
           if (raided(e, now) && blinkOn(now) && rn < 160) { d.rotation.set(0, 0, 0); d.position.set(cx, .09, cy); d.scale.set(e.s * .8, 1, e.s * .8); d.updateMatrix(); this.rings.setMatrixAt(rn, d.matrix); this.rings.setColorAt(rn, col.set(0xff2f2f)); rn++; }
           if (k < 1) B.scaffold.add(cx, 0, cy, 0, e.s, null, null, 1.2);
-          if (e.hp < m || sel.has(e.id)) life(cx, 3.4, cy, e.hp / m, 2);
-          if (e.hp < m * .5 && Math.random() < dt * 5) this.puff(cx + Math.random() * 1.6 - .8, 1.6, cy + Math.random() - .5, 1, .5, Math.random() < .4 ? 0xff8a2c : 0x55505a);
+          if (e.hp < whole || sel.has(e.id)) life(cx, 3.4, cy, e.hp / m, 2);
+          if (e.hp < whole * .5 && Math.random() < dt * 5) this.puff(cx + Math.random() * 1.6 - .8, 1.6, cy + Math.random() - .5, 1, .5, Math.random() < .4 ? 0xff8a2c : 0x55505a);
         }
       }
       if (sel.has(e.id) && rn < 160) {
