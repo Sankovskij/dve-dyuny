@@ -150,7 +150,7 @@ class Game {
     this.paused = !!text; $('#wait').hidden = !text; $('#waittext').textContent = text || '';
     const b = $('#retry'); b.hidden = !retry; b.onclick = retry || null; b.textContent = label;
   }
-  notice(m, x, y) { this.ui.toast(m); this.snd.notice(m); if (x !== undefined) this.ui.ping(x, y); }
+  notice(m, x, y) { this.ui.toast(m); this.snd.notice(m, x !== undefined && this.r.sees(x, y)); if (x !== undefined) this.ui.ping(x, y); }
   askQuit() { $('#quitbox').hidden = false; }
 
   tick() {
