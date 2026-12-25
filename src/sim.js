@@ -1,7 +1,8 @@
 // Симуляция. Работает только у создателя сессии; все игроки видят её через снимки.
-import { DEF, TI, TYPES, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, START_CREW, CARRY, INCOME, AGGRO, RUSH, SPLASH, BONUS, STEAL, ROB, STORM, REST, SIGHT, FACTIONS, FX, LOCAL, NONE, NPC, SWAT, RANGER, ICE, ICE_SURF, GUARD, MATES, PUB, TALK, WORDS, TRAM, buildable, canPlace, solid } from './defs.js';
+import { DEF, TI, TYPES, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, START_CREW, CARRY, INCOME, AGGRO, RUSH, SPLASH, BONUS, STEAL, ROB, STORM, REST, SIGHT, FACTIONS, FX, LOCAL, NONE, NPC, SWAT, RANGER, TRAIN, ICE, ICE_SURF, GUARD, MATES, PUB, TALK, WORDS, TRAM, buildable, canPlace, solid } from './defs.js';
 import { Driver, Pather } from './path.js';
 import { look } from './fog.js';
+import { lineOf, nearing, trainLen } from './train.js';
 
 const DT = TICK / 1000;
 export const tune = { rush: RUSH, splash: SPLASH };
@@ -15,7 +16,7 @@ export class Sim {
     Object.assign(this, { facs, over: -1, gaveUp: -1, shots: [], fx: [], lost: [], names: names || each(() => 'Соперник'), out: each(() => 0), alarm: each(() => -999), raid: each(() => ({ from: 0, last: -1e9 })), squads: [], map, N: map.N, tick: 0, nextId: 1, bonusAt: BONUS.first / DT, food: each(() => START_FOOD), ents: new Map(), events: [] });
     this.blocked = Uint8Array.from(map.grid, v => solid(v) ? 1 : 0);
     this.occ = new Uint8Array(this.N * this.N);
-    this.setTram(map.tram); this.setIce(map.ponds || []);
+    this.setTram(map.tram); this.setTrains(map.rails || []); this.setIce(map.ponds || []);
     this.path = new Pather(this.N, this.blocked, this.rail);
     for (const [x, y, n] of map.res) this.addPlace('dump', NONE, x, y).amount = n;
     map.starts.forEach(([x, y], o) => {
@@ -57,7 +58,7 @@ export class Sim {
     for (const o of t.n > 1 ? [0, t.L / 2] : [0]) for (let q = 0; q <= TRAM.len; q += .5) body.push(t.pts[Math.floor((t.s + o - q + t.L) % t.L / t.L * n) % n]);
     const hit = (a, b) => this.onRail(a, b) && body.some(([x, y]) => Math.hypot(x - a, y - b) < half);
     // бобик сносит, только если он стоит: на ходу он трамвай пропускает
-    return [...this.all('unit')].filter(u => u.type === 'bobik' ? this.squads.some(q => q.car === u && (q.k === 'fight' || q.k === 'back')) && [0, 1.3, -1.3].some(k => hit(u.x + Math.cos(u.a) * k, u.y + Math.sin(u.a) * k)) : hit(u.x, u.y));
+    return [...this.all('unit')].filter(u => u.type === 'bobik' ? this.parked(u) && [0, 1.3, -1.3].some(k => hit(u.x + Math.cos(u.a) * k, u.y + Math.sin(u.a) * k)) : hit(u.x, u.y));
   }
   // Рабочие с делом и местные на прогулке смотрят по сторонам и пропускают трамвай, остальные лезут на рельсы
   waitsTram(u) {
@@ -70,6 +71,78 @@ export class Sim {
     const t = this.tram, at = this.near[k] / t.pts.length * t.L, M = t.L / t.n, d = ((at - t.s) % M + M) % M;
     return d < TRAM.look || d > M - TRAM.len - 1;
   }
+  // --- поезд ---
+  // На каждом пути свой: проезжает от края до края раз в 1–3 минуты. track: 1 — рельсы, 2 — дорога между шлагбаумами, line — номер пути в этих клетках.
+  setTrains(l) {
+    const { N } = this, rnd = ([a, b]) => (a + Math.random() * (b - a)) / DT; this.track = new Uint8Array(N * N); this.line = new Uint8Array(N * N);
+    this.trains = l.map((p, i) => {
+      const { h, q } = lineOf(p), put = (a, b, v) => { const c = h ? b * N + a : a * N + b; if (a >= 0 && a < N && (v === 1 || this.map.surf[c] === 9 && !this.track[c])) { this.track[c] = v; this.line[c] = i; if (v === 1) this.rail[c] = 1; } };
+      for (let a = 0; a < N; a++) { put(a, q - 1, 1); put(a, q, 1); }
+      for (let a = 0; a < N; a++) if ([q - 1, q].some(b => this.map.surf[h ? b * N + a : a * N + b] === 9)) for (let k = -2; k <= 2; k++) for (const b of [q - 3, q - 2, q + 1, q + 2]) put(a + k, b, 2);
+      return { h, q, at: rnd(TRAIN.first), s: null, dir: 1, n: 0, len: 0, told: new Set() };
+    });
+  }
+  launch(t) {
+    const [a, b] = TRAIN.every, [c, d] = TRAIN.cars, n = c + Math.floor(Math.random() * (d - c + 1));
+    Object.assign(t, { s: -TRAIN.look, dir: Math.random() < .5 ? 1 : -1, n, len: trainLen(n), at: this.tick + (a + Math.random() * (b - a)) / DT, told: new Set() });
+  }
+  stepTrains() {
+    for (const t of this.trains) {
+      if (t.s === null) { if (this.tick >= t.at) this.launch(t); continue; }
+      t.s += TRAIN.speed * DT; if (t.s > this.N + t.len + 30) { t.s = null; continue; } // скрылся в дымке
+      if (this.tick % 5 === 0) for (const u of this.all('unit')) if (u.o < NONE && !u.ghost && u.role !== 'worker' && !u.path?.length && !t.told.has(u.o) && this.trains[this.line[this.cell(u)]] === t && this.trainNear(u.x, u.y, TRAIN.warn)) {
+        t.told.add(u.o); this.say(u.o, 'Идёт поезд! Уберите людей с рельсов', u.x, u.y);
+      }
+      for (const u of this.underTrain(t)) {
+        this.fx.push([this.tick, 'h', +u.x.toFixed(1), +u.y.toFixed(1)]); this.remove(u);
+        if (u.type === 'bobik') { this.squads.find(q => q.car === u).wreck = true; for (const o of this.players) if (!this.out[o] && this.sees(o, u)) this.say(o, 'Поезд снёс бобик! Менты остались без машины', u.x, u.y); }
+        if (u.o < NONE && !u.ghost) this.say(u.o, 'Вашего человека сбил поезд', u.x, u.y);
+      }
+    }
+  }
+  underTrain(t) {
+    const hit = (x, y) => { const d = (t.h ? x : y), a = (t.dir > 0 ? d : this.N - d) - t.s; return Math.abs((t.h ? y : x) - t.q) < TRAIN.half && a < 0 && a > -t.len; };
+    return [...this.all('unit')].filter(u => u.type === 'bobik' ? this.parked(u) && [0, 1.3, -1.3].some(k => hit(u.x + Math.cos(u.a) * k, u.y + Math.sin(u.a) * k)) : hit(u.x, u.y));
+  }
+  cell(u) { return (u.y | 0) * this.N + (u.x | 0); }
+  trackAt(x, y) { return this.track[(y | 0) * this.N + (x | 0)] || 0; }
+  // Скоро ли поезд в этом месте пути: до него меньше look клеток или он как раз едет мимо
+  trainNear(x, y, look) { const c = (y | 0) * this.N + (x | 0), t = this.track[c] && this.trains[this.line[c]]; return !!t && t.s !== null && nearing(t, this.N, t.h ? x : y, look); }
+  // Пешеход ждёт поезда: на дороге — перед шлагбаумом, в других местах — у самых рельсов. Кто уже зашёл за шлагбаум, успевает перейти
+  waitsTrain(u) {
+    const p = u.path[0]; if (!this.trains.length || !p) return false;
+    const L = Math.hypot(p[0] - u.x, p[1] - u.y) || 1, x = u.x + (p[0] - u.x) / L * .7, y = u.y + (p[1] - u.y) / L * .7, here = this.trackAt(u.x, u.y), next = this.trackAt(x, y);
+    if (here === 1 || !next) return false;
+    if (next === 1) return this.trainNear(x, y, TRAIN.edge);
+    return !here && this.trainNear(x, y) && this.crosses(u, 9);
+  }
+  // Есть ли на ближайших far клетках пути рельсы (want = 1) или место без рельсов (want = 0)
+  crosses(u, far, want = 1) {
+    let x = u.x, y = u.y;
+    for (const [a, b] of u.path) { const L = Math.hypot(a - x, b - y), n = Math.ceil(L * 2); for (let i = 1; i <= n && i / 2 <= far; i++) if ((this.trackAt(x + (a - x) * i / n, y + (b - y) * i / n) === 1) === !!want) return true; if ((far -= L) <= 0) return false; x = a; y = b; }
+    return false;
+  }
+  // Поезд близко, а человек на рельсах: рабочие и местные сходят, и любой, кто идёт вдоль путей. Кто дерётся или стоит бойцом без дела, остаётся. true — сходит
+  leavesTrack(u) {
+    if (!this.trains.length || this.trackAt(u.x, u.y) !== 1 || !this.trainNear(u.x, u.y, TRAIN.edge)) return false;
+    const foe = u.ord?.k === 'attack' && this.ents.get(u.ord.t); if (foe && this.gap(u, foe) <= DEF[u.type].range || u.limp?.talk) return false;
+    if (u.path?.length ? this.crosses(u, 2.2, 0) : u.role !== 'worker' && u.o !== LOCAL) return false;
+    const t = this.trains[this.line[this.cell(u)]], off = (t.h ? u.y : u.x) - t.q, step = DEF[u.type].speed * DT;
+    for (const k of off < 0 ? [-1, 1] : [1, -1]) {
+      const [x, y] = t.h ? [u.x, t.q + k * 1.5] : [t.q + k * 1.5, u.y]; if (!this.path.free(x, y)) continue;
+      this.face(u, x, y); if (t.h) u.y += k * step; else u.x += k * step; u.st = 1; u.path = null; return true;
+    }
+    return false;
+  }
+  // Машина ждёт перед шлагбаумом, а за ней та, что подъехала следом. ahead — точки впереди неё. Уже на переезде — проезжает
+  carWaits(c, ahead) {
+    if (!this.trains.length) return false;
+    const here = this.trackAt(c.x, c.y), near = look => ahead.some(([x, y]) => this.trackAt(x, y) && (look || this.trackAt(x, y) === 1) && this.trainNear(x, y, look || 25));
+    let wait = here === 1 ? false : here ? near(0) : near(TRAIN.look);
+    if (!wait && !here) for (const m of this.all('unit')) if (m !== c && m.held >= this.tick - 1 && Math.hypot(m.x - c.x, m.y - c.y) < 3.4 && (m.x - c.x) * Math.cos(c.a) + (m.y - c.y) * Math.sin(c.a) > 1) wait = true;
+    if (wait) c.held = this.tick; return wait;
+  }
+  parked(c) { return this.squads.some(q => q.car === c && (q.k === 'fight' || q.k === 'back')); }
   // --- ледяной пруд ---
   // crack — насколько лёд треснул (1 — проломился), hit — когда на нём последний раз дрались, back — на каком шаге полынья замёрзнет
   setIce(l) {
@@ -309,7 +382,7 @@ export class Sim {
   speed(u) { return DEF[u.type].speed * (u.slow > this.tick ? .6 : 1) * (u.rush ? 1.25 : 1) * (this.ambles(u) ? .5 : 1) * (u.limp ? SWAT.slow : 1); }
   walk(u) { // true — путь закончен
     if (!u.path.length) return true;
-    if (u.yield > this.tick && this.strolls(u) || this.waitsTram(u)) { u.lx = -9; return false; }
+    if (u.yield > this.tick && this.strolls(u) || this.waitsTram(u) || this.waitsTrain(u)) { u.lx = -9; return false; }
     let left = this.speed(u) * DT;
     u.st = 1;
     while (left > 0 && u.path.length) {
@@ -339,6 +412,7 @@ export class Sim {
       return;
     }
     if (u.repath) { u.repath = false; u.path = null; }
+    if (!u.charmed && this.leavesTrack(u)) return;
     if (u.post && !u.charmed && this.stepLocal(u) || u.squad && !u.charmed && this.stepSwat(u)) return;
     if (!u.ord) {
       // без приказа бойцы сами встречают врага, рабочие — только если их одурманили
@@ -521,8 +595,9 @@ export class Sim {
     if (u.wait >= 0) for (const m of this.all('unit')) if (m !== u && m.o === LOCAL && Math.hypot(m.x - ax, m.y - ay) < 1.1) { stop = true; break; }
     this.giveWay(u);
     const train = this.tram && !this.onRail(u.x, u.y) && [1, 1.6, 2.2, 2.8].some(q => { const [x, y] = pos(u.at + q); return this.onRail(x, y) && this.tramNear((y | 0) * this.N + (x | 0)); }); // пропускает трамвай
+    const gate = this.carWaits(u, [1.2, 1.8, 2.2].map(q => pos(u.at + q))); if (this.trackAt(u.x, u.y) && this.trainNear(u.x, u.y)) stop = false; // на самом переезде перед поездом не мешкает
     if (stop) { if (++u.wait > 60) u.wait = -40; } else if (u.wait) u.wait += u.wait > 0 ? -1 : 1; // постоял три секунды — объезжает
-    u.v = stop || train ? Math.max(0, u.v - .5) : Math.min(d.speed * (u.slow > this.tick ? .6 : 1), u.v + .15);
+    u.v = stop || train || gate ? Math.max(0, u.v - .5) : Math.min(d.speed * (u.slow > this.tick ? .6 : 1), u.v + .15);
     u.at = (u.at + u.v * DT) % L; [u.x, u.y] = pos(u.at); const [bx, by] = pos(u.at + .9); u.a = Math.atan2(by - u.y, bx - u.x); if (u.v > .3) u.st = 1;
     if (u.v > 1.5) for (const t of [...this.all('unit')]) if (t.o < NONE && !(t.bump > this.tick) && Math.hypot(t.x - u.x, t.y - u.y) < 1) {
       t.bump = this.tick + 50; t.stun = this.tick + d.stun / DT; this.fx.push([this.tick, 'h', +t.x.toFixed(1), +t.y.toFixed(1)]); this.hurt(t, d.dmg, u);
@@ -825,7 +900,8 @@ export class Sim {
     const p = c.path[0]; if (!p) return true;
     const dx = p[0] - c.x, dy = p[1] - c.y, d = Math.hypot(dx, dy) || .01, ux = dx / d, uy = dy / d;
     const wait = this.tram && !this.onRail(c.x, c.y) && [1, 1.8, 2.6].some(q => { const x = c.x + ux * q, y = c.y + uy * q; return this.onRail(x, y) && this.tramNear((y | 0) * this.N + (x | 0)); }); // пропускает трамвай
-    c.v = wait || hold ? Math.max(0, c.v - 1) : Math.min(DEF.bobik.speed, c.v + .35); if (c.v < .1) return false;
+    const gate = this.carWaits(c, [1.2, 1.8, 2.2].map(q => [c.x + ux * q, c.y + uy * q]));
+    c.v = wait || hold || gate ? Math.max(0, c.v - 1) : Math.min(DEF.bobik.speed, c.v + .35); if (c.v < .1) return false;
     const m = Math.min(d, c.v * DT); c.x += ux * m; c.y += uy * m; c.a = Math.atan2(dy, dx); c.st = 1; if (d - m < .05) c.path.shift();
     this.giveWay(c); return !c.path.length;
   }
@@ -1038,8 +1114,9 @@ export class Sim {
       if (d >= R) continue;
       if (d < .01) { const t = Math.random() * 6.28; dx = Math.cos(t); dy = Math.sin(t); d = 1; }
       const k = Math.min(.08, (R - Math.min(d, R)) * .3 + .01) / d;
-      if (this.path.free(a.x - dx * k, a.y - dy * k)) { a.x -= dx * k; a.y -= dy * k; }
-      if (this.path.free(b.x + dx * k, b.y + dy * k)) { b.x += dx * k; b.y += dy * k; }
+      const ok = (u, x, y) => this.path.free(x, y) && !(this.trackAt(x, y) === 1 && this.trackAt(u.x, u.y) !== 1 && this.trainNear(x, y, TRAIN.edge)); // под поезд не выталкиваем
+      if (ok(a, a.x - dx * k, a.y - dy * k)) { a.x -= dx * k; a.y -= dy * k; }
+      if (ok(b, b.x + dx * k, b.y + dy * k)) { b.x += dx * k; b.y += dy * k; }
     }
   }
   step() {
@@ -1052,7 +1129,7 @@ export class Sim {
     if (this.tick % 4 === 0) this.stepFog();
     if (this.tick % 20 === 0) this.stepLost();
     if (this.tick % 5 === 0) this.stepIce();
-    this.separate(); this.stepTram(); for (const q of [...this.squads]) this.stepSquad(q); for (const q of this.pubs) this.stepPub(q); this.stepBonus();
+    this.separate(); this.stepTram(); this.stepTrains(); for (const q of [...this.squads]) this.stepSquad(q); for (const q of this.pubs) this.stepPub(q); this.stepBonus();
     for (const o of this.players) if (!this.out[o] && !this.count('building', o)) this.knock(o, 1); // без зданий — проигрыш
   }
   // Игрок выбыл: why 1 — снесли все здания, 2 — сдался, 3 — отключился. Последний оставшийся побеждает, а если остались двое и больше, партия идёт дальше без него
@@ -1110,6 +1187,6 @@ export class Sim {
       else if (u.kind === 'resource') e.push([u.id, t, u.o, u.x, u.y, u.amount, w.get(u.id) || 0]);
       else e.push([u.id, t, u.o, u.x, u.y, Math.floor(u.prog * 100), u.q.map(k => TI[k]), u.q.length ? Math.floor(u.tp / DEF[u.q[0]].time * 100) : 0, u.rally ? [+u.rally.x.toFixed(1), +u.rally.y.toFixed(1)] : 0, w.get(u.id) || 0, Math.ceil(u.hp)]);
     }
-    return { k: 's', t: this.tick, f: this.food, w: this.over, g: this.gaveUp, d: this.out, r: this.tram ? Math.round(this.tram.s * 100) : -1, i: this.iceState(), e };
+    return { k: 's', t: this.tick, f: this.food, w: this.over, g: this.gaveUp, d: this.out, r: this.tram ? Math.round(this.tram.s * 100) : -1, i: this.iceState(), v: this.trains.map(t => t.s === null ? 0 : [Math.round(t.s * 100), t.dir * t.n]), e };
   }
 }

@@ -145,7 +145,7 @@ export const MONU = {
 };
 export const MONU_N = { 80: 2, 90: 2, 100: 3, 110: 3, 120: 4 };
 // BACK — здания для вида, людей при них нет. Не влезло одно — пробуем следующее. BACK_N — сколько их на карте, BACK_EARLY — сколько из них ставим раньше небольших мест с людьми, пока есть место для больших.
-export const BACK = { hotel: .8, brutal: .8, ruin: 1, boiler: 1, tower: 1, pigeons: 1, avtodor: 1.3, dyrka: 1.3, robot: 1.2, silos: 1.2, vysotka: 1.8, sovetov: 1.2, metro: 1.2, casino: 1.2, ostankino: 1.2, kosmos: 1.2, knizhka: 1.2, kolodec: 1.2, avrora: 6, stela: 1.2, kresty: 2, cottage: 1.2, video: 1.2, rumka: 1.2, obmen: 1.2 };
+export const BACK = { hotel: .8, brutal: .8, ruin: 1, boiler: 1, tower: 1, pigeons: 1, avtodor: 1.3, dyrka: 1.3, robot: 1.2, silos: 1.2, vysotka: 1.8, sovetov: 1.2, metro: 1.2, casino: 1.2, ostankino: 1.2, kosmos: 1.2, knizhka: 1.2, kolodec: 1.2, avrora: 6, stela: 1.2, kresty: 3, cottage: 1.2, video: 1.2, rumka: 1.2, obmen: 1.2 };
 export const BACK_N = { 80: 3, 90: 3, 100: 4, 110: 4, 120: 5 };
 export const BACK_EARLY = { 80: 2, 90: 2, 100: 2, 110: 3, 120: 3 };
 // ALWAYS — что на картах этого вида есть всегда, если влезет: big — места с людьми, back — для вида. ONLY — имена, которые бывают не на всех видах карт: { имя: [виды из KINDS] }, годится для любой таблицы.
@@ -159,6 +159,10 @@ export const HOMES = ['panel', 'panel', 'hrush', 'korabl', 'brezhnevka', 'stalin
 // len — длина состава, half — на сколько клеток от рельсов он задевает людей. look — за сколько клеток его пропускают рабочие с добычей и местные.
 // count — сколько составов бывает на карте, выбирается наугад; без трамвая нет и рельсов.
 export const TRAM = { count: [0, 1, 1, 2, 2], speed: 6, accel: 3, stop: 3, len: 7.1, half: .9, look: 10 };
+// Поезд: по каждому пути проезжает раз в every секунд (случайно, от и до), первый раз — через first. speed — клеток в секунду, cars — сколько вагонов, half — на сколько клеток от середины пути сбивает.
+// За look клеток до поезда на переезде загораются красные фонари, через lower секунд опускаются шлагбаумы; за edge клеток люди перестают перебегать рельсы в других местах и сходят с них, за warn — игрока предупреждают, что его бойцы стоят на рельсах.
+// after — на сколько клеток должен отъехать хвост, чтобы путь открылся.
+export const TRAIN = { every: [60, 180], first: [25, 90], speed: 10, cars: [5, 9], half: .95, look: 80, lower: 1.5, edge: 45, warn: 65, after: 2 };
 // Ледяной пруд зимой. Лёд трещит, когда на нём дерутся (удар не раньше calm секунд назад) и стоит не меньше limit человек, свои, чужие и местные вместе; бобик идёт за car человек.
 // time — за сколько секунд он ломается при limit людях (вдвое больше народу — вдвое быстрее), heal — за сколько зарастают трещины, back — через сколько секунд пруд снова замёрзнет. size — полуширина и полувысота пруда в клетках.
 export const ICE = { limit: 10, calm: 3, time: 3, heal: 12, back: 90, car: 4, size: [5.6, 4.6] };

@@ -62,7 +62,8 @@ const near = (l, x, y) => { let b = 1e9; for (const p of l) b = Math.min(b, Math
 //   posts  — места местных (полиция, рабочие, бабки), нужны только симуляции: по сети не идут
 //   res    — свалки [x, y, запас], первые две — домашние; starts — углы стартовых зданий
 //   ponds  — ледяные пруды зимней карты, форма берега описана в shore.js; клетки льда: grid 3, surf ICE_SURF
-//   kind   — вид карты из KINDS; rails — железная дорога, отрезки от края до края
+//   kind   — вид карты из KINDS; rails — железная дорога, отрезки от края до края; по ним ездит поезд
+//   gates  — шлагбаумы на переездах [x, y, поворот, длина стрелы, номер пути]: стоят, где столбик, стрела тянется поперёк дороги
 // Без kind вид выбирает seed.
 export function genMap(seed, N = 80, kind, players = 2) {
   const all = Object.keys(KINDS); if (!all.includes(kind)) kind = all[rng(seed + 501)() * all.length | 0];
@@ -214,24 +215,28 @@ function attempt(seed, N, kind, players) {
     }
   }
 
-  // --- железная дорога от края до края: вагоны, переезды. Только там, где нет трамвая ---
-  const rails = [];
+  // --- железная дорога от края до края: переезды. Только там, где нет трамвая. Вагоны на путях не стоят: там ездит поезд ---
+  const rails = [], gates = [];
   if (!loop && !['river', 'sea'].includes(kind) && R() < .85) for (let t = 0; t < 30 && !rails.length; t++) {
     const q = int(big(21), Math.min(big(33), C - 4)), at = (a, b) => vert ? [a, b] : [b, a], cell = (a, b) => { const [x, y] = at(a, b); return y * N + x; }, L = [...Array(N).keys()];
     if (L.some(a => away(...at(a + .5, q)) < 10) || L.filter(a => surf[cell(a, q)] === 9).length > 18) continue;
+    // Каждой дороге через пути — два шлагбаума, с обеих сторон. Столбик на обочине, стрела через всю дорогу. Не помещаются — ищем другое место для путей
+    const road = (a, b) => a >= 0 && a < N && surf[cell(a, b)] === 9, bars = []; let ok = true;
+    for (let a = 0, lo; a < N && ok; a++) {
+      if (!road(a, q - 1) && !road(a, q)) continue;
+      for (lo = a; road(a + 1, q - 1) || road(a + 1, q);) a++;
+      for (const up of [true, false]) { // u..v — где дорога на линии шлагбаума
+        const b = up ? q - 3 : q + 2, mid = (lo + a) / 2, on = L.filter(i => road(i, b) && i > lo - 4 && i < a + 4).sort((i, j) => Math.abs(i - mid) - Math.abs(j - mid))[0]; if (on === undefined) { ok = false; break; }
+        let u = on, v = on; while (road(u - 1, b)) u--; while (road(v + 1, b)) v++;
+        const p = up ? u - 1 : v + 1; if (p < 3 || p > N - 4 || v - u > 8 || grid[cell(p, b)] || keep[cell(p, b)]) { ok = false; break; }
+        bars.push([...at(p, b), vert ? up ? 0 : 2 : up ? 3 : 1, v - u + 1.6]);
+      }
+    }
+    if (!ok || !bars.length) continue;
     for (const a of L) for (const b of [q - 1, q]) { const [x, y] = at(a, b); if (!grid[cell(a, b)]) both(grid, x, y, 3); if (!surf[cell(a, b)]) both(surf, x, y, 13); }
     const line = [at(-3, q), at(N + 3, q)]; rails.push(line, turn(line));
-    let first = true;
-    for (let a = int(3, 12); a < N - 8;) {
-      for (let n = int(1, 4); n-- && a < N - 8; a += 4) {
-        if (L.slice(a - 2, a + 6).some(i => surf[cell(i, q)] === 9)) continue;
-        const [x, y] = at(a, q - 1); add(first ? 'loco' : 'wagon', x, y, vert ? 4 : 2, vert ? 2 : 4, vert ? 0 : 1, { road: true }); first = false;
-      }
-      a += int(4, 9);
-    }
     for (const a of L) for (const b of [q - 1, q]) both(keep, ...at(a, b), 1);
-    // переезд: шлагбаумы с мигалками по обе стороны рельсов
-    for (const a of L.slice(4, -4)) if (surf[cell(a, q)] !== 9 && surf[cell(a + 1, q)] === 9) add('crossing', ...at(a, q - 3), 1, 1, vert ? 0 : 1, P); else if (surf[cell(a, q)] !== 9 && surf[cell(a - 1, q)] === 9) add('crossing', ...at(a, q + 2), 1, 1, vert ? 2 : 3, P);
+    for (const [x, y, r, n] of bars) { add('crossing', x, y, 1, 1, r, P); gates.push([x + .5, y + .5, r, n, 0], [N - x - .5, N - y - .5, (r + 2) % 4, n, 1]); }
     const a = int(big(20), big(50)); crowd.push({ k: 'railman', n: 2, box: vert ? [a, q - 3, 14, 6] : [q - 3, a, 6, 14], at: at(a + 7, q) });
   }
 
@@ -598,7 +603,7 @@ function attempt(seed, N, kind, players) {
   // Лес: полоса сосен и ёлок, дальше чаща (её рисует render.js). У зеркального края на тех же клетках стоят обычные деревья,
   // поэтому проходимость одинаковая. Стволы не касаются даже углами: между ними всегда можно пройти
   for (const u of [2, 4]) for (let t = 2 + (u >> 1) % 2; t < N - 2; t += 2) {
-    const [x, y] = glade(u + .5, t + .5).map(Math.floor), c = y * N + x; if (wr() < .24 || used[c] || used[N * N - 1 - c] || surf[c]) continue;
+    const [x, y] = glade(u + .5, t + .5).map(Math.floor), c = y * N + x; if (wr() < .24 || used[c] || used[N * N - 1 - c] || surf[c] || loop && near(loop.pts, x + .5, y + .5) < 3.5) continue; // между рельсами и лесом остаётся проход
     if (add(wr() < .5 ? 'sosna' : wr() < .75 ? 'el' : 'bereza', x, y)) props.at(-1)[0] = ['birch', 'poplar', 'apple', 'bare'][wr() * 4 | 0];
   }
   area(keep, bx, by, bw, bh, 1);
@@ -707,5 +712,5 @@ function attempt(seed, N, kind, players) {
     const box = [a, b + 5, 7, 3], spots = cells(...box); if (spots.length) posts.push({ k: 'drunk', n: 1, spots, at: [a + 3, b + 6.5], box, door: [a + 2.95, b + 5.4] });
   }
   const short = l => l.map(p => p.map(n => +n.toFixed(2)));
-  return { N, seed, kind, rails, water: water.map(short), sea, wood, ponds, grid, surf, props, posts, res, starts, roads: roads.map(short), tram: !loop ? null : { n: trams, pts: short(loop.pts), L: +loop.L.toFixed(3), stops: loop.stops.map(s => +s.toFixed(2)) }, tracks: tracks.map(short) };
+  return { N, seed, kind, rails, water: water.map(short), sea, wood, ponds, gates, grid, surf, props, posts, res, starts, roads: roads.map(short), tram: !loop ? null : { n: trams, pts: short(loop.pts), L: +loop.L.toFixed(3), stops: loop.stops.map(s => +s.toFixed(2)) }, tracks: tracks.map(short) };
 }

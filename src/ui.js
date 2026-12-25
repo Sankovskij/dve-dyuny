@@ -55,6 +55,7 @@ export class UI {
       c.strokeStyle = '#ff5a3c'; c.lineWidth = 7;
       for (const t of r.tramCars) { c.beginPath(); c.moveTo((t.x - t.dx * 1.7) * k, (t.y - t.dy * 1.7) * k); c.lineTo((t.x + t.dx * 1.7) * k, (t.y + t.dy * 1.7) * k); c.stroke(); }
     }
+    if (r.trainCars.length) { c.strokeStyle = '#ff5a3c'; c.lineWidth = 7; for (const t of r.trainCars) { c.beginPath(); c.moveTo((t.x - t.dx * 1.8) * k, (t.y - t.dy * 1.8) * k); c.lineTo((t.x + t.dx * 1.8) * k, (t.y + t.dy * 1.8) * k); c.stroke(); } }
     for (const e of view.list) {
       if (e.kind === 'bonus') { const q = 6 + Math.sin(performance.now() / 200) * 1.5; c.fillStyle = '#35191a'; c.beginPath(); c.arc(e.x * k, e.y * k, q + 2, 0, 7); c.fill(); c.fillStyle = '#ff7a2c'; c.beginPath(); c.arc(e.x * k, e.y * k, q, 0, 7); c.fill(); continue; }
       c.fillStyle = e.o === NONE ? '#ffd24a' : TEAM_CSS[e.o];
