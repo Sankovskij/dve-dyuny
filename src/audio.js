@@ -12,7 +12,7 @@ const MAX = 10; // звуков одновременно
 const BRAWL = { all: 3, same: 1, gap: .13, again: .3 }, DUCK = .45; // DUCK — насколько тише шумы, пока кто-то говорит
 const FIGHT = new Set(['bat', 'bottle', 'punch', 'brick', 'throw', 'card', 'magic', 'shot', 'fall'].map(k => 'fx.' + k));
 // Уведомления игры, у которых есть системный голос
-const SAY = [[/^На вас напали/, 'alarm'], [/^Менты/, 'cops'], [/^Мент (дозвонился|вызвал)|едет бобик/i, 'squad'], [/^На районе появился дошик/, 'bonus'], [/^Дошик ваш/, 'bonus_mine'], [/^Дошик достался/, 'bonus_lost'], [/^Гадалка/, 'thief'], [/^Лёд трещит/, 'ice'],
+const SAY = [[/^На вас напали/, 'alarm'], [/^На районе появился дошик/, 'bonus'], [/^Дошик ваш/, 'bonus_mine'], [/^Дошик достался/, 'bonus_lost'], [/^Гадалка/, 'thief'],
   [/^Подмога разбита|^(Трамвай|Поезд) снёс/, 'squad_beaten'], [/переехал трамвай/, 'tram'], [/выбывает|сдаётся/, 'out'], [/^Здесь строить нельзя|нет места/, 'no_place'], [/^Построек уже|^Очередь заполнена|^Больше .* нельзя/, 'limit'], [/не может дойти|^Некуда нести/, 'stuck']];
 const HIT = { gop_melee: 'bat', alco_melee: 'bottle', pal2: 'bottle' }, THROW = { goth_ranged: 'card', swat: 'shot', lesnik: 'shot' }, LAND = { gop_ranged: 'brick', alco_ranged: 'bottle', goth_ranged: 'magic' };
 const HORN = { ahead: 17, side: 1.6, gap: 6 }; // за сколько клеток до человека звонит трамвай (едет 6 клеток в секунду), как далеко человек от рельсов, секунд между звонками
@@ -101,7 +101,7 @@ export class Sound {
   // seen — это место сейчас на экране: о нападении, которое и так видно, не кричим
   notice(m, seen) {
     const k = SAY.find(([r]) => r.test(m))?.[1]; if (k === 'alarm' && seen) return; if (k) this.sys(k);
-    if (k === 'alarm') this.play('fx.attack', { gap: 5 }); else if (k === 'tram' || /сбил поезд/.test(m)) this.play('fx.thud'); else if (k === 'ice') this.play('fx.attack', { gap: 5 }); else if (['no_place', 'limit', 'stuck'].includes(k)) this.play('fx.error');
+    if (k === 'alarm') this.play('fx.attack', { gap: 5 }); else if (k === 'tram' || /сбил поезд/.test(m)) this.play('fx.thud'); else if (['no_place', 'limit', 'stuck'].includes(k)) this.play('fx.error');
     if (/^Не хватает/.test(m)) { this.play('fx.error'); this.reply('poor', 1); }
   }
   // Приказ отряду: отвечает один случайный из выделенных. Добывать и строить идут только рабочие, за них и ответ
