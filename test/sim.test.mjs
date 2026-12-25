@@ -48,9 +48,10 @@ if (part('kinds'))
       const reach = g => { const s = new Set([start[0]]); q.push(start[0]); while (q.length) { const c = q.pop(); for (const d of [1, -1, N, -N]) if (!solid(g[c + d]) && !s.has(c + d)) { s.add(c + d); q.push(c + d); } } return s; };
       assert(reach(grid).has(start[1])); const a = reach(dry); assert(a.has(start[1]), 'по дороге через реку тоже можно, карта ' + seed);
     }
+    for (const [t, x, y, w, h, rot] of m.props) if (t === 'avrora') for (let u = -4; u <= 4; u += .5) assert.equal(grid[Math.floor(y + h / 2 - Math.sin(rot * Math.PI / 2) * u) * N + Math.floor(x + w / 2 + Math.cos(rot * Math.PI / 2) * u)], 2, '«Аврора» на воде, карта ' + seed);
     const d = m.posts.find(p => p.k === 'ded'); if (d) for (const [x, y] of d.route) assert(!solid(grid[(y | 0) * N + (x | 0)]), 'деду ничего не мешает, карта ' + seed);
   }
-  for (const k of [...Object.keys({ ...BIG, ...BACK }).map(k => AS[k] || k), ...STATUES, 'loco', 'crossing', 'shell']) assert(seen.has(k), k + ' встречается');
+  for (const k of [...Object.keys({ ...BIG, ...BACK }).map(k => AS[k] || k), ...STATUES, 'chizhik', 'loco', 'crossing', 'shell']) assert(seen.has(k), k + ' встречается');
   let graves = 0; for (let seed = 1; seed <= 40; seed++) { // с кладбища можно выйти в обе стороны
     const m = genMap(seed), l = m.posts.filter(p => p.say === 'grave'); if (!l.length) continue;
     const p = new Sim({ ...m, posts: [], tram: null }).path, to = p.nearestFree(m.starts[0][0] + 1.5, m.starts[0][1] + 3.5);
@@ -179,14 +180,15 @@ for (const f of FACS) {
   const walk = (s, o, b) => { const p = s.map.starts[o]; let [x, y] = s.path.nearestFree(p[0] + 1.5, p[1] + 3.5), d = 0; for (const q of s.path.find(x, y, b.x | 0, b.y | 0, b.x | 0, b.y | 0, 0)) { d += Math.hypot(q[0] - x, q[1] - y); [x, y] = q; } assert(Math.hypot(x - b.x, y - b.y) < .1); return d; };
   for (let seed = 1; seed <= 40; seed++) {
     const m = genMap(seed), s = new Sim({ ...m, posts: m.posts.filter(p => p.k !== 'gadalka') }), list = () => [...s.all('bonus')], home = mine(s, 0, 'base')[0];
+    const wait = () => { for (let k = 0; k < 180 && !list().length; k++) run(s, 1); }; // место ищут наугад раз в секунду, а на речке подходящих мест бывает мало
     run(s, BONUS.first - 1); assert.equal(list().length, 0);
-    run(s, 4); assert.equal(list().length, 1, 'место нашлось, карта ' + seed);
+    run(s, 4); wait(); assert.equal(list().length, 1, 'место нашлось, карта ' + seed);
     run(s, BONUS.every + 20); assert.equal(list().length, 1, 'пока не забрали, второго нет');
     const b = list()[0], l = [walk(s, 0, b), walk(s, 1, b)]; assert(Math.min(...l) / Math.max(...l) >= BONUS.fair - .001 && Math.min(...l) > 14);
     const u = s.spawn('goth_worker', home); [u.x, u.y] = [b.x, b.y]; s.step();
     assert.equal(list().length, 0); assert.deepEqual(s.food, [100 + BONUS.give, 100]);
     s.remove(u); run(s, BONUS.every - 1); assert.equal(list().length, 0, 'раньше трёх минут нового нет');
-    run(s, 4); const n = list()[0]; assert(n, 'новый появился'); assert(Math.hypot(n.x - b.x, n.y - b.y) >= 14, 'в другом месте');
+    run(s, 4); wait(); const n = list()[0]; assert(n, 'новый появился'); assert(Math.hypot(n.x - b.x, n.y - b.y) >= 14, 'в другом месте');
   }
 }
 }

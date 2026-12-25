@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { box, cyl, ball, dome, cone, ring, H, seq, B, SKIN, PALE, RUDDY, BLACK, WHITE, RED, GOLD, CONC, CONC2, RUST, WOOD, STEEL, tyre, gable, star, foliage, win } from './shapes.js';
 import { MODELS1, SIGNS1 } from './sights1.js';
+import { MODELS2, SIGNS2 } from './sights2.js';
 
 const col = new THREE.Color();
 // Части тела: L — левая/правая нога, рука, голова, туловище. По ним работают анимации (poses.js).
@@ -577,7 +578,7 @@ Object.assign(PROPS, {
   fir: () => [{ g: cyl(.07, .1, .5, 6), p: [0, .25, 0], c: 0x5a4434 }, ...[[.62, .85, .75], [.5, .8, 1.25], [.36, .75, 1.75], [.2, .5, 2.2]].map(([r, h, y]) => ({ g: cone(r, h, 8), p: [0, y, 0], c: 0, team: 1 }))],
   elka: () => [{ g: cyl(.95, 1.0, .2, 10), p: [0, .1, 0], c: 0x8f8d88 }, { g: cyl(.1, .14, .6, 6), p: [0, .4, 0], c: 0x5a4434 }, ...[[.95, 1.2, 1.1], [.78, 1.1, 1.8], [.58, 1.0, 2.45], [.34, .8, 3.05]].map(([r, h, y]) => ({ g: cone(r, h, 10), p: [0, y, 0], c: 0x2f5a3c })), ...seq(26, i => { const y = .75 + i * .1, r = .9 - i * .031; return { g: ball(.065, 0), p: [Math.cos(i * 2.4) * r, y, Math.sin(i * 2.4) * r], c: [0xff4a3a, 0xffd23a, 0x4aa8ff, 0x6fe06a][i % 4], glow: 1, f: 40 + i % 8 }; }), ...star(.2, .07, 0xff3a2a, 1, [0, 3.6, 0], [0, 0, 0])],
 });
-Object.assign(PROPS, MODELS1);
+Object.assign(PROPS, MODELS1, MODELS2);
 export const MODELS = Object.fromEntries(Object.entries({ ...UNITS, ...HOUSES, ...PROPS }).map(([k, f]) => [k, () => build(f())]));
 
 // Вывески: настоящий текст на картинке. [текст, фон, цвет, ширина, высота, x, y, z]
@@ -587,7 +588,7 @@ const SIGNS = {
   marketgate: ['РЫНОК', '#b8382f', '#fff4d8', 2.6, .42, 0, 2.21, .07, 0], gaspumps: ['БЕНЗИН', '#d8262e', '#ffffff', 2.0, .3, 0, 2.42, 1.43, 0], gashouse: ['АЗС', '#f4f1ea', '#b8261e', 1.0, .24, 0, 1.68, 1.12, 0], dk: ['ДОМ КУЛЬТУРЫ', '#d9cfae', '#8a2a22', 4.0, .3, 0, 3.1, 2.47, 0], station: ['АВТОСТАНЦИЯ', '#4a7a94', '#ffffff', 2.8, .34, 1.4, 2.12, 1.45], factory: ['ЗАВОД «ПРОГРЕСС»', '#85604e', '#fff0d0', 3.6, .4, -2.4, 2.62, 2.56, 0], boiler: ['КОТЕЛЬНАЯ №2', '#6f6a64', '#f4f1ea', 1.9, .26, -1, 2.18, 1.52, 0],
   school: ['ШКОЛА №3', '#e8e2d2', '#7a2a26', 2.4, .36, 0, 2.02, 1.44], hotel: ['СТАВРОПОЛЬЕ', '#4a4c50', '#ffffff', 2.9, .6, 0, 5.98, 1.52, 0], tramstop: ['ТРАМВАЙ', '#d8262e', '#ffffff', 1.5, .24, 0, 1.84, .5],
   alco_base: ['ОСТАНОВКА', '#2f5f94', '#ffffff', 1.9, .32, 0, 1.98, .55], alco_eco: ['РАЗЛИВНУШКА', '#2f5f94', '#ffd880', 2.2, .4, 0, 1.78, .78],
-  ...SIGNS1,
+  ...SIGNS1, ...SIGNS2,
 };
 // Роспись на торцах панельки: «Слава труду», серп и молот
 function mural() {

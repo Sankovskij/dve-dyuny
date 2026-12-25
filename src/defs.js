@@ -135,16 +135,19 @@ export const BIG_N = { 80: 4, 90: 5, 100: 7, 110: 8, 120: 8 };
 // MONU_N — сколько пар площадей на карте.
 export const MONU = {
   2: { lenin: 1, gagarin: 1, boots: 1 },
-  4: { plane: 1, kolhoz: 1, rocket: 1, horseman: 1, t34: 1 },
+  4: { plane: 1, kolhoz: 1, rocket: 1, horseman: 1, t34: 1, petr: 1, tsarpushka: 1, obelisk: 1 },
+  5: { fontan: 1 },
 };
 export const MONU_N = { 80: 2, 90: 2, 100: 3, 110: 3, 120: 4 };
 // BACK — здания для вида, людей при них нет. Не влезло одно — пробуем следующее. BACK_N — сколько их на карте, BACK_EARLY — сколько из них ставим раньше небольших мест с людьми, пока есть место для больших.
-export const BACK = { hotel: .8, brutal: .8, ruin: 1, boiler: 1, tower: 1, pigeons: 1, vysotka: 1.2, sovetov: 1.2, metro: 1.2, casino: 1.2 };
+export const BACK = { hotel: .8, brutal: .8, ruin: 1, boiler: 1, tower: 1, pigeons: 1, vysotka: 1.2, sovetov: 1.2, metro: 1.2, casino: 1.2, ostankino: 1.2, kosmos: 1.2, knizhka: 1.2, kolodec: 1.2, avrora: 6 };
 export const BACK_N = { 80: 3, 90: 3, 100: 4, 110: 4, 120: 5 };
 export const BACK_EARLY = { 80: 2, 90: 2, 100: 2, 110: 3, 120: 3 };
 // ALWAYS — что на картах этого вида есть всегда, если влезет: big — места с людьми, back — для вида. ONLY — имена, которые бывают не на всех видах карт: { имя: [виды из KINDS] }, годится для любой таблицы.
 export const ALWAYS = { prom: { big: ['factory'], back: ['boiler', 'tanks'] } };
-export const ONLY = {};
+export const ONLY = { avrora: ['river'] };
+// Чижик-Пыжик — пасхалка: крошечный, площади у него нет. Число — с какой вероятностью он есть на карте.
+export const CHIZHIK = .35;
 // Трамвай ездит по кольцу; если их два, то друг напротив друга. speed и accel — клеток в секунду, stop — стоянка в секундах,
 // len — длина состава, half — на сколько клеток от рельсов он задевает людей. look — за сколько клеток его пропускают рабочие с добычей и местные.
 // count — сколько составов бывает на карте, выбирается наугад; без трамвая нет и рельсов.
