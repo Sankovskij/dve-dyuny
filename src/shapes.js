@@ -36,3 +36,9 @@ export const group = (parts, { p = [0, 0, 0], r = [0, 0, 0], s = 1 }) => {
 };
 // Плоская фигура по точкам [x, y] толщиной d, середина на z = 0
 export const slab = (pts, d, c, o) => { const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(p => new THREE.Vector2(...p))), { depth: d, bevelEnabled: false }); g.translate(0, 0, -d / 2); return { g, c, ...o }; };
+// Бутылка вдоль оси z, если r не задан
+export const bottle = (x, y, z, c, s = 1, r) => {
+  const g1 = cyl(.055 * s, .055 * s, .22 * s, 7), g2 = cyl(.022 * s, .05 * s, .12 * s, 7);
+  g1.translate(0, .11 * s, 0); g2.translate(0, .28 * s, 0);
+  return [{ g: g1, p: [x, y, z], r: r || [H, 0, 0], c, glow: .15 }, { g: g2, p: [x, y, z], r: r || [H, 0, 0], c, glow: .15 }];
+};

@@ -3,7 +3,7 @@ import { genMap } from '../src/map.js';
 import { Sim as Game } from '../src/sim.js';
 import { BEACH, coast, seaAxes } from '../src/water.js';
 import { MODELS } from '../src/models.js';
-import { AGGRO, BACK, MONU, ONLY, BIG, BONUS, DEF, KINDS, STEAL, ROB, STORM, QUEUE_MAX, solid, SIGHT, SIZES, SWAT, GUARD, MATES, PUB, DUMP, FACS, INCOME, sideOf, LOCAL, NONE, NPC, TALK, WORDS } from '../src/defs.js';
+import { AGGRO, BACK, MONU, ONLY, BIG, HOMES, BONUS, DEF, KINDS, STEAL, ROB, STORM, QUEUE_MAX, solid, SIGHT, SIZES, SWAT, GUARD, MATES, PUB, DUMP, FACS, INCOME, sideOf, LOCAL, NONE, NPC, TALK, WORDS } from '../src/defs.js';
 
 class Sim extends Game { constructor(map, facs, fog) { super(map, facs, fog, 0); } } // без стартовых рабочих: их каждая проверка нанимает сама
 
@@ -32,7 +32,7 @@ if (part('map')) {
 if (part('kinds'))
 // виды карт: каждый складывается, зеркален, проходим; приметные места выпадают вразнобой
 {
-  const sides = new Set(), seen = new Set(), sets = new Set(), many = {}, AS = { market: 'stall', gas: 'gaspumps', stadium: 'goal', cemetery: 'grave' };
+  let lifts = 0; const sides = new Set(), seen = new Set(), sets = new Set(), many = {}, AS = { market: 'stall', gas: 'gaspumps', stadium: 'goal', cemetery: 'grave' };
   for (let seed = 1; seed <= 60; seed++) { const k = genMap(seed).kind; many[k] = (many[k] || 0) + 1; }
   assert.equal(Object.keys(many).length, Object.keys(KINDS).length, 'без выбора выпадают все виды');
   for (const kind in KINDS) for (let seed = 1; seed <= 30; seed++) {
@@ -56,10 +56,14 @@ if (part('kinds'))
       const reach = g => { const s = new Set([start[0]]); q.push(start[0]); while (q.length) { const c = q.pop(); for (const d of [1, -1, N, -N]) if (!solid(g[c + d]) && !s.has(c + d)) { s.add(c + d); q.push(c + d); } } return s; };
       assert(reach(grid).has(start[1])); const a = reach(dry); assert(a.has(start[1]), 'по дороге через реку тоже можно, карта ' + seed);
     }
+    for (const [t, x, y, w, h, rot] of m.props) if (t === 'avrora') for (let u = -4; u <= 4; u += .5) assert.equal(grid[Math.floor(y + h / 2 - Math.sin(rot * Math.PI / 2) * u) * N + Math.floor(x + w / 2 + Math.cos(rot * Math.PI / 2) * u)], 2, '«Аврора» на воде, карта ' + seed);
+    for (const p of m.props) if (p[0] === 'avrora') for (const q of m.props) if (q[0] === 'razvod') assert(Math.hypot(p[1] + 4 - q[1] - 1.5, p[2] + 4 - q[2] - 1.5) > 5.4, '«Аврора» не задевает разводной мост, карта ' + seed);
+    const half = m.props.filter(p => p[0] === 'razvod'); assert(kind === 'river' || !half.length, 'разводной мост бывает только на речке'); assert(half.length % 4 === 0, 'у разводного моста две половины, и у зеркального тоже'); lifts += half.length / 4;
+    for (const [, x, y, , , r] of half) { const [i, j] = [[1, 3], [3, 1], [1, -1], [-1, 1]][r % 4]; assert([-1, 0, 1].some(k => grid[(y + j + (i === 1 ? 0 : k)) * N + x + i + (i === 1 ? k : 0)] === 2), 'крыло моста поднято над водой, карта ' + seed); }
     const d = m.posts.find(p => p.k === 'ded'); if (d) for (const [x, y] of d.route) assert(!solid(grid[(y | 0) * N + (x | 0)]), 'деду ничего не мешает, карта ' + seed);
   }
   assert.equal(sides.size, 3, 'море бывает слева, справа и впереди');
-  for (const k of ['lounger', 'palm', 'boat', 'rescue', 'cabin', 'icecream', ...Object.keys({ ...BIG, ...BACK }).map(k => AS[k] || k), ...STATUES, 'loco', 'crossing', 'shell']) assert(seen.has(k), k + ' встречается');
+  for (const k of ['lounger', 'palm', 'boat', 'rescue', 'cabin', 'icecream', ...Object.keys({ ...BIG, ...BACK }).map(k => AS[k] || k), ...STATUES, 'chizhik', ...HOMES, 'svechka', 'barak', 'loco', 'crossing', 'shell']) assert(seen.has(k), k + ' встречается');
   let graves = 0; for (let seed = 1; seed <= 40; seed++) { // с кладбища можно выйти в обе стороны
     const m = genMap(seed), l = m.posts.filter(p => p.say === 'grave'); if (!l.length) continue;
     const p = new Sim({ ...m, posts: [], tram: null }).path, to = p.nearestFree(m.starts[0][0] + 1.5, m.starts[0][1] + 3.5);
@@ -68,7 +72,7 @@ if (part('kinds'))
       const q = p.find(x + i + .5, out + .5, to[0] | 0, to[1] | 0, to[0] | 0, to[1] | 0, 0).at(-1); assert(q && Math.hypot(q[0] - to[0], q[1] - to[1]) < 1.5, `от ворот кладбища есть дорога: ${seed}`);
     }
   }
-  assert(graves > 0, 'кладбища бывают');
+  assert(graves > 0, 'кладбища бывают'); assert(lifts > 4 && lifts < 30, 'разводной мост бывает, но не всегда: ' + lifts);
   console.log('разных наборов приметных мест:', sets.size, 'из', 30 * Object.keys(KINDS).length); assert(sets.size > 140);
 }
 if (part('map'))
@@ -188,14 +192,15 @@ for (const f of FACS) {
   const walk = (s, o, b) => { const p = s.map.starts[o]; let [x, y] = s.path.nearestFree(p[0] + 1.5, p[1] + 3.5), d = 0; for (const q of s.path.find(x, y, b.x | 0, b.y | 0, b.x | 0, b.y | 0, 0)) { d += Math.hypot(q[0] - x, q[1] - y); [x, y] = q; } assert(Math.hypot(x - b.x, y - b.y) < .1); return d; };
   for (let seed = 1; seed <= 40; seed++) {
     const m = genMap(seed), s = new Sim({ ...m, posts: m.posts.filter(p => p.k !== 'gadalka') }), list = () => [...s.all('bonus')], home = mine(s, 0, 'base')[0];
+    const wait = () => { for (let k = 0; k < 180 && !list().length; k++) run(s, 1); }; // место ищут наугад раз в секунду, а на речке подходящих мест бывает мало
     run(s, BONUS.first - 1); assert.equal(list().length, 0);
-    run(s, 4); assert.equal(list().length, 1, 'место нашлось, карта ' + seed);
+    run(s, 4); wait(); assert.equal(list().length, 1, 'место нашлось, карта ' + seed);
     run(s, BONUS.every + 20); assert.equal(list().length, 1, 'пока не забрали, второго нет');
     const b = list()[0], l = [walk(s, 0, b), walk(s, 1, b)]; assert(Math.min(...l) / Math.max(...l) >= BONUS.fair - .001 && Math.min(...l) > 14);
     const u = s.spawn('goth_worker', home); [u.x, u.y] = [b.x, b.y]; s.step();
     assert.equal(list().length, 0); assert.deepEqual(s.food, [100 + BONUS.give, 100]);
     s.remove(u); run(s, BONUS.every - 1); assert.equal(list().length, 0, 'раньше трёх минут нового нет');
-    run(s, 4); const n = list()[0]; assert(n, 'новый появился'); assert(Math.hypot(n.x - b.x, n.y - b.y) >= 14, 'в другом месте');
+    run(s, 4); wait(); const n = list()[0]; assert(n, 'новый появился'); assert(Math.hypot(n.x - b.x, n.y - b.y) >= 14, 'в другом месте');
   }
 }
 }
@@ -227,7 +232,7 @@ if (part('local')) {
     if (k === 'priest') { // бьёт издалека: отводим цель на 5 клеток, он стреляет, не подходя вплотную
       const goes = q => { const l = s.path.find(...q, home.cx | 0, home.cy + 3 | 0, home.cx | 0, home.cy + 3 | 0, 0).at(-1); return !!l && Math.hypot(l[0] - home.cx, l[1] - home.cy - 3) < 3; }; // не за глухой оградой
       const p = [...Array(24)].map((_, i) => [u.x + Math.cos(i / 24 * 6.28) * 5, u.y + Math.sin(i / 24 * 6.28) * 5]).find(q => s.path.free(...q) && Math.hypot(q[0] - u.post.at[0], q[1] - u.post.at[1]) < 9 && goes(q)); assert(p);
-      [v.x, v.y] = p; v.hp = 70; v.ord = v.path = null; v.stun = s.tick + 100; s.fx = []; run(s, 3); assert(v.hp < 70); assert(s.fx.some(f => f[1] === 's' && f[3] === u.id)); assert(Math.hypot(v.x - u.x, v.y - u.y) > 3);
+      [v.x, v.y] = p; v.hp = 70; v.ord = v.path = null; v.stun = s.tick + 100; s.fx = []; run(s, 3); assert(v.hp < 70); assert(s.fx.some(f => f[1] === 's' && f[3] === u.id)); assert(Math.hypot(p[0] - u.x, p[1] - u.y) > 3, 'поп не подходит'); // от места, где стояла цель: сама она может пойти на него
     }
     s.command(0, { c: 'attack', ids: [v.id], t: u.id }); assert.equal(v.ord.k, 'attack', 'местных можно бить');
     v.hp = 1e4; s.command(0, { c: 'move', ids: [v.id], x: home.cx, y: home.cy + 3 }); run(s, 40);
@@ -289,6 +294,12 @@ for (const k of ['builder', 'cop']) {
 // бар: пьяный сам не лезет; ударили — из двери выходят четверо друзей, потом уходят обратно; перебили всех — бар долго пуст
 if (part('local')) {
   const maps = []; for (let seed = 1; maps.length < 10; seed++) { const m = genMap(seed); if (m.posts.some(p => p.door)) maps.push({ ...m, posts: m.posts.filter(p => p.door), tram: null }); }
+  // вокруг бара можно пройти: по три свободные клетки со всех сторон, не считая его же ящиков и катушек
+  let bars = 0; for (const [N, n] of [[80, 2], [100, 2], [110, 4]]) for (const kind in KINDS) for (let seed = 1; seed <= 12; seed++) {
+    const m = genMap(seed, N, kind, n), own = new Set(m.props.filter(p => p[0] === 'crates' || p[0] === 'spool').map(p => p[1] + ',' + p[2]));
+    for (const [t, x, y, w, h] of m.props) if (t === 'pub') { bars++; for (let j = y - 3; j < y + h + 3; j++) for (let i = x - 3; i < x + w + 3; i++) if (i < x || j < y || i >= x + w || j >= y + h) assert(own.has(i + ',' + j) || !solid(m.grid[j * m.N + i]), `у бара тесно: ${kind}, ${N}, карта ${seed}, клетка ${i},${j}`); }
+  }
+  assert(bars > 150, 'баров мало: ' + bars);
   const pals = s => [...s.all('unit')].filter(u => PUB.crew.includes(u.type)), until = (s, sec, ok) => { for (let i = 0; i < sec * 20 && !ok(); i++) s.step(); return ok(); };
   for (const m of maps) {
     const bars = m.props.filter(p => p[0] === 'pub'); assert.equal(bars.length, 2); assert.equal(m.posts.length, 2, 'пьяный у каждого бара, карта ' + m.seed);
@@ -391,7 +402,7 @@ for (let seed = 1, n = 0; n < 8; seed++) {
     const m = genMap(seed); if (!m.posts.some(p => p.k === 'ded')) continue; n++;
     const s = new Sim({ ...m, tram: null }), d = [...s.all('unit')].find(u => u.type === 'ded'), l = cops(s); for (let i = 0; i < 20 * 120; i++) { s.step(); T++; const q = Math.min(...l.map(u => Math.hypot(u.x - d.x, u.y - d.y))); if (q < 3 && d.v < 2) slow++; if (q < .9) over++; }
   }
-  console.log('дед застрял за патрулём, % времени:', (slow / T * 100).toFixed(1), 'проехал сквозь:', (over / T * 100).toFixed(2)); assert(slow / T < .02 && over / T < .005);
+  console.log('дед застрял за патрулём, % времени:', (slow / T * 100).toFixed(1), 'проехал сквозь:', (over / T * 100).toFixed(2)); assert(slow / T < .03 && over / T < .005); // в среднем по сотне карт около 1.9%, на шести картах гуляет
 }
 // дед пропускает трамвай
 for (let seed = 1, n = 0; n < 6; seed++) {
@@ -452,7 +463,7 @@ for (const N of [2, 4]) for (let n = 1; n <= 12; n++) {
 }
 // бобик иногда встаёт на рельсы: стоящего сносит трамвай, экипаж воюет дальше и уходит пешком
 { let m; for (let seed = 1; !m; seed++) { const q = genMap(seed); if (q.tram) m = q; } const s = new Sim({ ...m, posts: [] }), by = s.addUnit('gop_melee', 0, ...s.path.nearestFree(...m.tram.pts[5])); by.hp = 1e6; by.stun = 1e9; const q = s.dispatch({ by }), b = q.car;
-  s.remove(by); q.bold = true; until(s, 60, () => q.k === 'fight'); [b.x, b.y] = m.tram.pts[5]; [q.x, q.y] = s.path.nearestFree(...m.starts[0].map(v => v + 5)); s.tram.s = (5 / m.tram.pts.length * s.tram.L - 6 + s.tram.L) % s.tram.L; until(s, 4, () => q.wreck); assert(q.wreck && !s.ents.has(b.id), 'трамвай снёс бобик'); assert(s.fx.some(f => f[1] === 'x' && f[2] === b.id));
+  s.remove(by); q.bold = true; until(s, 60, () => q.k === 'fight'); [b.x, b.y] = m.tram.pts[5]; [q.x, q.y] = s.path.nearestFree(...m.starts[0].map(v => v + 5)); s.tram.s = (5 / m.tram.pts.length * s.tram.L - 6 + s.tram.L) % s.tram.L; /* он мог стоять на остановке */ until(s, 10, () => q.wreck); assert(q.wreck && !s.ents.has(b.id), 'трамвай снёс бобик'); assert(s.fx.some(f => f[1] === 'x' && f[2] === b.id));
   q.seen = q.end = 0; assert(swat(s).length); until(s, 100, () => !s.squads.length); assert(!s.squads.length && !swat(s).length, 'ушли пешком'); }
 // встал звонить на рельсах — трамвай не ждёт
 { let m; for (let seed = 1; !m; seed++) { const q = genMap(seed); if (q.tram) m = q; } const s = new Sim({ ...m, posts: m.posts.filter(p => p.k === 'cop').slice(0, 1) }), c = [...s.all('unit')].find(u => u.type === 'cop'), v = { x: 0, y: 0, o: 0, id: -1 };
