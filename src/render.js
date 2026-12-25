@@ -12,7 +12,7 @@ import { Haze } from './haze.js';
 import { Ice } from './ice.js';
 import { lineOf, nearing, place } from './train.js';
 import { signal } from './traffic.js';
-import { paved, roadField } from './roads.js';
+import { LINK, links, paved, roadField } from './roads.js';
 import { LENS } from './autos.js';
 import { iceList, shore, shoreK } from './shore.js';
 
@@ -124,6 +124,7 @@ export class Renderer {
   }
 
   setMap(map) {
+    map = { ...map, links: links(map) }; // заезды на парковки: только для вида
     const { N, grid, surf, props, seed, sea, wood, kind = 'day' } = map, V = LOOK[kind], snow = kind === 'winter';
     WORLD.uLit.value = V.lit; WORLD.uSalt.value = Math.random() * 97; WORLD.uSnow.value = V.snow || 0; WORLD.uLift.value = V.lift; this.r.setClearColor(V.sky, 1);
     this.N = N; this.map = map;
@@ -287,6 +288,7 @@ export class Renderer {
     for (let i = 0; i < (snow ? 500 : 2600); i++) { const x = -14 + R() * (N + 28), y = -14 + R() * (N + 28); if (Math.max(-x, -y, x - N, y - N) > .4 && wayOut(x, y) > 2.4 && (!sea || shore(x, y)[0] > BEACH + .5)) put('tuft', x, y, R() * 6, .8 + R() * .9); }
     for (let i = 0; i < .8125 * N * N; i++) {
       const x = 1 + R() * (N - 2), y = 1 + R() * (N - 2);
+      if (field.edge(x, y) < .25) continue; // на заездах трава не растёт
       if (sf(x | 0, y | 0) === WOOD_SURF || !sf(x | 0, y | 0) && !at(x | 0, y | 0) && deep(x, y)[0] < EDGE) { if (!snow || R() < .12) { const q = R(); if (q < .5) put('fern', x, y, R() * 6, .7 + R() * .6); else if (q < .6 && !snow) put('muhomor', x, y, R() * 6, .8 + R() * .7); } continue; } // папоротник и мухоморы
       if (at(x | 0, y | 0) || sf(x | 0, y | 0)) continue;
       const k = nz(x / 6 + 9, y / 6); if (snow && R() < .85) continue; if (!snow && k > .72 && R() < .3) put('flower', x, y, 0, .8 + R() * .5, pick([0xd8d6cc, 0xc4b45c])); else if (k > .35 && R() < .5) put('tuft', x, y, R() * 6, .7 + R() * .8);
@@ -407,7 +409,7 @@ export class Renderer {
   }
   // Рисуем землю: вытоптанная трава, тропинки, асфальт с заплатками, стоянки, плитка, лужи и мусор
   paint(map, nz, R, field) {
-    const { N, grid, surf, tracks, tram, rails, kind, sea, wood, water = [] } = map, roads = [...map.roads, ...(map.depots || []).map(d => d.drive)];
+    const { N, grid, surf, tracks, tram, rails, kind, sea, wood, water = [] } = map, roads = [...map.roads, ...(map.depots || []).map(d => d.drive)], lanes = map.links;
     const snow = kind === 'winter';
     const S = Math.round(25.6 * N), K = S / N, cv = document.createElement('canvas'); cv.width = cv.height = S; const g = cv.getContext('2d');
     const sf = (x, y) => x < 0 || y < 0 || x >= N || y >= N ? -1 : surf[y * N + x];
@@ -446,9 +448,12 @@ export class Renderer {
     const flat = [1, 5, 6];
     for (const s of flat) cells(s, (x, y, X, Y) => { g.fillStyle = '#9a9893'; g.fillRect(X - 3, Y - 3, K + 6, K + 6); });
     for (const r of roads) line(r, 4.7, 'rgb(98 91 82 / .6)');
+    for (const r of lanes) line(r, LINK * 2 + .8, 'rgb(98 91 82 / .6)');
     for (const s of flat) cells(s, (x, y, X, Y) => { g.fillStyle = grey(88); g.fillRect(X - .5, Y - .5, K + 1, K + 1); });
     for (const r of roads) line(r, 4, '#5a5b5f');
-    for (const [a, b] of map.crosses || []) for (let y = b - 5; y < b + 5; y += .06) for (let x = a - 5; x < a + 5; x += .06) if (field.edge(x, y) < .1) { g.fillStyle = '#5a5b5f'; g.fillRect(x * K, y * K, 2.5, 2.5); } // скруглённые углы
+    for (const r of lanes) line(r, LINK * 2 + .2, '#5a5b5f');
+    const round = (a, b, r) => { for (let y = b - r; y < b + r; y += .06) for (let x = a - r; x < a + r; x += .06) if (field.edge(x, y) < .1) { g.fillStyle = '#5a5b5f'; g.fillRect(x * K, y * K, 2.5, 2.5); } }; // скруглённые углы
+    for (const c of map.crosses || []) round(...c, 5); for (const l of [...lanes, ...(map.depots || []).map(d => d.drive)]) round(...l.at(-1), 4.5);
     const onRoad = (x, y) => sf(x | 0, y | 0) === 9;
     for (const r of roads) for (const [x, y] of r) { // пятна и заплатки
       const px = x + (R() - .5) * 2.8, py = y + (R() - .5) * 2.8; if (!onRoad(px, py)) continue;
@@ -462,7 +467,7 @@ export class Renderer {
     cells(7, (x, y, X, Y) => { for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) { g.fillStyle = grey(124 + R() * 16 | 0); g.fillRect(X + i * K / 2 + .8, Y + j * K / 2 + .8, K / 2 - 1.6, K / 2 - 1.6); } });
     if (snow) { // на асфальте снежная каша, по краям сугробы
       const M2 = N * 3, sl = document.createElement('canvas'); sl.width = sl.height = M2; const q2 = sl.getContext('2d'), im = q2.createImageData(M2, M2); // рисуем мелко и растягиваем: края мягкие
-      for (let y = 0; y < M2; y++) for (let x = 0; x < M2; x++) { const s = sf(x / 3 | 0, y / 3 | 0); const soft = [2, 3, 4, 7, 8, 11, WALK_SURF].includes(s); if (s === 9 || soft || flat.includes(s)) im.data.set([232, 238, 244, Math.min(235, Math.max(0, nz(x / 5 + 30, y / 5) * .7 + nz(x / 1.7, y / 1.7 + 50) * .5 - (soft ? .1 : .42)) * 230)], (y * M2 + x) * 4); }
+      for (let y = 0; y < M2; y++) for (let x = 0; x < M2; x++) { const s = sf(x / 3 | 0, y / 3 | 0); const soft = [2, 3, 4, 7, 8, 11, WALK_SURF].includes(s); if (s === 9 || soft || flat.includes(s) || field.edge(x / 3, y / 3) < 0) im.data.set([232, 238, 244, Math.min(235, Math.max(0, nz(x / 5 + 30, y / 5) * .7 + nz(x / 1.7, y / 1.7 + 50) * .5 - (soft ? .1 : .42)) * 230)], (y * M2 + x) * 4); }
       q2.putImageData(im, 0, 0); g.drawImage(sl, 0, 0, S, S);
       for (const q of roads) for (const w of [-2.05, 2.05]) for (let i = 1; i < q.length; i++) { const [x, y] = q[i], dx = x - q[i - 1][0], dy = y - q[i - 1][1], L = Math.hypot(dx, dy) || 1, a = x - dy / L * w, b = y + dx / L * w; if (sf(a | 0, b | 0) === 7) continue; g.globalAlpha = .16; for (let k = 0; k < 7; k++) blob(a + (R() - .5) * .9, b + (R() - .5) * .9, .08 + R() * .3, '#eef3f8'); }
       g.globalAlpha = 1;

@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { rng } from './map.js';
 import { armsOf, BOX, STOP } from './traffic.js';
+import { WALK_SURF } from './defs.js';
 
 export const HALF = 1.9; // от середины дороги до бордюра
 const FAR = 6, ROUND = 1.7, OUT = 64; // дальше FAR клеток не считаем; ROUND — как сильно скруглены углы перекрёстков; OUT — на сколько клеток дорога продолжается за карту
@@ -11,7 +12,7 @@ const stretch = (p, q) => { const L = Math.hypot(p[0] - q[0], p[1] - q[1]) || 1;
 // Таблицы для квадрата со стороной W клеток, левый верхний угол в (o, o), q точек на клетку.
 // a: сколько до бордюра (меньше нуля — на дороге), вбок от середины дороги, до середины пути, твёрдое ли покрытие
 // b: сколько пройдено вдоль дороги и вдоль пути, место у перекрёстка — вдоль улицы от его середины и вбок
-export function roadField({ N, roads, rails, tram, crosses = [], depots = [], surf }, o, W, q, hard = []) {
+export function roadField({ N, roads, rails, tram, crosses = [], depots = [], links = [], surf }, o, W, q, hard = []) {
   const M = Math.round(W * q), a = new Float32Array(M * M * 4), b = new Float32Array(M * M * 4), at = i => o + (i + .5) / q;
   for (let i = 0; i < M * M; i++) { a[i * 4] = a[i * 4 + 1] = a[i * 4 + 2] = FAR; b[i * 4 + 2] = b[i * 4 + 3] = 99; }
   const span = (x, y, r, fn) => { for (let j = Math.max(0, Math.ceil((y[0] - r - o) * q - .5)); j <= Math.min(M - 1, (y[1] + r - o) * q - .5); j++) for (let i = Math.max(0, Math.ceil((x[0] - r - o) * q - .5)); i <= Math.min(M - 1, (x[1] + r - o) * q - .5); i++) fn(j * M + i, at(i), at(j)); };
@@ -29,10 +30,11 @@ export function roadField({ N, roads, rails, tram, crosses = [], depots = [], su
     for (const [i, [e, w, s]] of d) fn(i, e, w, s);
   };
   const out = ([x, y]) => Math.min(x, y, N - x, N - y) <= 0;
-  for (const r of [...roads, ...depots.map(d => d.drive)]) { // у съездов к автостанции осевой линии нет
+  for (const r of [...roads, ...depots.map(d => d.drive), ...links]) { // у съездов и заездов осевой линии нет
+    const thin = links.includes(r) ? HALF - LINK : 0;
     const l = [...r]; if (out(r[0])) l.unshift(stretch(r[0], r[3])); if (out(r.at(-1))) l.push(stretch(r.at(-1), r.at(-4)));
     let len = 0; for (let k = 1; k < l.length; k++) len += Math.hypot(l[k][0] - l[k - 1][0], l[k][1] - l[k - 1][1]);
-    along(l, (i, e, w, s) => { // плавный минимум: углы между улицами скругляются, но не там, где улица начинается, иначе у главной дороги напротив вышел бы горб
+    along(l, (i, side, w, s) => { const e = Math.min(FAR, side + thin); // плавный минимум: углы между улицами скругляются, но не там, где улица начинается, иначе у главной дороги напротив вышел бы горб
       const was = a[i * 4] + HALF, h = Math.max(0, ROUND - Math.abs(was - e)) / ROUND * Math.min(1, s / HALF, (len - s) / HALF);
       if (roads.includes(r) && e < Math.abs(a[i * 4 + 1])) { a[i * 4 + 1] = w; b[i * 4] = s; }
       a[i * 4] = Math.min(was, e) - (was < FAR - .1 ? h * h * ROUND / 4 : 0) - HALF;
@@ -45,6 +47,55 @@ export function roadField({ N, roads, rails, tram, crosses = [], depots = [], su
   }); }
   for (let i = 0; i < M * M; i++) { const x = Math.floor(at(i % M)), y = Math.floor(at(i / M | 0)); if (x >= 0 && y >= 0 && x < N && y < N && hard.includes(surf[y * N + x])) a[i * 4 + 3] = 1; }
   return { a, b, M, o, W, edge: (x, y) => { const i = Math.floor((x - o) * q), j = Math.floor((y - o) * q); return i < 0 || j < 0 || i >= M || j >= M ? FAR : a[(j * M + i) * 4]; } };
+}
+
+// Заезды: парковки и другие асфальтовые площадки соединяем с дорогой. Только картинка: генератор и правила о них не знают,
+// ходить и строить там можно, как на траве. Ответ — ломаные от площадки до середины дороги.
+export const LINK = 1; // половина ширины заезда
+const LOT = new Set([1, 5, 6]), BRIDGE = 10;
+export function links({ N, grid, surf, props, roads, rails, tram, res, starts, crosses = [], depots = [] }) {
+  const M = N + 1, at = (x, y) => x < 0 || y < 0 || x >= N || y >= N ? -1 : y * N + x, busy = new Uint8Array(N * N), out = [], seen = new Uint8Array(N * N);
+  const block = (x, y, w, h) => { for (let j = Math.floor(y); j < y + h; j++) for (let i = Math.floor(x); i < x + w; i++) if (at(i, j) >= 0) busy[at(i, j)] = 1; };
+  for (const [, x, y, w, h] of props) block(x, y, w, h);
+  for (const [x, y] of res) block(x - 1, y - 1, 6, 6); for (const [x, y] of starts) block(x - 1, y - 1, 5, 5);
+  // Сколько стоит проехать по клетке: трава дешевле всего, тротуар и тропинку пересекаем, остальное нельзя
+  const price = new Float32Array(N * N).fill(1e9); for (let k = 0; k < N * N; k++) if (!busy[k] && (surf[k] === 9 || surf[k] === 1 || !grid[k])) price[k] = { 0: 1, 1: .6, 9: 1, 2: 2.5, 8: 2, [WALK_SURF]: 2.5 }[surf[k]] ?? 1e9;
+  // Узлы — углы клеток: заезд шириной в две клетки проходит, если свободны все четыре вокруг
+  const node = new Float32Array(M * M).fill(1e9);
+  for (let y = 4; y < M - 4; y++) for (let x = 4; x < M - 4; x++) {
+    let c = 0; for (const i of [-1, 0]) for (const j of [-1, 0]) c = Math.max(c, price[at(x + i, y + j)]);
+    if ((rails || []).some(([a, b]) => Math.abs(a[1] === b[1] ? y - a[1] : x - a[0]) < 2.6) || crosses.some(q => Math.hypot(q[0] - x, q[1] - y) < STOP + 1.1)) c = 1e9;
+    if (tram?.pts.some(p => Math.hypot(p[0] - x, p[1] - y) < 1.8)) c += 3;
+    node[y * M + x] = c;
+  }
+  const open = (x, y) => [-.7, .7].every(i => [-.7, .7].every(j => { const k = at(Math.floor(x + i), Math.floor(y + j)); return k >= 0 && price[k] < 1e8; }));
+  const mid = [...roads, ...depots.map(d => d.drive)].flat();
+  for (let k = 0; k < N * N; k++) {
+    if (seen[k] || !LOT.has(surf[k])) continue;
+    const lot = new Set([k]); let skip = false, cars = false; seen[k] = 1;
+    for (const c of lot) { if (surf[c] !== 1) cars = true; for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const q = at(c % N + i, (c / N | 0) + j); if (q < 0) continue; if (surf[q] === BRIDGE) skip = true; if (!seen[q] && LOT.has(surf[q])) { seen[q] = 1; lot.add(q); } } }
+    if (skip || depots.some(d => lot.has(at(Math.floor(d.x) + 9, Math.floor(d.y) + 5)))) continue; // подход к пешеходному мосту и автостанция: у неё свой съезд
+    // Волна от площадки до ближайшей дороги или уже готового заезда
+    const cost = new Float32Array(M * M).fill(1e9), from = new Int32Array(M * M).fill(-1), waves = [], limit = cars ? 64 : 20, push = (n, c) => (waves[c * 2 | 0] ||= []).push(n);
+    const own = n => [0, 1].every(i => [0, 1].every(j => lot.has(at(n % M - i, (n / M | 0) - j))));
+    for (const c of lot) { const n = (c / N | 0) * M + c % N; if (own(n) && node[n] < 1e8) { cost[n] = 0; push(n, 0); } }
+    let end = -1;
+    for (let w = 0; w < waves.length && w < limit * 2 && end < 0; w++) for (const n of waves[w] || []) {
+      if (cost[n] * 2 < w) continue; const x = n % M, y = n / M | 0;
+      if ([0, 1].every(i => [0, 1].every(j => surf[at(x - i, y - j)] === 9)) || out.some(l => l.some(p => Math.hypot(p[0] - x, p[1] - y) < .8))) { end = n; break; }
+      for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        const q = (y + j) * M + x + i, c = cost[n] + node[q] * Math.hypot(i, j); if (node[q] < 1e8 && c < cost[q] - 1e-4) { cost[q] = c; from[q] = n; push(q, c); }
+      }
+    }
+    if (end < 0) continue;
+    let l = []; for (let n = end; n >= 0; n = from[n]) { l.unshift([n % M, n / M | 0]); if (own(n)) break; }
+    const e = l.at(-1), goal = [...mid, ...out.flat()].reduce((b, p) => Math.hypot(p[0] - e[0], p[1] - e[1]) < Math.hypot(b[0] - e[0], b[1] - e[1]) ? p : b); l.push([goal[0], goal[1]]);
+    // Чаще точки и сглаживаем повороты, пока вокруг свободно
+    l = l.flatMap((p, i) => i ? [.33, .67, 1].map(t => [l[i - 1][0] + (p[0] - l[i - 1][0]) * t, l[i - 1][1] + (p[1] - l[i - 1][1]) * t]) : [p]);
+    for (let t = 0; t < 40; t++) for (let i = 1; i < l.length - 1; i++) { const x = (l[i - 1][0] + l[i][0] * 2 + l[i + 1][0]) / 4, y = (l[i - 1][1] + l[i][1] * 2 + l[i + 1][1]) / 4; if (open(x, y)) l[i] = [x, y]; }
+    out.push(l);
+  }
+  return out;
 }
 
 // Общая мелкая фактура, 4 на 4 клетки, края сходятся: зерно асфальта, щебень, пятна, трещины
