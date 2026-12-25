@@ -56,6 +56,7 @@ class Game {
   }
   home() { const [x, y] = this.map.starts[this.me]; this.r.moveCam(x + 2, y + 3); }
   // --- комната: создатель собирает игроков, потом жмёт «Старт» ---
+  // Гости отмечают, что готовы (поле r места), и только тогда «Старт» нажимается.
   // seats — места по порядку, номер места станет номером игрока. У создателя link нет, у отключившегося в партии он null.
   startHost(link) {
     this.link = link; this.begun = false; this.seats = [{ host: true, f: this.fac, n: this.name }];
@@ -66,6 +67,7 @@ class Game {
       else if (m.k === 'c') { if (this.begun && !this.paused) this.sim.command(i, m.d); }
       else if (m.k === 'u') { if (!this.begun) { this.dress(s, m); this.sendRoom(); } }
       else if (m.k === 'err') reportOf(s.n, m.t);
+      else if (m.k === 'ready') { if (!this.begun) { s.r = !!m.v; this.sendRoom(); } }
       else if (m.k === 'again' && this.begun && this.sim.over >= 0) this.gather();
     };
     link.on.lost = l => {
@@ -90,7 +92,7 @@ class Game {
     const i = this.seats.indexOf(s); this.sendInit(i); this.ui.toast(`${this.names[i]}: снова в игре`); this.checkGone();
   }
   sendRoom() {
-    const names = distinct(this.seats.map(s => s.n)), l = this.seats.map((s, i) => ({ n: names[i], f: s.f })), d = { k: 'room', l, size: this.size, kind: this.kind };
+    const names = distinct(this.seats.map(s => s.n)), l = this.seats.map((s, i) => ({ n: names[i], f: s.f, r: !!s.r })), d = { k: 'room', l, size: this.size, kind: this.kind };
     this.seats.forEach((s, i) => s.link?.send({ ...d, me: i })); this.onRoom?.({ ...d, me: 0, host: true });
   }
   // Поменял имя, фракцию или карту, пока ждём старта
@@ -99,14 +101,14 @@ class Game {
     else if (this.link && !this.seats) this.link.send({ k: 'u', f: this.fac, n: this.name });
   }
   start() {
-    if (!this.seats || this.begun || this.seats.length < 2) return;
+    if (!this.seats || this.begun || this.seats.length < 2 || this.seats.some(s => !s.host && !s.r)) return;
     this.begun = true; const n = this.seats.length;
     this.host(new Sim(newMap(this.size, this.kind, n), this.seats.map(s => s.f), true, undefined, distinct(this.seats.map(s => s.n))));
     this.enter(0, 'host'); this.seats.forEach((s, i) => this.sendInit(i)); this.checkGone();
   }
   solo() { this.host(new Sim(newMap(this.size, this.kind), [this.fac, FACS[(FACS.indexOf(this.fac) + 1) % 3]], false, undefined, distinct([this.name, anyName()]))); this.enter(0, 'solo'); }
-  // Все, кто на связи, снова собираются в комнате
-  gather() { this.begun = false; this.pause(null); this.seats = this.seats.filter(s => s.host || s.link); this.leaveField(); this.sendRoom(); }
+  // Все, кто на связи, снова собираются в комнате и заново отмечают, что готовы
+  gather() { this.begun = false; this.pause(null); this.seats = this.seats.filter(s => s.host || s.link); for (const s of this.seats) s.r = false; this.leaveField(); this.sendRoom(); }
   leaveField() { this.mode = 'lobby'; this.snd.leave(); for (const k of ['onCard', 'onBonus', 'onIncome', 'onLoot', 'onAlarm', 'onWord']) this.r[k] = null; this.ended = false; this.sel = []; this.place = null; $('#hud').hidden = $('#over2').hidden = true; for (const q of ['#giveupbox', '#quitbox', '#helpbox']) $(q).hidden = true; $('#lobby').hidden = false; this.ui.clear(); }
   // Кто-то отключился посреди партии — все ждут. Создатель может продолжить без него, если останется с кем играть
   checkGone() {
@@ -429,12 +431,16 @@ function boot() {
     l.replaceChildren(...(solo ? [] : Array.from({ length: MAX_PLAYERS }, (_, i) => {
       const p = d.l[i], li = document.createElement('li'), b = document.createElement('b'), s = document.createElement('span'); li.style.setProperty('--team', TEAM_CSS[i]); li.className = p ? '' : 'free';
       b.textContent = p ? p.n : 'Свободно'; s.textContent = p ? [FACTIONS[p.f]?.name, i === d.me ? 'это вы' : '', i === 0 ? 'создатель' : ''].filter(Boolean).join(', ') : '';
-      if (p) { const im = document.createElement('img'); im.src = g.r.icons[`${p.f}_melee${i}`]; im.alt = ''; li.append(im); } li.append(b, s); return li;
+      if (p) { const im = document.createElement('img'); im.src = g.r.icons[`${p.f}_melee${i}`]; im.alt = ''; li.append(im); } li.append(b, s);
+      if (p && i) { const r = document.createElement('i'); r.textContent = p.r ? 'Готов' : 'Не готов'; r.className = p.r ? 'on' : ''; li.append(r); }
+      return li;
     })));
     const n = solo ? 2 : d.l.length, side = sideOf(d.size, n); $('#mapinfo').textContent = `Карта: ${KINDS[d.kind] || 'любая'}, ${side}×${side}`;
     for (const b of $('#sizes').children) { const s = sideOf(+b.dataset.n, n); b.lastChild.textContent = `${s}×${s}`; }
-    const go = $('#go'); go.hidden = !mine; go.disabled = !solo && n < 2; go.textContent = solo ? 'Старт' : n < 2 ? 'Старт' : `Старт: ${n} ${n > 4 ? 'игроков' : 'игрока'}`;
-    $('#gohint').textContent = solo ? 'Соперник в тренировке ничего не делает.' : d.host ? n < 2 ? 'Начать можно, когда войдёт хотя бы один друг. Всего до четырёх игроков.' : n < MAX_PLAYERS ? 'Можно начинать или подождать остальных. Не закрывайте это окно.' : 'Все в сборе!' : 'Ждём, когда создатель нажмёт «Старт». Имя и фракцию ещё можно поменять.';
+    const wait = solo ? [] : d.l.filter((p, i) => i && !p.r).map(p => p.n), me = !mine && d.l[d.me].r, rb = $('#ready');
+    rb.hidden = mine; rb.textContent = me ? 'Я ещё не готов' : 'Готов'; rb.classList.toggle('alt', me); rb.onclick = () => g.link?.send({ k: 'ready', v: !me });
+    const go = $('#go'); go.hidden = !mine; go.disabled = !solo && (n < 2 || wait.length > 0); go.textContent = solo ? 'Старт' : n < 2 ? 'Старт' : `Старт: ${n} ${n > 4 ? 'игроков' : 'игрока'}`;
+    $('#gohint').textContent = solo ? 'Соперник в тренировке ничего не делает.' : d.host ? n < 2 ? 'Начать можно, когда войдёт хотя бы один друг. Всего до четырёх игроков.' : wait.length ? `Начать можно, когда все будут готовы. Ждём: ${wait.join(', ')}.` : n < MAX_PLAYERS ? 'Все готовы. Можно начинать или подождать остальных. Не закрывайте это окно.' : 'Все в сборе и готовы!' : me ? wait.length ? `Ждём, когда будут готовы: ${wait.join(', ')}.` : 'Все готовы. Ждём, когда создатель нажмёт «Старт».' : 'Нажмите «Готов», иначе создатель не сможет начать. Имя и фракцию можно поменять и потом.';
   };
   $('#go').onclick = () => { if (solo) g.solo(); else g.start(); };
   $('#create').onclick = async () => {
