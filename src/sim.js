@@ -8,7 +8,7 @@ import { lineOf, nearing, trainLen } from './train.js';
 
 const DT = TICK / 1000;
 export const tune = { rush: RUSH, splash: SPLASH };
-const thick = () => FROST.hold[0] + Math.random() * (FROST.hold[1] - FROST.hold[0]); // сколько человек выдержит лёд на речке
+const thick = () => ICE.hold[0] + Math.random() * (ICE.hold[1] - ICE.hold[0]); // сколько человек выдержит лёд
 const any = l => l[Math.random() * l.length | 0];
 const num = v => typeof v === 'number' && Number.isFinite(v);
 
@@ -150,9 +150,9 @@ export class Sim {
   parked(c) { return this.squads.some(q => q.car === c && (q.k === 'fight' || q.k === 'back')); }
   // --- лёд: пруды и речка зимой ---
   // l — список из iceList. crack — насколько лёд треснул (1 — проломился), hit — когда на нём последний раз дрались, back — на каком шаге полынья замёрзнет,
-  // hold — сколько человек держит кусок речки, у пруда его нет: там ломает только драка
+  // hold — сколько человек держит этот лёд, river — кусок речки, а не пруд: он ломается быстрее
   setIce(l) {
-    const { N } = this; this.iceOf = new Int8Array(N * N).fill(-1); this.ice = l.map(q => ({ x: q.x, y: q.y, cells: [], crack: 0, hit: -1e9, back: 0, hold: q.l && thick() }));
+    const { N } = this; this.iceOf = new Int8Array(N * N).fill(-1); this.ice = l.map(q => ({ x: q.x, y: q.y, cells: [], crack: 0, hit: -1e9, back: 0, river: !!q.l, hold: thick() }));
     if (l.length) for (let c = 0; c < N * N; c++) if (this.map.surf[c] === ICE_SURF && this.map.grid[c] === 3) {
       const x = c % N + .5, y = (c / N | 0) + .5; let b = l.findIndex(q => q.pond && shoreK(q.pond, x, y) < 1), d = 1e9;
       if (b < 0) l.forEach((q, i) => { const e = q.l ? nearest(q.l, x, y)[1] : 1e9; if (e < d) { d = e; b = i; } });
@@ -164,10 +164,10 @@ export class Sim {
     if (!this.ice.length) return;
     const crowd = this.ice.map(() => 0), dt = DT * 5; for (const u of this.all('unit')) { const i = u.ghost ? -1 : this.iceAt(u.x, u.y); if (i >= 0) crowd[i] += u.type === 'bobik' ? ICE.car : 1; }
     this.ice.forEach((q, i) => {
-      if (q.back) { if (this.tick >= q.back) { q.back = 0; q.crack = 0; if (q.hold) q.hold = thick(); for (const c of q.cells) this.blocked[c] = 0; } return; }
-      const fight = this.tick - q.hit < ICE.calm / DT, limit = Math.min(fight ? ICE.limit : 1e9, q.hold || 1e9), n = crowd[i];
+      if (q.back) { if (this.tick >= q.back) { q.back = 0; q.crack = 0; q.hold = thick(); for (const c of q.cells) this.blocked[c] = 0; } return; }
+      const fight = this.tick - q.hit < ICE.calm / DT, limit = Math.min(fight ? ICE.limit : 1e9, q.hold), n = crowd[i];
       if (n < limit) { q.crack = Math.max(0, q.crack - dt / ICE.heal); return; }
-      if ((q.crack += dt / (q.hold ? FROST.time : ICE.time) * Math.min(2, n / limit)) >= 1) this.breakIce(q, i);
+      if ((q.crack += dt / (q.river ? FROST.time : ICE.time) * Math.min(2, n / limit)) >= 1) this.breakIce(q, i);
     });
   }
   // Тонут все, кто на льду, и свои, и чужие. Дальше тут вода, пока не замёрзнет
@@ -341,8 +341,8 @@ export class Sim {
       case 'rally': {
         const b = own(c.t);
         if (b?.kind === 'building' && DEF[b.type].trains.length && px !== null && py !== null) {
-          const f = this.ents.get(c.f);
-          b.rally = { x: px, y: py, f: this.isFood(f, o) ? f.id : 0 };
+          const f = this.ents.get(c.f), house = f?.kind === 'building' && f.o === o; // у своего здания флажок ставим к углу: внутри стен его не видно
+          b.rally = { x: house ? f.x + f.s + .3 : px, y: house ? f.y + f.s + .3 : py, f: house || this.isFood(f, o) ? f.id : 0 };
         }
       }
     }
@@ -544,7 +544,37 @@ export class Sim {
     if (b.tp < DEF[b.q[0]].time) return;
     b.tp = 0;
     const u = this.spawn(b.q.shift(), b);
-    if (b.rally && !(b.rally.f && this.orderGather(u, b.rally.f))) this.moveGroup([u], b.rally.x, b.rally.y);
+    if (b.rally) this.muster(u, b.rally);
+  }
+  // Новичок идёт к точке сбора: рабочий сразу добывает или достраивает, остальные встают вокруг своего здания
+  muster(u, { x, y, f }) {
+    if (f && this.orderGather(u, f)) return;
+    const b = this.ents.get(f);
+    if (b?.kind !== 'building') return this.moveGroup([u], x, y);
+    if (u.role === 'worker' && b.prog < 1) return this.sendBuilders([u], b);
+    const p = this.spotBy(u, b);
+    if (p) { u.ord = { k: 'move', x: p[0], y: p[1] }; u.path = null; } else this.moveGroup([u], x, y);
+  }
+  // Свободное место у стен здания, подальше от тех, кто уже стоит или идёт туда. Дороги, рельсы и очередь к окошку не занимаем.
+  spotBy(u, b) {
+    const busy = [];
+    for (const w of this.all('unit')) if (w !== u && w.o === u.o && w.ord?.k !== 'gather') busy.push(w.ord?.k === 'move' ? [w.ord.x, w.ord.y] : [w.x, w.y]);
+    for (let r = 1; r <= 5; r++) {
+      const l = [];
+      for (let j = -r; j < b.s + r; j++) for (let i = -r; i < b.s + r; i++) {
+        if (Math.max(-i, -j, i - b.s + 1, j - b.s + 1) !== r) continue;
+        const x = b.x + i + .5, y = b.y + j + .5, c = (b.y + j) * this.N + b.x + i;
+        if (!this.path.free(x, y) || this.rail[c] || this.map.grid[c] === 3 || b.role === 'eco' && r === 1 && j === b.s) continue;
+        const room = Math.min(4, ...busy.map(q => Math.hypot(q[0] - x, q[1] - y)));
+        if (room >= 1.3) l.push([x, y, room, Math.hypot(u.x - x, u.y - y)]);
+      }
+      l.sort((p, q) => q[2] - p[2] || p[3] - q[3]);
+      for (const [x, y] of l.slice(0, 6)) { // за глухим забором места не берём: туда не дойти
+        const e = this.path.find(u.x, u.y, x | 0, y | 0, x | 0, y | 0, 0).at(-1);
+        if (e && Math.hypot(e[0] - x, e[1] - y) < .1) return [x, y];
+      }
+    }
+    return null;
   }
   // --- дошик ---
   bonusSpot() {
