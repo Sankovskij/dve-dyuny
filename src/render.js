@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Batch, makeMaterial, makeSign, MODELS, WORLD } from './models.js';
+import { Batch, makeMaterial, makeSign, MODELS, STELA, WORLD } from './models.js';
 import { phone, pose } from './poses.js';
 import { DEF, TYPES, FACS, FX, CARDS, SIGHT, STORM, MAX_PLAYERS, NONE } from './defs.js';
 import { noise2, rng } from './map.js';
@@ -152,7 +152,7 @@ export class Renderer {
     // Посёлок: дачи, панельки, деревья, заборы
     const list = {}, put = (t, x, z, ry, k, col, sy) => (list[t] ||= []).push([x, z, ry, k, col, sy]);
     const pick = a => a[Math.floor(R() * a.length)];
-    const COL = { dacha: [0x6f8791, 0x9c8a5e, 0x71806a, 0x94705f, 0x8a8494, 0xa39d90], panel: [0xa9a6a0, 0x989da2, 0xaaa08f, 0x9c8a86, 0x8d9499], fence: [0x5f7480, 0x6b7560, 0x8b8069], car: [0x8d3a32, 0xb4b0a6, 0x46607c, 0x56684a, 0x9c8a4a, 0x3a3c40, 0x7d8286], wall: [0x8f8e8a, 0x86857f, 0x98958f], school: [0xb58d6a, 0xa99a7c, 0x9aa39a], soviet: [0xb9a46a, 0xa99c74, 0xb0a58c], garage: [0x6d7168, 0x7a6a5c, 0x5e6970, 0x77736d], shell: [0x7d8a90, 0x8a7a5c, 0x6a7a68], stall: [0xb8382f, 0x3f6fb0, 0x4a8a5a, 0xc8963a], container: [0x8a4a38, 0x3f6078, 0x5a6f50, 0xa07a3a], tank: [0xa8aaa6, 0x8f9a9e, 0xb09a78], wagon: [0x7a4434, 0x5a4a3e, 0x4f6058, 0x8a5a3a], fir: [0x4a6350, 0x3f5a4a, 0x55705a] };
+    const COL = { dacha: [0x6f8791, 0x9c8a5e, 0x71806a, 0x94705f, 0x8a8494, 0xa39d90], panel: [0xa9a6a0, 0x989da2, 0xaaa08f, 0x9c8a86, 0x8d9499], fence: [0x5f7480, 0x6b7560, 0x8b8069], car: [0x8d3a32, 0xb4b0a6, 0x46607c, 0x56684a, 0x9c8a4a, 0x3a3c40, 0x7d8286], wall: [0x8f8e8a, 0x86857f, 0x98958f], school: [0xb58d6a, 0xa99a7c, 0x9aa39a], soviet: [0xb9a46a, 0xa99c74, 0xb0a58c], video: [0x8f86a0, 0xa09890, 0x7f9098], garage: [0x6d7168, 0x7a6a5c, 0x5e6970, 0x77736d], shell: [0x7d8a90, 0x8a7a5c, 0x6a7a68], stall: [0xb8382f, 0x3f6fb0, 0x4a8a5a, 0xc8963a], container: [0x8a4a38, 0x3f6078, 0x5a6f50, 0xa07a3a], tank: [0xa8aaa6, 0x8f9a9e, 0xb09a78], wagon: [0x7a4434, 0x5a4a3e, 0x4f6058, 0x8a5a3a], fir: [0x4a6350, 0x3f5a4a, 0x55705a] };
     const LEAF = { birch: [0x8b8c58, 0x7f8456, 0x978c56], poplar: [0x58654c, 0x626c50, 0x515e4a], apple: [0x6e7550, 0x7a7650, 0x656d4e], bush: [0x666c4e, 0x72704e] };
     const lamps = [], puffs = [], lights = []; this.cars = []; this.alarms = new Map(); let reds = 0;
     const TREE = { birch: 1, poplar: 1, apple: 1 }, bald = t => snow && TREE[t] ? R() < .5 ? 'bare' : 'fir' : t;
@@ -166,7 +166,7 @@ export class Renderer {
     };
     for (let [t, x, y, w, h, rot] of props) {
       if (FENCE.has(t)) { fences([t, x, y, w, h, rot]); continue; }
-      const X = x + w / 2, Y = y + h / 2; t = bald(t); if (snow && t === 'flowerbed') t = 'elka';
+      const X = x + w / 2, Y = y + h / 2; t = bald(t); if (snow && t === 'flowerbed') t = 'elka'; if (t === 'stela') t += seed % STELA.length; // название района одно на всю карту
       if (t === 'fir') { put(t, X, Y, R() * 6, .9 + R() * .5, pick(COL.fir)); continue; }
       // откуда идёт пар и дым: [x, высота, y, вид]
       if (t === 'boiler') puffs.push([X + 2.2, 7.3, Y - .5, 'smoke']); else if (t === 'factory') puffs.push([X + 4.6, 6.8, Y - 1.6, 'smoke'], [X + 4.7, 5.4, Y + .6, 'smoke']);
