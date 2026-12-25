@@ -452,6 +452,7 @@ export class Renderer {
     return t > 0 ? { x: o.x + d.x * t, z: o.z + d.z * t } : null;
   }
   screen(x, y, z) { const v = this.v.set(x, y, z).project(this.cam); return { x: (v.x + 1) / 2 * this.w, y: (1 - v.y) / 2 * this.h }; }
+  sees(x, y) { const p = this.screen(x, .5, y); return p.x > 0 && p.y > 0 && p.x < this.w && p.y < this.h; } // место на экране
   pick(sx, sy, ents) {
     let best = null, bd = 1;
     for (const e of ents) if (e.kind === 'unit') {
@@ -551,9 +552,9 @@ export class Renderer {
       }
     }
     // трамваи: у каждого вагона две тележки на рельсах
-    this.tramCars.length = 0;
+    this.tramCars.length = 0; this.tramS = null;
     if (this.tramAt && this.tramPts) {
-      const [a, b, k] = this.tramAt, L = this.tramL, p = this.tramPts, n = p.length, df = b - a, s = a + (df < -L / 2 ? df + L : df) * k;
+      const [a, b, k] = this.tramAt, L = this.tramL, p = this.tramPts, n = p.length, df = b - a, s = this.tramS = a + (df < -L / 2 ? df + L : df) * k;
       const pos = q => { const f = ((q % L + L) % L) / L * n, i = Math.floor(f) % n, j = (i + 1) % n, w = f - Math.floor(f); return [p[i][0] + (p[j][0] - p[i][0]) * w, p[i][1] + (p[j][1] - p[i][1]) * w]; };
       for (const o of this.map.tram.n > 1 ? [0, L / 2] : [0]) for (const c of [1.7, 5.4]) {
         const f = pos(s + o - c + 1.05), r = pos(s + o - c - 1.05), dx = f[0] - r[0], dy = f[1] - r[1], l = Math.hypot(dx, dy) || 1, car = { x: (f[0] + r[0]) / 2, y: (f[1] + r[1]) / 2, dx: dx / l, dy: dy / l };
