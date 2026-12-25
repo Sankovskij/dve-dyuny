@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { box, cyl, ball, dome, cone, ring, H, seq, B, SKIN, PALE, RUDDY, BLACK, WHITE, RED, GOLD, CONC, CONC2, RUST, WOOD, STEEL, tyre, gable, star, foliage, win, bottle } from './shapes.js';
 import { BEACH_MODELS } from './beach.js';
+import { LES_MODELS } from './les.js';
 import { MODELS1, SIGNS1 } from './sights1.js';
 import { MODELS2, SIGNS2 } from './sights2.js';
 import { BOARDS3, MODELS3, SIGNS3 } from './sights3.js';
@@ -243,6 +244,13 @@ Object.assign(UNITS, {
     const or = 0xf08a1c, h = folk({ pants: 0x39404c, shirt: or, sleeve: 0x4a5260, skin: 0xd99a74, nose: 0xd0644c, shoe: BLACK });
     return [...h.parts, ...h.T(...[.48, .64].map(y => ({ g: cyl(.24, .24, .05, 8), p: [0, y, 0], s: [1, 1, .82], c: 0xf3f6c0, glow: .35 })), B(-.22, .4, .05, .08, .12, .1, 0xff4a30, { glow: .7 })), ...cap(h, 0x2f3a55, 0x20283c), ...h.H({ g: ball(.15), p: [0, h.hy - .12, .07], s: [1.1, .8, .8], c: 0x9a948c }),
       ...h.R({ g: cyl(.022, .022, .9, 6), p: [h.ax, h.hand[1], .24], r: [H, 0, 0], c: WOOD }, B(h.ax, h.hand[1], .68, .07, .26, .07, 0x6a727a))]; // молоток на длинной ручке
+  },
+  // Лесник: ушанка, борода, тулуп, за спиной рюкзак, в руке двустволка
+  lesnik() {
+    const k = 0x55613c, fur = 0x8a7458, h = folk({ hip: .36, gap: .12, leg: .15, th: .5, top: [.27, .31], arm: .12, skin: 0xe2a27e, nose: 0xd4553c, pants: 0x4a4232, shirt: k, shoe: 0x3a322a }), x = h.ax, y = h.hand[1];
+    return [...h.parts, ...h.T(B(0, .52, .27, .07, .5, .03, fur), { g: cyl(.325, .33, .07, 9), p: [0, .4, 0], s: [1, 1, .82], c: fur }, { g: cyl(.2, .24, .09, 9), p: [0, .85, 0], c: fur }, { g: cyl(.3, .3, .06, 8), p: [0, .56, 0], s: [1, 1, .85], c: 0x3a2a1e }, B(0, .64, -.32, .38, .4, .2, 0x7a6a42), B(0, .74, -.43, .3, .14, .04, 0x5f5234)),
+      ...h.H({ g: ball(.17), p: [0, h.hy - .15, .1], s: [1.1, 1.15, .7], c: 0xb8b0a4 }, B(0, h.hy - .06, .2, .2, .05, .05, 0xc8c0b4), { g: cyl(.2, .235, .18, 9), p: [0, h.hy + .17, -.01], c: k }, B(0, h.hy + .17, .2, .3, .14, .06, fur), { g: ball(.035, 0), p: [0, h.hy + .18, .24], c: GOLD, glow: .3 }, ...[-1, 1].map(q => B(q * .215, h.hy - .01, -.02, .06, .28, .17, fur))),
+      ...h.R(B(x, y + .06, -.02, .06, .24, .1, 0x7a4a28), B(x, y - .06, .02, .07, .16, .08, 0x3a3c40), ...[-.022, .022].map(q => B(x + q, y - .42, .03, .035, .62, .035, 0x2a2c30)))]; // стволы вдоль руки: поднял — целится
   },
   // Пьяный у бара: растянутый свитер, плащ нараспашку, галстук на голове, в руке бутылка
   drunk() {
@@ -577,7 +585,7 @@ Object.assign(PROPS, {
   fir: () => [{ g: cyl(.07, .1, .5, 6), p: [0, .25, 0], c: 0x5a4434 }, ...[[.62, .85, .75], [.5, .8, 1.25], [.36, .75, 1.75], [.2, .5, 2.2]].map(([r, h, y]) => ({ g: cone(r, h, 8), p: [0, y, 0], c: 0, team: 1 }))],
   elka: () => [{ g: cyl(.95, 1.0, .2, 10), p: [0, .1, 0], c: 0x8f8d88 }, { g: cyl(.1, .14, .6, 6), p: [0, .4, 0], c: 0x5a4434 }, ...[[.95, 1.2, 1.1], [.78, 1.1, 1.8], [.58, 1.0, 2.45], [.34, .8, 3.05]].map(([r, h, y]) => ({ g: cone(r, h, 10), p: [0, y, 0], c: 0x2f5a3c })), ...seq(26, i => { const y = .75 + i * .1, r = .9 - i * .031; return { g: ball(.065, 0), p: [Math.cos(i * 2.4) * r, y, Math.sin(i * 2.4) * r], c: [0xff4a3a, 0xffd23a, 0x4aa8ff, 0x6fe06a][i % 4], glow: 1, f: 40 + i % 8 }; }), ...star(.2, .07, 0xff3a2a, 1, [0, 3.6, 0], [0, 0, 0])],
 });
-Object.assign(PROPS, MODELS1, MODELS2, MODELS3, HOME_MODELS, GEO_MODELS, BEACH_MODELS);
+Object.assign(PROPS, MODELS1, MODELS2, MODELS3, HOME_MODELS, GEO_MODELS, BEACH_MODELS, LES_MODELS);
 export const MODELS = Object.fromEntries(Object.entries({ ...UNITS, ...HOUSES, ...PROPS }).map(([k, f]) => [k, () => build(f())]));
 
 // Вывески: настоящий текст на картинке. [текст, фон, цвет, ширина, высота, x, y, z]
@@ -639,7 +647,8 @@ export function makeSign(type) {
 // grey — насколько приглушить цвета (для декораций; юниты и постройки остаются яркими)
 // Общее для всех моделей: time — часы для окон, lit — доля горящих окон, snow — снег на крышах, lift — подсветка юнитов ночью
 export const WORLD = { uTime: { value: 0 }, uLit: { value: .3 }, uSnow: { value: 0 }, uLift: { value: 0 } };
-export function makeMaterial(extra = {}, grey = 0) {
+// leaf — непрозрачность частей с team: 1, то есть крон леса (см. les.js); у остального материала 1
+export function makeMaterial(extra = {}, grey = 0, leaf = 1) {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, ...extra });
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, WORLD);
@@ -677,8 +686,12 @@ export function makeMaterial(extra = {}, grey = 0) {
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vGlow; uniform float uLift;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * (vGlow' + (grey ? '' : ' + uLift') + ');');
+    if (leaf < 1) {
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vLeaf;').replace('#include <color_vertex>', '#include <color_vertex>\nvLeaf = aTG.x;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vLeaf;').replace('#include <fog_fragment>', `gl_FragColor.a *= mix(1.0, ${leaf.toFixed(2)}, vLeaf);\n#include <fog_fragment>`);
+    }
   };
-  m.customProgramCacheKey = () => 'g' + grey;
+  m.customProgramCacheKey = () => 'g' + grey + '/' + leaf;
   return m;
 }
 
