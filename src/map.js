@@ -27,7 +27,7 @@ export function noise2(seed) {
   };
 }
 
-const FACING = new Set(['lamp', 'tramstop', 'crossing']); // у зеркальной копии этих предметов разворачиваем лицо
+const FACING = new Set(['razvod', 'lamp', 'tramstop', 'crossing']); // у зеркальной копии этих предметов разворачиваем лицо
 
 // Сглаживает углы ломаной (Чайкин) и расставляет точки через равные промежутки
 function curve(pts, step = .5) {
@@ -194,6 +194,17 @@ function attempt(seed, N, kind, players) {
       for (const b of [lo - 1.5, hi + 2.5]) { const e = at(a + 1, b); disc(keep, ...e, 2, 1); banks.push(e); }
     }
     if (!banks.length) return null;
+    // разводной мост: две половины на берегах, крылья подняты, пройти по нему нельзя
+    if (R() < .7) for (let k = 0, done = false; k < half.length && !done; k++) {
+      const i = (from + 17 + k) % half.length, p = half[i], q = half[Math.min(half.length - 1, i + 4)], o = half[i - 4]; if (!o) continue;
+      const hor = Math.abs(q[0] - o[0]) > Math.abs(q[1] - o[1]), a = Math.floor(hor ? p[0] : p[1]) - 1, m = Math.floor(hor ? p[1] : p[0]), cols = [a, a + 1, a + 2], at = (i, j) => hor ? [i, j] : [j, i], row = b => cols.some(i => wet(...at(i, b)));
+      if (Math.min(p[0], p[1], N - p[0], N - p[1]) < 9 || Math.hypot(p[0] - C, p[1] - C) < 9 || away(...p) < 15 || near(allRoads, ...p) < 7 || near(banks, ...p) < 9) continue;
+      let lo = m, hi = m; while (row(lo - 1)) lo--; while (row(hi + 1)) hi++;
+      if (hi - lo < 3 || hi - lo > 8 || [1, 2, 3, 4].some(d => [lo - d, hi + d].some(b => cols.some(i => { const [x, y] = at(i, b), c = y * N + x; return !inside(x, y) || grid[c] || keep[c]; })))) continue;
+      done = add('razvod', ...at(a, lo - 3), 3, 3, hor ? 0 : 1) && add('razvod', ...at(a, hi + 1), 3, 3, hor ? 2 : 3);
+      for (const [b, h] of [[lo - 5, 2], [hi + 4, 2]]) area(surf, ...at(a, b), hor ? 3 : h, hor ? h : 3, 1, lawn); // подъезды
+      for (let b = lo - 5; b <= hi + 5; b++) for (const i of cols) both(keep, ...at(i, b), 1);
+    }
   }
 
   // --- железная дорога от края до края: вагоны, переезды. Только там, где нет трамвая ---
@@ -403,6 +414,17 @@ function attempt(seed, N, kind, players) {
       for (const [i, j] of [[0, 1], [0, 4], [9, 1], [9, 4]]) if (R() < .85) add(pick(['kiosk', 'kiosk', 'kiosk2']), x + i, y + j, 2, 1);
       add('bin', x + 2, y + 6, 1, 1, 0, P); add('bags', x + 8, y + 5, 1, 1, 0, P); for (const i of [0, 10]) add('lamp', x + i, y + 7, 1, 1, 0, P);
     }, true),
+    // третья десятка
+    stela: () => place(6, 3, (x, y) => { add('stela', x, y, 6, 2); for (const i of [0, 2, 3, 5]) add(i % 5 ? 'bush' : 'lamp', x + i, y + 2, 1, 1, 0, P); }, true),
+    kresty: () => place(11, 10, (x, y) => { add('kresty', x, y, 11, 9); area(surf, x + 4, y + 9, 3, 1, 1, lawn); for (const i of [2, 8]) add('lamp', x + i, y + 9, 1, 1, 0, P); }),
+    video: () => place(6, 5, (x, y) => { area(surf, x, y + 3, 6, 2, 7, lawn); add('video', x, y, 5, 3); add('bin', x + 5, y + 2, 1, 1, 0, P); add('bench', x + 1, y + 4, 1, 1, 2, P); add('lamp', x + 5, y + 4, 1, 1, 0, P); }, true),
+    rumka: () => place(7, 5, (x, y) => { area(surf, x, y + 3, 7, 2, 8, lawn); add('rumka', x, y, 5, 3); add('crates', x + 5, y + 1); add('spool', x + 5, y + 3); add('bench', x + 1, y + 4, 1, 1, 2, P); add('bin', x + 4, y + 3, 1, 1, 0, P); }, true),
+    obmen: () => place(4, 4, (x, y) => { area(surf, x, y, 4, 4, 1, lawn); add('obmen', x, y, 2, 2); if (R() < .7) add('car', x + 2, y + 2, 1, 2, 1); add('bin', x + 2, y, 1, 1, 0, P); }, true),
+    // недострой: забор только сзади и по бокам, спереди кирпич и песок
+    cottage: () => place(8, 7, (x, y) => {
+      area(surf, x, y + 1, 8, 6, 8, lawn); for (let i = 0; i < 8; i++) add('wall', x + i, y); for (let j = 1; j < 5; j++) { add('wall', x, y + j, 1, 1, 1); add('wall', x + 7, y + j, 1, 1, 1); }
+      add('cottage', x + 1, y + 1, 6, 5); add('pipes', x, y + 5, 2, 2) || add('barrels', x, y + 6); add('tyres', x + 7, y + 6, 1, 1, 0, P);
+    }),
     // казино в бывшем детском саду: качели остались, у входа машины
     casino: () => place(11, 9, (x, y) => {
       area(surf, x, y + 5, 11, 4, 1, lawn); add('casino', x + 1, y, 9, 5);

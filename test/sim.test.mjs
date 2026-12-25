@@ -31,7 +31,7 @@ if (part('map')) {
 if (part('kinds'))
 // виды карт: каждый складывается, зеркален, проходим; приметные места выпадают вразнобой
 {
-  const seen = new Set(), sets = new Set(), many = {}, AS = { market: 'stall', gas: 'gaspumps', stadium: 'goal', cemetery: 'grave' };
+  let lifts = 0; const seen = new Set(), sets = new Set(), many = {}, AS = { market: 'stall', gas: 'gaspumps', stadium: 'goal', cemetery: 'grave' };
   for (let seed = 1; seed <= 60; seed++) { const k = genMap(seed).kind; many[k] = (many[k] || 0) + 1; }
   assert.equal(Object.keys(many).length, Object.keys(KINDS).length, 'без выбора выпадают все виды');
   for (const kind in KINDS) for (let seed = 1; seed <= 30; seed++) {
@@ -49,6 +49,8 @@ if (part('kinds'))
       assert(reach(grid).has(start[1])); const a = reach(dry); assert(a.has(start[1]), 'по дороге через реку тоже можно, карта ' + seed);
     }
     for (const [t, x, y, w, h, rot] of m.props) if (t === 'avrora') for (let u = -4; u <= 4; u += .5) assert.equal(grid[Math.floor(y + h / 2 - Math.sin(rot * Math.PI / 2) * u) * N + Math.floor(x + w / 2 + Math.cos(rot * Math.PI / 2) * u)], 2, '«Аврора» на воде, карта ' + seed);
+    const half = m.props.filter(p => p[0] === 'razvod'); assert(kind === 'river' || !half.length, 'разводной мост бывает только на речке'); assert(half.length % 4 === 0, 'у разводного моста две половины, и у зеркального тоже'); lifts += half.length / 4;
+    for (const [, x, y, , , r] of half) { const [i, j] = [[1, 3], [3, 1], [1, -1], [-1, 1]][r % 4]; assert([-1, 0, 1].some(k => grid[(y + j + (i === 1 ? 0 : k)) * N + x + i + (i === 1 ? k : 0)] === 2), 'крыло моста поднято над водой, карта ' + seed); }
     const d = m.posts.find(p => p.k === 'ded'); if (d) for (const [x, y] of d.route) assert(!solid(grid[(y | 0) * N + (x | 0)]), 'деду ничего не мешает, карта ' + seed);
   }
   for (const k of [...Object.keys({ ...BIG, ...BACK }).map(k => AS[k] || k), ...STATUES, 'chizhik', 'loco', 'crossing', 'shell']) assert(seen.has(k), k + ' встречается');
@@ -60,7 +62,7 @@ if (part('kinds'))
       const q = p.find(x + i + .5, out + .5, to[0] | 0, to[1] | 0, to[0] | 0, to[1] | 0, 0).at(-1); assert(q && Math.hypot(q[0] - to[0], q[1] - to[1]) < 1.5, `от ворот кладбища есть дорога: ${seed}`);
     }
   }
-  assert(graves > 0, 'кладбища бывают');
+  assert(graves > 0, 'кладбища бывают'); assert(lifts > 4 && lifts < 30, 'разводной мост бывает, но не всегда: ' + lifts);
   console.log('разных наборов приметных мест:', sets.size, 'из', 30 * Object.keys(KINDS).length); assert(sets.size > 140);
 }
 if (part('map'))
