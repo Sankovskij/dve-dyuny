@@ -37,6 +37,7 @@ const LOOK = {
   sea:    { sky: 0xa9c3d0, hemi: [0xecf4fa, 0x8a8064, 2.05], sun: [0xffeccb, 2.2], lit: .18, lamp: .9, lift: 0, water: 0x4d6a76, sea: [0x5fb0ae, 0x1f5f7e, 0xf2f8f6] }, // sea — цвет моря у берега, на глубине и пены
 };
 const ROAD_EDGE = 2.15; // от середины дороги до воды и перил
+const DECK = 2.2; // полуширина моста: полотно ложится поверх земли, поэтому край у него ровный
 const ST = { stun: 0xffe23a, slow: 0x58c8ff, weak: 0xb060ff, charm: 0xff3a6a };
 
 // Цвет газона вперемешку с голой землёй; координаты в половинах клетки
@@ -155,6 +156,17 @@ export class Renderer {
     const field = roadField(map, 0, N, 6, [1, 5, 6, 7, WALK_SURF]);
     const tex = this.tex = new THREE.CanvasTexture(this.paint(map, nz, R, field)); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
     const inside = paved(new THREE.MeshLambertMaterial({ map: tex }), map, field, snow), ground = new THREE.Mesh(geo, veiled(inside.m)); ground.receiveShadow = true; sc.add(ground);
+    if (wet) for (const r of map.roads) { // полотно мостов: лента вдоль дороги с той же картинкой, что у земли
+      const v = [], uv = [], ix = [], over = r.map(([x, y]) => x >= 0 && y >= 0 && x <= N && y <= N && wet[Math.round(y * Q) * M + Math.round(x * Q)] > -2.9);
+      r.forEach(([x, y], i) => {
+        const a = r[Math.max(0, i - 1)], b = r[Math.min(r.length - 1, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+        for (const w of [-DECK, DECK]) { const u = Math.min(N, Math.max(0, x - (b[1] - a[1]) / L * w)), t = Math.min(N, Math.max(0, y + (b[0] - a[0]) / L * w)); v.push(u, .008, t); uv.push(u / N, 1 - t / N); }
+        if (i && over[i] && over[i - 1]) ix.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2 - 1, i * 2 + 1, i * 2);
+      });
+      if (!ix.length) continue;
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('normal', new THREE.Float32BufferAttribute(v.map((_, k) => +(k % 3 === 1)), 3)); g.setIndex(ix);
+      const deck = new THREE.Mesh(g, ground.material); deck.receiveShadow = true; sc.add(deck);
+    }
     // Земля за забором: та же трава, что внутри, и на ней лежат тени
     const X = 60, W = N + X * 2; this.texOut?.dispose();
     const to = this.texOut = new THREE.CanvasTexture(this.paintOut(map, nz, rng(seed + 21), X)); to.colorSpace = THREE.SRGBColorSpace; to.anisotropy = 8; to.wrapS = to.wrapT = THREE.MirroredRepeatWrapping;
@@ -216,7 +228,8 @@ export class Renderer {
     }
     if (flood) for (const r of map.roads) for (const s of [-1, 1]) { // перила мостов: по одной секции на клетку вдоль края дороги
       const side = w => r.map(([x, y], i) => { const a = r[Math.max(0, i - 1)], b = r[Math.min(r.length - 1, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [x - (b[1] - a[1]) / L * w * s, y + (b[0] - a[0]) / L * w * s]; });
-      const edge = side(ROAD_EDGE + .05), out = [2.8, 3.3].map(side), over = edge.map((p, i) => out.some(o => lie(Math.floor(o[i][0]), Math.floor(o[i][1]))));
+      const edge = side(ROAD_EDGE + .05), out = [2.8, 3.3].map(side), swim = r.map(([x, y]) => x > 0 && y > 0 && x < N && y < N && wet[Math.round(y * Q) * M + Math.round(x * Q)] > 0); // swim — вода прямо под дорогой: где речка просто рядом, перил нет
+      const over = edge.map((p, i) => out.some(o => lie(Math.floor(o[i][0]), Math.floor(o[i][1]))) && swim.slice(Math.max(0, i - 8), i + 9).some(Boolean));
       let p = null; // конец прошлой секции
       edge.forEach((q, i) => {
         if (!over[i] && !over[i - 1] && !over[i + 1] || map.roads.some(o => o !== r && o.some(c => Math.hypot(c[0] - q[0], c[1] - q[1]) < 2))) { p = null; return; }

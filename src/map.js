@@ -3,7 +3,7 @@
 // Втроём и вчетвером заняты и два других угла: вторая пара баз тоже зеркальна. Втроём один угол пустой.
 import { BEACH, coast, seaAxes, seaPlace } from './water.js';
 import { mirror, shoreK } from './shore.js';
-import { armsOf, curve, DEPOT, driveway, LANE, STOP } from './traffic.js';
+import { armsOf, curve, DEPOT, driveway, LANE, routes, STOP } from './traffic.js';
 import { FROST, ICE, ICE_SURF, WOOD_SURF, EDGE, solid, sideOf, ALWAYS, BACK, BACK_EARLY, BACK_N, BIG, BIG_N, CHIZHIK, HOMES, LIVING, WALK_SURF, YARD, DEF, DUMP, KINDS, MONU, MONU_N, NPC, ONLY, CHANCE, TRAM, SIZES } from './defs.js';
 
 export function rng(seed) {
@@ -51,9 +51,14 @@ const near = (l, x, y) => { let b = 1e9; for (const p of l) b = Math.min(b, Math
 //   kind   — вид карты из KINDS; rails — железная дорога, отрезки от края до края; по ним ездит поезд
 //   gates  — шлагбаумы на переездах [x, y, поворот, длина стрелы, номер пути]: стоят, где столбик, стрела тянется поперёк дороги
 // Без kind вид выбирает seed.
+// Полосы машин нигде не срезают угол по траве (бывало на одной карте из четырёхсот)
+const paved = ({ N, surf, roads, crosses }) => routes({ N, roads, crosses }).every(r => r.pts.every(([x, y]) => Math.min(x, y, N - x, N - y) <= 0 || surf[(y | 0) * N + (x | 0)] === 9));
+// Мост через речку: насколько косо дорога может её пересекать (косинус угла между ними) и насколько гнуться над водой (радианы)
+const BRIDGE = { skew: .42, bend: .35 };
 export function genMap(seed, N = 80, kind, players = 2) {
   const all = Object.keys(KINDS); if (!all.includes(kind)) kind = all[rng(seed + 501)() * all.length | 0];
-  for (let att = 0; ; att++) { const m = attempt(seed + att * 7919, N, kind, players); if (m) return m; }
+  const flows = kind === 'river' || kind === 'winter' && rng(seed + 733)() < FROST.chance; // зимой речка бывает подо льдом: по ней ходят
+  for (let att = 0; ; att++) { const m = attempt(seed + att * 7919, N, kind, players, flows); if (m && paved(m)) return m; }
 }
 // Точки ломаной через равные промежутки: ровно n штук от начала до конца, последняя не включается
 function even(h, n) {
@@ -66,7 +71,7 @@ function even(h, n) {
   return { pts, len };
 }
 
-function attempt(seed, N, kind, players) {
+function attempt(seed, N, kind, players, flows) {
   const many = players > 2;
   const C = N / 2, K = N / 80, big = n => Math.round(n * K); // расстояния подобраны для 80 клеток, big растягивает их под размер карты
   const turn = l => l.map(([x, y]) => [N - x, N - y]);
@@ -114,7 +119,7 @@ function attempt(seed, N, kind, players) {
   // --- дороги: главная через весь посёлок и ответвления, всё с поворотами ---
   const vert = R() < .5, v = (a, b) => vert ? [a, b] : [b, a];
   const e = int(big(26), big(54)), m1 = int(9, big(24)), x2 = C + int(-big(13), big(13));
-  const half = [v(e, -3), v(e, m1), v(x2, m1 + int(-3, 6)), ...(R() < .6 ? [v(x2, int(big(29), big(34)))] : []), [C, C]];
+  const half = [v(e, -3), v(e, m1), v(x2, m1 + int(-3, 6)), ...(R() < .6 && !flows ? [v(x2, int(big(29), big(34)))] : []), [C, C]]; // в центре мост, перед ним дорога не виляет
   roads.push(curve([...half, ...turn(half).reverse().slice(1)]));
   // Перекрёстки. От главной дороги с каждой половины карты всегда отходит улица, а иногда ещё одна пересекает её в самом центре, поэтому перекрёстков два или три
   const main = roads[0], crosses = [], beach = kind === 'sea', free = r => r.every(([x, y]) => away(x, y) > 13.2);
@@ -134,7 +139,7 @@ function attempt(seed, N, kind, players) {
     roads.push(l[1], l[2]); crosses.push(...c);
   }
   if (!crosses.length) return null;
-  const frozen = kind === 'winter' && R() < FROST.chance; // зимой речка бывает подо льдом: по ней ходят
+  const frozen = flows && kind === 'winter';
   if (!beach && kind !== 'river' && !frozen && R() < (N > 80 ? .6 : .45)) for (let t = 0; t < 12 && roads.length < 4; t++) { // улица через центр, зеркальная сама себе
     const ey = C + int(-big(10), big(10)), k = int(big(12), big(24)), h = [v(-3, ey), v(k, ey), v(k + int(3, 6), C + int(-1, 1)), [C, C]], r = curve([...h, ...turn(h).reverse().slice(1)]);
     const c = main.reduce((b, p) => Math.hypot(p[0] - C, p[1] - C) < Math.hypot(b[0] - C, b[1] - C) ? p : b); if (!free(r) || !good([...roads, r], [...crosses, c])) continue;
@@ -182,12 +187,25 @@ function attempt(seed, N, kind, players) {
   // --- речка: течёт поперёк, между игроками. Там, где её пересекают дороги, получаются мосты, ещё два моста пешеходные ---
   const water = []; // мазки воды
   const banks = [], stream = []; // концы пешеходных мостов; середина речки по точкам, на одной половине карты
-  if (kind === 'river' || frozen) {
-    const D = Math.hypot(Z[0] - A[0], Z[1] - A[1]), dx = many ? vert ? 0 : 1 : (Z[0] - A[0]) / D, dy = many ? vert ? -1 : 0 : (Z[1] - A[1]) / D; let half = null, course; // углы заняты все — течёт поперёк главной дороги, между парами баз
-    for (let t = 0; t < 60 && !half; t++) {
-      const p = [[C, C]]; for (let k = 1; k <= 5; k++) { const r = k * C * .31, w = rnd(-7, 7) * K * (k > 1 ? 1 : .4); p.push([C - dy * r + dx * w, C + dx * r + dy * w]); }
+  if (flows) {
+    const D = Math.hypot(Z[0] - A[0], Z[1] - A[1]), dx = many ? vert ? 0 : 1 : (Z[0] - A[0]) / D, dy = many ? vert ? -1 : 0 : (Z[1] - A[1]) / D; let half = null, course;
+    // Мосты прямые: там, где дорога идёт над водой и ещё чуть-чуть до неё, она почти не гнётся и пересекает речку поперёк, а не вдоль
+    const dir = (l, i) => { const a = l[Math.max(0, i - 2)], b = l[Math.min(l.length - 1, i + 2)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / L, (b[1] - a[1]) / L]; };
+    const straight = l => roads.every(r => {
+      let first = null, lo = 0, hi = 0;
+      return r.every(([x, y], i) => {
+        let k = 0, d = 1e9; for (let j = 0; j < l.length; j++) { const e = (l[j][0] - x) ** 2 + (l[j][1] - y) ** 2; if (e < d) { d = e; k = j; } }
+        if (d > 5.5 ** 2) { first = null; return true; }
+        const a = dir(r, i), b = dir(l, k); if (!first) { first = a; lo = hi = 0; } const t = Math.atan2(first[0] * a[1] - first[1] * a[0], first[0] * a[0] + first[1] * a[1]); lo = Math.min(lo, t); hi = Math.max(hi, t);
+        return Math.abs(a[0] * b[0] + a[1] * b[1]) < BRIDGE.skew && hi - lo < BRIDGE.bend;
+      });
+    });
+    // в центре речка течёт поперёк главной дороги, а дальше сворачивает как хочет. Углы заняты все — течёт поперёк главной дороги, между парами баз
+    const mid = dir(main, main.reduce((b, p, i) => Math.hypot(p[0] - C, p[1] - C) < Math.hypot(main[b][0] - C, main[b][1] - C) ? i : b, 0)), to = mid[1] * dy + mid[0] * dx > 0 ? 9 : -9;
+    for (let t = 0; t < 120 && !half; t++) {
+      const p = [[C, C], [C - mid[1] * to, C + mid[0] * to]]; for (let k = 2; k <= 5; k++) { const r = k * C * .31, w = rnd(-7, 7) * K; p.push([C - dy * r + dx * w, C + dx * r + dy * w]); }
       const l = curve(p), on = l.filter(([x, y]) => inside(Math.floor(x), Math.floor(y)));
-      if (on.some(([x, y]) => away(x, y) < 13 || near(crosses, x, y) < 7) || on.filter(([x, y]) => surf[Math.floor(y) * N + Math.floor(x)] === 9).length > (t < 40 ? 16 : 22)) continue; // не течёт вдоль дороги
+      if (on.some(([x, y]) => away(x, y) < 13 || near(crosses, x, y) < 7) || !straight(l)) continue;
       half = on; course = l.filter(([x, y]) => Math.min(x, y, N - x, N - y) > -4);
     }
     if (!half) return null;
@@ -203,7 +221,8 @@ function attempt(seed, N, kind, players) {
       if (Math.min(p[0], p[1], N - p[0], N - p[1]) < 7 || Math.hypot(p[0] - C, p[1] - C) < 9 || near(allRoads, ...p) < gap) continue;
       let lo = m, hi = m; const w = b => wet(...at(a, b)) || wet(...at(a + 1, b)); while (w(lo - 1)) lo--; while (w(hi + 1)) hi++;
       if (hi - lo > 9 || [lo - 1, lo - 2, hi + 1, hi + 2].some(b => [a, a + 1].some(i => { const [x, y] = at(i, b); return !inside(x, y) || grid[y * N + x]; }))) continue;
-      for (let b = lo; b <= hi; b++) for (const i of [a, a + 1]) { const [x, y] = at(i, b); both(grid, x, y, 3); both(surf, x, y, 10); both(keep, x, y, 1); }
+      for (let b = lo; b <= hi; b++) for (const i of [a, a + 1]) { const [x, y] = at(i, b); both(grid, x, y, 3); both(surf, x, y, 10); }
+      for (let b = lo; b <= hi; b++) for (let i = a - 1; i < a + 3; i++) both(keep, ...at(i, b), 1); // деревья не нависают над настилом
       for (const b of [lo - 1.5, hi + 2.5]) { const e = at(a + 1, b); disc(keep, ...e, 2, 1); banks.push(e); }
     }
     if (!banks.length) return null;
@@ -256,14 +275,16 @@ function attempt(seed, N, kind, players) {
     if (!ok) return null;
   }
   for (const c of crosses) disc(keep, ...c, 5.5, 1); // на углах ничего не растёт: водителям нужен обзор
+  for (const r of roads) for (const [x, y] of r) if (water.some(l => l.some(q => Math.hypot(q[0] - x, q[1] - y) < q[2] + 1))) disc(keep, x, y, 3.6, 1); // и у мостов: деревья не лезут на перила
 
   // --- свалки: одна небольшая у дома, остальные далеко и почти на равном расстоянии от игроков ---
   const spare = new Set(); // втроём: свалки, которые были бы у пустого угла, не нужны
   const addRes = (x, y, n, r) => { res.push([x, y, n], [N - 4 - x, N - 4 - y, n]); disc(keep, x + 2, y + 2, r, 1); };
   const free4 = (x, y) => { for (let j = y - 1; j < y + 5; j++) for (let i = x - 1; i < x + 5; i++) if (i < 3 || j < 3 || i >= N - 3 || j >= N - 3 || grid[j * N + i] || used[j * N + i]) return false; return true; };
   const findRes = (n, r, ok) => {
-    for (let k = 0; k < 400; k++) {
-      const x = int(4, N - 8), y = int(4, N - 8), cx = x + 2, cy = y + 2;
+    const m = N - 11, from = flows ? int(0, m * m - 1) : 0; // с речкой свободных мест мало: не попали наугад — перебираем все подряд, иначе карта собиралась бы долго
+    for (let k = 0; k < (flows ? 400 + m * m : 400); k++) {
+      const c = (from + k) % (m * m), x = k < 400 ? int(4, N - 8) : 4 + c % m, y = k < 400 ? int(4, N - 8) : 4 + (c / m | 0), cx = x + 2, cy = y + 2;
       if (!free4(x, y) || !ok(cx, cy) || Math.hypot(cx - C, cy - C) < 6 || loop && near(loop.pts, cx, cy) < 5 || res.some(q => Math.hypot(q[0] - x, q[1] - y) < 13)) continue;
       addRes(x, y, n, r); return true;
     }
