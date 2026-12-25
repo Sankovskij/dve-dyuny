@@ -800,3 +800,7 @@ function attempt(seed, N, kind, players, flows) {
   const short = l => l.map(p => p.map(n => +n.toFixed(2)));
   return { N, seed, kind, rails, water: water.map(short), sea, wood, ponds, gates, crosses: short(crosses), lights, depots: depots.map(d => ({ ...d, drive: short(d.drive) })), grid, surf, props, posts, res, starts, roads: roads.map(short), tram: !loop ? null : { n: trams, pts: short(loop.pts), L: +loop.L.toFixed(3), stops: loop.stops.map(s => +s.toFixed(2)) }, tracks: tracks.map(short) };
 }
+
+// Карта для гостя. По сети идут все поля, кроме мест местных: они нужны только симуляции. Новое поле попадает сюда само.
+export function packMap({ posts, grid, surf, ...m }) { return { ...m, grid: Array.from(grid).join(''), surf: Array.from(surf, v => v.toString(36)).join('') }; }
+export function unpackMap({ k, me, names, facs, grid, surf, ...m }) { return { ...m, grid: Uint8Array.from(grid, Number), surf: Uint8Array.from(surf, v => parseInt(v, 36)) }; }

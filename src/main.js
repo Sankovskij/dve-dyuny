@@ -2,7 +2,7 @@ import { Renderer } from './render.js';
 import { UI } from './ui.js';
 import { View } from './view.js';
 import { Sim } from './sim.js';
-import { genMap } from './map.js';
+import { genMap, packMap, unpackMap } from './map.js';
 import { BONUS, DEF, FACS, FACTIONS, INCOME, KINDS, MAX_PLAYERS, NONE, SIZES, TICK, WORDS, canPlace, sideOf } from './defs.js';
 import { NAME_MAX, anyName, cleanName, distinct, nameFor } from './names.js';
 import { TEAM_CSS } from './render.js';
@@ -116,7 +116,7 @@ class Game {
   }
   sendInit(i) {
     const m = this.map, s = this.seats[i]; if (!s.link) return; s.fx = [];
-    s.link.send({ k: 'i', me: i, names: this.names, N: m.N, seed: m.seed, grid: Array.from(m.grid).join(''), surf: Array.from(m.surf, v => v.toString(36)).join(''), kind: m.kind, rails: m.rails, gates: m.gates, crosses: m.crosses, lights: m.lights, depots: m.depots, ponds: m.ponds, water: m.water, sea: m.sea, wood: m.wood, props: m.props, starts: m.starts, roads: m.roads, tram: m.tram, tracks: m.tracks, facs: this.facs });
+    s.link.send({ k: 'i', me: i, names: this.names, ...packMap(m), facs: this.facs });
     s.link.send(this.sim.snapFor(i));
   }
   again() {
@@ -127,7 +127,7 @@ class Game {
   startGuest(link) {
     this.link = link; this.sim = this.seats = null; link.send({ k: 'h', f: this.fac, n: this.name, id: ME });
     link.on.msg = m => {
-      if (m.k === 'i') { this.map = { N: m.N, seed: m.seed, grid: Uint8Array.from(m.grid, Number), surf: Uint8Array.from(m.surf, v => parseInt(v, 36)), kind: m.kind, rails: m.rails, gates: m.gates, crosses: m.crosses, lights: m.lights, depots: m.depots, ponds: m.ponds, water: m.water, sea: m.sea, wood: m.wood, props: m.props, starts: m.starts, roads: m.roads, tram: m.tram, tracks: m.tracks }; this.facs = m.facs; this.names = m.names.map(cleanName); this.view = new View(170); this.r.setMap(this.map); this.enter(m.me, 'guest'); this.pause(null); }
+      if (m.k === 'i') { this.map = unpackMap(m); this.facs = m.facs; this.names = m.names.map(cleanName); this.view = new View(170); this.r.setMap(this.map); this.enter(m.me, 'guest'); this.pause(null); }
       else if (m.k === 's') { if (this.mode === 'guest') this.view.push(m, performance.now()); }
       else if (m.k === 'e') this.notice(m.m, m.x, m.y);
       else if (m.k === 'room') { if (this.mode === 'guest') { this.pause(null); this.leaveField(); } this.onRoom?.(m); }
