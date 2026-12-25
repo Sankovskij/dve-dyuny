@@ -32,7 +32,7 @@ export class Sound {
       if (this.empty) return; const C = window.AudioContext || window.webkitAudioContext; if (!C) return;
       this.ctx = new C(); this.out = this.ctx.createGain(); this.fx = this.ctx.createGain(); this.fx.connect(this.out);
       const e = this.end = this.ctx.createDynamicsCompressor(); e.threshold.value = -9; e.knee.value = 4; e.ratio.value = 14; e.attack.value = .003; e.release.value = .18; this.out.connect(e); e.connect(this.ctx.destination); // не даёт сумме звуков хрипеть
-      this.apply(); this.load();
+      this.music.ready = true; this.apply(); this.load();
     }
     if (this.ctx.state === 'suspended') this.ctx.resume(); this.music.kick();
   }
@@ -40,7 +40,7 @@ export class Sound {
   apply() { if (this.ctx) this.out.gain.setTargetAtTime(this.set.sfx ** 2, this.ctx.currentTime, .03); this.music.level(); }
   hush() { for (const s of [...this.live]) if (!s.sys) s.stop(); for (const k in this.loops) this.loop(k, null); }
 
-  // --- загрузка: системные, шумы, своя фракция, местные; одна пачка за раз, музыка после них ---
+  // --- загрузка: системные, шумы, своя фракция, местные; одна пачка за раз ---
   async load() {
     if (this.loading || !this.ctx) return; this.loading = true;
     try {
@@ -48,7 +48,7 @@ export class Sound {
       for (let p; (p = ['sys', 'fx', this.fac, 'local'].find(k => k && SOUNDS.packs[k] && !(k in this.bytes)));) {
         this.bytes[p] = null; for (let i = 0; i < 3 && !this.bytes[p]; i++) try { const r = await fetch(`${BASE}${SOUNDS.packs[p]}.${this.ext}`); if (!r.ok) throw r.status; this.bytes[p] = await r.arrayBuffer(); } catch { await new Promise(f => setTimeout(f, 1500 * (i + 1))); }
       }
-    } finally { this.loading = false; this.music.ready = true; this.music.kick(); }
+    } finally { this.loading = false; }
   }
   async buf(v) { // распаковываем при первом проигрывании
     if (this.bufs.has(v)) return this.bufs.get(v);
@@ -175,12 +175,14 @@ export class Sound {
 
 // Музыка: песни в случайном порядке без повторов. Следующую начинаем качать, только когда нынешняя подходит к концу
 class Music {
-  constructor(s) { this.s = s; this.bag = []; this.vol = 0; }
+  // Песню меню качаем сразу, не дожидаясь щелчка: щёлкнули — она уже готова
+  constructor(s) { this.s = s; this.bag = []; if (s.set.music && s.where === 'menu' && this.list().length) this.next = this.make(this.take()); }
   list() { const m = SOUNDS.music, a = this.s.where === 'menu' ? m.menu : m.play; return a.length ? a : m.play; }
-  // Включить, если пора: после первого щелчка и когда звуки уже скачались
+  // Включить, если пора: после первого щелчка, раньше браузер не разрешает
   kick() {
     if (!this.ready || !this.s.set.music) return; const l = this.list();
     if (this.el && !l.includes(this.el.song)) { this.fade(this.el); this.el = null; this.drop(); }
+    if (this.next?.error) { this.drop(); this.mp3 = true; } else if (this.next && !l.includes(this.next.song)) this.drop();
     if (this.el) { if (this.el.paused) this.el.play().catch(() => {}); return; }
     if (l.length) this.start();
   }
