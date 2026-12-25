@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { genMap } from '../src/map.js';
 import { Sim as Game } from '../src/sim.js';
 import { MODELS } from '../src/models.js';
-import { AGGRO, BIG, BONUS, DEF, KINDS, STEAL, solid, SIGHT, SIZES, SWAT, GUARD, DUMP, FACS, INCOME, sideOf, LOCAL, NONE, NPC, TALK, WORDS } from '../src/defs.js';
+import { AGGRO, BIG, BONUS, DEF, KINDS, STEAL, solid, SIGHT, SIZES, SWAT, GUARD, PUB, DUMP, FACS, INCOME, sideOf, LOCAL, NONE, NPC, TALK, WORDS } from '../src/defs.js';
 
 class Sim extends Game { constructor(map, facs, fog) { super(map, facs, fog, 0); } } // без стартовых рабочих: их каждая проверка нанимает сама
 
@@ -264,6 +264,26 @@ for (const k of ['builder', 'cop']) {
   const v = s.addUnit('gop_melee', 0, ...s.path.nearestFree(...spot)); run(s, w.granny + 20); assert(!s.ents.has(g.post.us[0].id), 'при игроке не появляется');
   s.remove(v); run(s, 3); assert(s.ents.has(g.post.us[0].id), 'ушёл — появилась');
 }
+}
+// бар: пьяный сам не лезет; ударили — из двери выходят четверо друзей, потом уходят обратно; перебили всех — бар долго пуст
+if (part('local')) {
+  const maps = []; for (let seed = 1; maps.length < 10; seed++) { const m = genMap(seed); if (m.posts.some(p => p.door)) maps.push({ ...m, posts: m.posts.filter(p => p.door), tram: null }); }
+  const pals = s => [...s.all('unit')].filter(u => PUB.crew.includes(u.type)), until = (s, sec, ok) => { for (let i = 0; i < sec * 20 && !ok(); i++) s.step(); return ok(); };
+  for (const m of maps) {
+    const bars = m.props.filter(p => p[0] === 'pub'); assert.equal(bars.length, 2); assert.equal(m.posts.length, 2, 'пьяный у каждого бара, карта ' + m.seed);
+    for (const p of m.posts) { assert(bars.some(b => p.door[0] > b[1] && p.door[0] < b[1] + b[3] && p.door[1] > b[2] + b[4] && p.door[1] < b[2] + b[4] + 1), 'дверь спереди'); assert(!solid(m.grid[(p.door[1] | 0) * m.N + (p.door[0] | 0)]), 'дверь свободна'); }
+    const s = new Sim(m), q = s.pubs[0], d = [...s.all('unit')].find(u => u.post.pals === q), v = s.addUnit('gop_worker', 0, ...s.path.nearestFree(d.x + .7, d.y)); v.stun = 1e9;
+    run(s, 15); assert.equal(v.hp, DEF.gop_worker.hp, 'пьяный сам не нападает'); assert.equal(pals(s).length, 0);
+    v.hp = 1e5; s.hurt(d, 1, v); s.hurt(d, 1, v); assert(s.fx.some(f => f[1] === 'w' && TALK.drunk.call.includes(WORDS[f[3]])), 'зовёт друзей');
+    assert(until(s, 5, () => pals(s).length === PUB.crew.length), 'вышли четверо, карта ' + m.seed); run(s, 6); assert.equal(pals(s).length, 4, 'и не больше'); assert(v.hp < 1e5 - 60, 'бьют обидчика');
+    const l = pals(s); s.remove(v); s.fx = []; assert(until(s, 60, () => !pals(s).length), 'ушли обратно, карта ' + m.seed); assert(!s.fx.some(f => f[1] === 'x' && l.some(u => u.id === f[2])), 'ушли, а не погибли');
+    // отдохнули — выходят снова, даже если пьяного убили одним ударом; перебитые возвращаются не скоро
+    run(s, PUB.again + 1); const w = s.addUnit('gop_melee', 0, ...s.path.nearestFree(q.at[0], q.at[1])); w.hp = 1e6; s.hurt(d, 1e4, w); assert(!s.ents.has(d.id));
+    assert(until(s, 5, () => pals(s).length === 4)); for (const u of pals(s)) s.hurt(u, 1e4, w); s.remove(w); s.lost.forEach(e => { e.at = 0; }); run(s, 3);
+    const n = [...s.all('unit')].find(u => u.post?.pals === q); assert(n, 'новый пьяный пришёл'); const z = s.addUnit('gop_melee', 0, ...s.path.nearestFree(n.x + 1, n.y)); z.stun = 1e9; z.hp = 1e6;
+    s.hurt(n, 1, z); run(s, 5); assert.equal(pals(s).length, 0, 'в баре пусто'); run(s, PUB.back); s.hurt(n, 1, z); run(s, 4); assert.equal(pals(s).length, 4, 'бар снова полон'); s.snapshot();
+  }
+  console.log('бар: проверено карт', maps.length);
 }
 // втроём и вчетвером: карты складываются на всех видах и размерах, у каждого своя домашняя свалка и своя дальняя, до всего можно дойти
 if (part('many')) {

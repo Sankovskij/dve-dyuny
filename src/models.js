@@ -248,6 +248,29 @@ Object.assign(UNITS, {
     return [...h.parts, ...h.T(...[.48, .64].map(y => ({ g: cyl(.24, .24, .05, 8), p: [0, y, 0], s: [1, 1, .82], c: 0xf3f6c0, glow: .35 })), B(-.22, .4, .05, .08, .12, .1, 0xff4a30, { glow: .7 })), ...cap(h, 0x2f3a55, 0x20283c), ...h.H({ g: ball(.15), p: [0, h.hy - .12, .07], s: [1.1, .8, .8], c: 0x9a948c }),
       ...h.R({ g: cyl(.022, .022, .9, 6), p: [h.ax, h.hand[1], .24], r: [H, 0, 0], c: WOOD }, B(h.ax, h.hand[1], .68, .07, .26, .07, 0x6a727a))]; // молоток на длинной ручке
   },
+  // Пьяный у бара: растянутый свитер, плащ нараспашку, галстук на голове, в руке бутылка
+  drunk() {
+    const coat = 0x8a7a55, h = folk({ hip: .36, gap: .13, th: .5, top: [.23, .27], skin: 0xe89a7c, nose: 0xe0302a, pants: 0x4a4038, shirt: 0x7a2f3c, sleeve: coat, shoe: 0x2f2a28 });
+    return [...h.parts, ...h.T(...[-1, 1].map(k => B(k * .2, .54, .03, .17, .66, .44, coat, { r: [0, 0, k * .07] })), B(0, .54, -.2, .48, .66, .06, coat), B(-.1, .8, .2, .12, .16, .04, 0x6f6244, { r: [0, 0, .5] }), B(.1, .8, .2, .12, .16, .04, 0x6f6244, { r: [0, 0, -.5] }), B(.06, .5, .235, .1, .07, .02, 0xd8c8a0)),
+      ...h.H({ g: dome(.212, 8), p: [0, h.hy + .05, -.03], c: 0x5a5048 }, ...seq(5, i => B(-.14 + i * .07, h.hy + .24, -.04, .035, .13, .05, 0x5a5048, { r: [0, 0, (2 - i) * .35] })), { g: cyl(.216, .216, .06, 10), p: [0, h.hy + .1, 0], c: 0x2f6fd0 }, B(.2, h.hy - .03, .08, .07, .28, .03, 0x2f6fd0, { r: [0, 0, .25] }), // галстук на лбу
+        B(0, h.hy - .12, .17, .2, .08, .06, 0x6f645a), ...[-1, 1].map(k => ({ g: ball(.05, 0), p: [k * .13, h.hy - .05, .155], c: 0xe8604c }))),
+      ...h.R(...bottle(h.ax, h.hand[1], -.02, 0x9fd8e8, 1.35))];
+  },
+  // друзья из бара: один в майке и с табуреткой
+  pal() {
+    const h = folk({ hip: .33, gap: .13, leg: .16, th: .52, top: [.28, .32], arm: .12, armLen: .4, skin: 0xe6a684, sleeve: 0xe6a684, nose: 0xd8503c, pants: 0x35507a, shirt: 0xe4e0d2, shoe: 0x7a4a34 }), x = h.ax, y = h.hand[1];
+    return [...h.parts, ...h.T(...[-1, 1].map(k => B(k * .13, .8, 0, .07, .05, .46, 0xe4e0d2)), { g: ball(.23, 1), p: [0, .5, .1], c: 0xe4e0d2 }, B(.06, .58, .32, .09, .07, .02, 0xb89a5a)),
+      ...h.H(B(0, h.hy - .09, .19, .26, .07, .06, 0x4a3426), ...[-1, 1].map(k => B(k * .19, h.hy + .04, -.03, .06, .14, .22, 0x4a3426)), B(0, h.hy + .06, -.17, .3, .16, .08, 0x4a3426)),
+      ...h.R(B(x, y, .58, .36, .34, .06, 0xa8703c), ...[[-.13, -.12], [.13, -.12], [-.13, .12], [.13, .12]].map(([a, b]) => B(x + a, y + b, .32, .045, .045, .5, 0x7f5229)))]; // держит за ножку
+  },
+  // другой в ушанке и кожанке, с кружкой и битой бутылкой
+  pal2() {
+    const j = 0x3a2a26, h = folk({ hip: .36, gap: .12, leg: .15, th: .48, top: [.28, .24], arm: .12, skin: 0xe09a78, nose: 0xd84a38, pants: 0x55524c, shirt: j, shoe: BLACK });
+    return [...h.parts, ...h.T(B(0, .62, .2, .13, .4, .03, 0xc8a23a), ...[-1, 1].map(k => B(k * .09, .74, .215, .06, .2, .03, 0x5a423a, { r: [0, 0, k * .35] }))),
+      ...h.H({ g: cyl(.21, .235, .18, 9), p: [0, h.hy + .17, -.01], c: 0x5f564e }, B(0, h.hy + .17, .2, .3, .14, .06, 0x8a7f72), ...[-1, 1].map(k => B(k * .27, h.hy + .1, -.01, .2, .06, .14, 0x8a7f72, { r: [0, 0, k * -.35] })), B(0, h.hy - .1, .185, .22, .05, .05, 0x6a4a34)),
+      ...h.L({ g: cyl(.085, .075, .2, 9), p: [-h.ax, h.hand[1] + .02, .1], c: 0xf0a828, glow: .25 }, { g: cyl(.09, .088, .05, 9), p: [-h.ax, h.hand[1] + .14, .1], c: WHITE }, { g: ring(.055, .016, 8, 4), p: [-h.ax - .1, h.hand[1] + .02, .1], c: 0xf5d79a }),
+      ...h.R(...bottle(h.ax, h.hand[1], -.02, 0x3f9a4a, 1.3))];
+  },
   // Бобик: белый УАЗ с синей полосой и мигалкой. Огни мигалки зажигает render.js
   bobik() {
     const w = 0xf2f3f1, b = 0x1f49d0, g = 0x39454f, d = 0x25262b, X = [-1, 1], wh = (x, z) => [{ g: cyl(.215, .215, .15, 11), p: [x, .215, z], r: [0, 0, H], c: 0x202024 }, { g: cyl(.1, .1, .16, 8), p: [x, .215, z], r: [0, 0, H], c: 0x8f959c }];
@@ -414,6 +437,18 @@ const PROPS = {
       B(0, 1.5, 1.5, 1.4, 2.8, 1.4, w), B(0, 2.0, 1.5, 1.55, .1, 1.55, 0xd2cdc0), B(0, 2.95, 1.5, 1.6, .12, 1.6, 0xd2cdc0), ...[0, H].map(r => B(0, 2.45, 1.5, .5, .7, 1.43, 0x2c2a2c, { r: [0, r, 0] })), { g: ball(.18), p: [0, 2.5, 2.12], c: gold },
       { g: dome(.78), p: [0, 3.0, 1.5], c: 0x4a6a58 }, { g: cone(.24, 1.3, 7), p: [0, 4.2, 1.5], c: 0x2f8a80 }, B(0, 5.0, 1.5, .045, .5, .045, gold, { glow: .2 }), B(0, 5.08, 1.5, .3, .045, .045, gold, { glow: .2 }),
       B(0, .75, 2.22, .6, 1.1, .06, 0x5a4030), B(0, .15, 2.45, 1.2, .14, .5, CONC)]; },
+  // бар «Бабьи слёзы»: сарай из серых досок под волнистым шифером, сбоку белёный кирпич и лист железа. Надписи рисует pubSign
+  pub: () => { const W = [0x8f8c88, 0x7f7c78, 0x9a9690, 0x87837c, 0x747270], F = .86, D = 0x46423e, bit = i => Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1; return [
+    B(0, 1.3, -.05, 4.7, 2.6, 1.7, 0x6b6864), ...seq(26, i => B(-2.05 + i * .172, 1.35, F, .16, 2.7, .05, W[i * 7 % 5], { r: [0, 0, (bit(i) - .5) * .012] })), ...seq(9, i => [-1, 1].map(k => B(k * 2.37, 1.25, -.75 + i * .19, .04, 2.5, .175, W[(i * 3 + k + 1) % 5]))).flat(), // доски
+    ...seq(9, r => seq(3, i => B(-2.3 + (i - 1) * .17, .15 + r * .29, F + .05, .155, .26, .12, (r + i) % 3 ? 0xdedbd2 : 0xcbc7bc))), // белёный кирпич слева
+    ...seq(8, i => B(-1.32 + i * .197, .66, F + .04, .18, 1.3, .04, W[(i * 3 + 2) % 5])), B(-.63, .66, F + .065, .025, 1.3, .02, D), ...[-1.45, .19].map(x => B(x, .68, F + .05, .07, 1.36, .06, D)), B(-.63, 1.35, F + .05, 1.72, .07, .07, D), // ворота
+    B(-.63, .74, F + .08, 1.2, .05, .03, 0x4a3a34), B(-.6, .74, F + .11, .08, .12, .05, RUST), B(-1.1, .4, F + .065, .2, .08, .01, RUST),
+    B(1.98, .62, F + .06, .52, 1.24, .03, 0xaab4ba), ...seq(4, i => B(1.79 + i * .13, .62, F + .08, .04, 1.24, .02, 0x8e989e)), B(1.62, .85, F + .07, .08, 1.7, .04, 0x7a5a3c, { r: [0, 0, .05] }), // железо и доска
+    B(0, 2.72, -.04, 4.95, .06, 1.8, 0x5a5854, { r: [-.07, 0, 0] }), ...seq(20, i => ({ g: cyl(.13, .13, 1.9, 7), p: [-2.42 + i * .255, 2.75, -.05], r: [H - .07, 0, 0], s: [1, 1, .6], c: i % 4 ? 0x9a9c98 : 0x868a84 })), // шифер
+    B(.36, 1.5, F + .14, .04, .04, .22, D), { g: ball(.075, 1), p: [.36, 1.43, F + .24], c: 0xffdf8a, glow: 1 }, { g: cyl(.09, .09, .7, 7), p: [1.7, 3.1, -.5], c: 0x6a625a }, B(-.63, .05, F + .32, 1.5, .1, .4, CONC2)]; }, // лампочка, труба, порог
+  // катушка от кабеля вместо стола
+  spool: () => [...[.06, .5].map(y => ({ g: cyl(.42, .42, .07, 12), p: [0, y, 0], c: 0xa07a4c })), { g: cyl(.2, .2, .4, 8), p: [0, .28, 0], c: 0x7a5a3a }, ...bottle(.12, .54, .1, 0x3f9a4a, 1, [0, 0, 0]), ...bottle(-.05, .54, -.18, 0x8a5a2a, 1, [0, 0, 0]), { g: cyl(.06, .05, .15, 7), p: [-.2, .61, .1], c: 0xf0a828, glow: .2 }, B(.05, .545, .24, .26, .012, .16, 0xd8d2bd, { r: [0, .4, 0] }), B(.05, .57, .24, .16, .03, .05, 0xb8a078, { r: [0, .7, 0] })], // на газете вобла
+  crates: () => [0, 1].flatMap(i => [B(i * .08, .2 + i * .36, 0, .78, .32, .56, i ? 0x3f6f9a : 0x9a4030, { r: [0, i * .25, 0] }), ...seq(6, k => ({ g: cyl(.045, .05, .14, 6), p: [-.24 + (k % 3) * .24 + i * .08, .4 + i * .36, k > 2 ? .13 : -.13], c: k % 2 ? 0x3f9a4a : 0x8a5a2a, glow: .1 }))]),
   // заброшка: фасад обрушен, видны комнаты, верх неровный, внизу битый кирпич
   ruin: () => { const w = 0xb9b0a2, br = 0x8a5140, hole = 0x25211f, bit = i => Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1; return [
     B(0, 1.75, -1.6, 5.5, 3.5, .22, w), B(-2.65, 1.95, -.3, .24, 3.9, 2.8, br), B(.35, 1.6, -.4, .2, 3.2, 2.4, w), B(2.65, 1.3, -.5, .24, 2.6, 2.3, br), B(2.0, .55, .85, 1.4, 1.1, .2, br), B(-1.9, .4, 1.05, 1.2, .8, .2, br),
@@ -578,8 +613,21 @@ function mural() {
   geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3));
   return { geo, mat: new THREE.MeshLambertMaterial({ map: t }) };
 }
+// Надписи бара: белой краской от руки прямо по доскам, рядом фанерка «24ч»
+function pubSign() {
+  const c = document.createElement('canvas'), S = 220, W = 4.2, T = 1.34; c.width = Math.round(W * S); c.height = Math.round(T * S); const g = c.getContext('2d'); g.textAlign = 'center'; g.textBaseline = 'middle';
+  // буквы вытянуты вверх: камера смотрит сверху и сплющивает их
+  const paint = (text, x, y, size, step, col, tall = 1.3) => [...text].forEach((l, i) => { const k = Math.sin(i * 5.3 + x); g.save(); g.translate(x + i * step, y + k * 4); g.rotate(k * .04); g.font = `900 ${size + k * 3}px Arial, sans-serif`; g.fillStyle = g.strokeStyle = col; g.lineWidth = 2; g.lineJoin = 'round'; g.scale(.86, tall); g.fillText(l, 0, 0); g.strokeText(l, 0, 0); g.restore(); });
+  paint('БАР', 250, 74, 104, 92, '#f6f4ee'); paint('БАБЬИ', 42, 222, 86, 68, '#f6f4ee'); paint('СЛЁЗЫ', 440, 222, 86, 68, '#f6f4ee', 1.18);
+  g.save(); g.globalCompositeOperation = 'destination-out'; for (let i = 0; i < 26; i++) g.fillRect(i * 131 % c.width, i * 67 % c.height, 2, 8 + i * 7 % 16); for (let x = 38; x < c.width; x += 38) g.fillRect(x, 0, 1.5, c.height); g.restore(); // облезло, видны щели
+  g.fillStyle = '#eceae2'; g.fillRect(712, 14, 200, 126); g.strokeStyle = '#8a8780'; g.lineWidth = 5; g.strokeRect(712, 14, 200, 126); paint('24ч', 758, 80, 88, 54, '#5f86ac', 1.15);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  const geo = new THREE.PlaneGeometry(W, T); geo.translate(.14, 2.03, .9);
+  return { geo, mat: new THREE.MeshLambertMaterial({ map: t, transparent: true, alphaTest: .3, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: .25 }) };
+}
 export function makeSign(type) {
   if (type === 'soviet') return mural();
+  if (type === 'pub') return pubSign();
   const d = SIGNS[type]; if (!d) return null;
   const [text, bg, fg, w, h, x, y, z, tilt = -.35] = d, c = document.createElement('canvas'); c.width = 512; c.height = Math.round(512 * h / w);
   const g = c.getContext('2d'); g.fillStyle = bg; g.fillRect(0, 0, c.width, c.height); g.strokeStyle = fg; g.lineWidth = 6; g.strokeRect(6, 6, c.width - 12, c.height - 12);
