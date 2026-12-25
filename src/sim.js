@@ -8,7 +8,7 @@ import { lineOf, nearing, trainLen } from './train.js';
 
 const DT = TICK / 1000;
 export const tune = { rush: RUSH, splash: SPLASH };
-const thick = () => FROST.hold[0] + Math.random() * (FROST.hold[1] - FROST.hold[0]); // сколько человек выдержит лёд на речке
+const thick = () => ICE.hold[0] + Math.random() * (ICE.hold[1] - ICE.hold[0]); // сколько человек выдержит лёд
 const any = l => l[Math.random() * l.length | 0];
 const num = v => typeof v === 'number' && Number.isFinite(v);
 
@@ -150,9 +150,9 @@ export class Sim {
   parked(c) { return this.squads.some(q => q.car === c && (q.k === 'fight' || q.k === 'back')); }
   // --- лёд: пруды и речка зимой ---
   // l — список из iceList. crack — насколько лёд треснул (1 — проломился), hit — когда на нём последний раз дрались, back — на каком шаге полынья замёрзнет,
-  // hold — сколько человек держит кусок речки, у пруда его нет: там ломает только драка
+  // hold — сколько человек держит этот лёд, river — кусок речки, а не пруд: он ломается быстрее
   setIce(l) {
-    const { N } = this; this.iceOf = new Int8Array(N * N).fill(-1); this.ice = l.map(q => ({ x: q.x, y: q.y, cells: [], crack: 0, hit: -1e9, back: 0, hold: q.l && thick() }));
+    const { N } = this; this.iceOf = new Int8Array(N * N).fill(-1); this.ice = l.map(q => ({ x: q.x, y: q.y, cells: [], crack: 0, hit: -1e9, back: 0, river: !!q.l, hold: thick() }));
     if (l.length) for (let c = 0; c < N * N; c++) if (this.map.surf[c] === ICE_SURF && this.map.grid[c] === 3) {
       const x = c % N + .5, y = (c / N | 0) + .5; let b = l.findIndex(q => q.pond && shoreK(q.pond, x, y) < 1), d = 1e9;
       if (b < 0) l.forEach((q, i) => { const e = q.l ? nearest(q.l, x, y)[1] : 1e9; if (e < d) { d = e; b = i; } });
@@ -164,10 +164,10 @@ export class Sim {
     if (!this.ice.length) return;
     const crowd = this.ice.map(() => 0), dt = DT * 5; for (const u of this.all('unit')) { const i = u.ghost ? -1 : this.iceAt(u.x, u.y); if (i >= 0) crowd[i] += u.type === 'bobik' ? ICE.car : 1; }
     this.ice.forEach((q, i) => {
-      if (q.back) { if (this.tick >= q.back) { q.back = 0; q.crack = 0; if (q.hold) q.hold = thick(); for (const c of q.cells) this.blocked[c] = 0; } return; }
-      const fight = this.tick - q.hit < ICE.calm / DT, limit = Math.min(fight ? ICE.limit : 1e9, q.hold || 1e9), n = crowd[i];
+      if (q.back) { if (this.tick >= q.back) { q.back = 0; q.crack = 0; q.hold = thick(); for (const c of q.cells) this.blocked[c] = 0; } return; }
+      const fight = this.tick - q.hit < ICE.calm / DT, limit = Math.min(fight ? ICE.limit : 1e9, q.hold), n = crowd[i];
       if (n < limit) { q.crack = Math.max(0, q.crack - dt / ICE.heal); return; }
-      if ((q.crack += dt / (q.hold ? FROST.time : ICE.time) * Math.min(2, n / limit)) >= 1) this.breakIce(q, i);
+      if ((q.crack += dt / (q.river ? FROST.time : ICE.time) * Math.min(2, n / limit)) >= 1) this.breakIce(q, i);
     });
   }
   // Тонут все, кто на льду, и свои, и чужие. Дальше тут вода, пока не замёрзнет
