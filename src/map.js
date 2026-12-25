@@ -426,7 +426,7 @@ function attempt(seed, N, kind, players) {
     avrora: () => {
       const from = int(0, Math.max(0, stream.length - 1));
       for (let k = 0; k < stream.length; k++) {
-        const i = (from + k) % stream.length, p = stream[i], a = stream[i - 8], b = stream[i + 8]; if (!a || !b || Math.hypot(p[0] - C, p[1] - C) < 8) continue;
+        const i = (from + k) % stream.length, p = stream[i], a = stream[i - 8], b = stream[i + 8]; if (!a || !b || Math.hypot(p[0] - C, p[1] - C) < 8 || Math.min(p[0], p[1], N - p[0], N - p[1]) < 7) continue;
         let t = Math.atan2(a[1] - b[1], b[0] - a[0]); if (Math.abs(t) > Math.PI / 2) t -= Math.sign(t) * Math.PI; // одним бортом всегда к игроку
         const dx = Math.cos(t), dy = -Math.sin(t), x = Math.round(p[0] * 2) / 2, y = Math.round(p[1] * 2) / 2;
         const wet = Array.from({ length: 18 }, (_, i) => i / 2 - 4.25).every(u => (Math.abs(u) > 3.5 ? [0] : [-.75, 0, .75]).every(v => { const i = Math.floor(x + dx * u - dy * v), j = Math.floor(y + dy * u + dx * v); return inside(i, j) && grid[j * N + i] === 2; }));
