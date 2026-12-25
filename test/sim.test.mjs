@@ -509,10 +509,12 @@ for (const k of ['guard', 'fizruk', 'fan', 'mechanic', 'loader', 'groom', 'bride
   let s, u; for (let seed = 1; !u; seed++) { s = new Sim({ ...genMap(seed), tram: null }); u = [...s.all('unit')].find(e => e.type === k && !e.post.say && s.map.starts.every(([x, y]) => Math.hypot(x - e.x, y - e.y) > 16)); }
   const v = s.addUnit('gop_worker', 0, ...s.path.nearestFree(u.x + .6, u.y)); v.stun = 1e9; run(s, 3); assert(v.hp < 70, k + ' нападает'); assert(s.fx.some(f => f[1] === 'w' && TALK[k].fight.includes(WORDS[f[3]])), k + ' кричит');
 }
-// лесник: мирных не трогает и бойцы не трогают его; подрались в лесу — гонит всех игроков, пока не выйдут; ушли — снова любуется
+// лесник: сам нападает на тех, кто зашёл в лес, а кто стоит рядом с лесом, того не трогает; подрались в лесу — гонит всех игроков, пока не выйдут; ушли — снова любуется
 {
   const make = () => { for (let seed = 1; ; seed++) { const m = genMap(seed), p = m.posts.find(p => p.k === 'lesnik'); if (!p || m.starts.some(([x, y]) => Math.hypot(x - p.at[0], y - p.at[1]) < 26)) continue; const s = new Sim({ ...m, posts: [p], tram: null, rails: [] }); return [s, [...s.all('unit')][0], p]; } };
-  { const [s, u, p] = make(), v = s.addUnit('gop_melee', 0, ...p.spots[0]); run(s, 40); assert.equal(v.hp, DEF.gop_melee.hp, 'мирных не трогает'); assert.equal(u.hp, DEF.lesnik.hp); assert(p.spots.some(([x, y]) => Math.hypot(x - u.x, y - u.y) < 3), 'гуляет у деревьев'); }
+  { const [s, u, p] = make(), v = s.addUnit('gop_worker', 0, ...s.path.nearestFree(u.x + 3, u.y)); v.stun = 1e9; v.hp = 1e4; run(s, 5); assert(v.hp < 1e4, 'стреляет первым'); assert(s.fx.some(q => q[1] === 'w' && q[2] === u.id && TALK.lesnik.fight.includes(WORDS[q[3]])), 'ругается'); }
+  { const [s, u, p] = make(), [x, y, w, h] = p.box; let c; for (let j = y - 4; j < y + h + 4 && !c; j++) for (const i of [x - 3.5, x + w + 3.5]) if (s.path.free(i, j + .5)) { c = [i, j + .5]; break; } assert(c);
+    const v = s.addUnit('gop_worker', 0, ...c); v.stun = 1e9; run(s, 40); assert.equal(v.hp, DEF.gop_worker.hp, 'рядом с лесом не трогает'); assert.equal(u.hp, DEF.lesnik.hp); assert(p.spots.some(([x, y]) => Math.hypot(x - u.x, y - u.y) < 3), 'гуляет у деревьев'); }
   { const [s, u, p] = make(), a = s.addUnit('gop_worker', 0, ...p.spots[0]), b = s.addUnit('goth_worker', 1, ...p.spots.at(-1)), f = s.addUnit('goth_melee', 1, a.x + 1, a.y); for (const v of [a, b, f]) { v.stun = 1e9; v.hp = 1e4; }
     s.hurt(a, 1, f); assert(s.fx.some(q => q[1] === 'w' && TALK.lesnik.out.includes(WORDS[q[3]])), 'кричит'); assert(s.events.filter(q => q[1].includes('Лесник')).length === 2, 'обоим сказали');
     run(s, 5); assert(1e4 - a.hp > 10 || 1e4 - f.hp > 10 || 1e4 - b.hp > 10, 'стреляет'); const [x, y] = s.path.nearestFree(s.map.starts[0][0] + 1.5, s.map.starts[0][1] + 4); for (const v of [a, b, f]) { v.x = x; v.y = y; } run(s, RANGER.mad + 3); const hp = [a.hp, b.hp, f.hp];

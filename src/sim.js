@@ -766,7 +766,7 @@ export class Sim {
     for (const p of this.woods) {
       if (!(!t.s && this.inArea(p, t, 0)) && !this.inArea(p, by, 0)) continue;
       const now = this.tick, was = p.mad > now, u = p.us[0]; p.mad = now + RANGER.mad / DT;
-      if (was || !this.ents.has(u.id) || u.charmed) continue;
+      if (was || !this.ents.has(u.id) || u.charmed || u.ord?.first) continue; // уже гонит сам
       p.talk = null; u.calm = 0; u.shout = now + 40; this.speak(u, any(TALK.lesnik.out)); if (u.ord?.k === 'move') { u.ord = null; u.path = null; }
       for (const o of this.players) if (!this.out[o] && (o === t.o || o === by.o)) this.say(o, 'Лесник услышал драку и выгоняет всех из леса', ...p.at);
     }
