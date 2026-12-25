@@ -1,5 +1,5 @@
-import { ICE_SURF, WOOD_SURF, BACK, HOMES, MONU, DEF, INCOME, FACTIONS, FX, LOCAL, NONE, buildable, UNIT_CAP, QUEUE_MAX } from './defs.js';
-import { shore } from './shore.js';
+import { FROST, ICE_SURF, WOOD_SURF, BACK, HOMES, MONU, DEF, INCOME, FACTIONS, FX, LOCAL, NONE, buildable, UNIT_CAP, QUEUE_MAX } from './defs.js';
+import { iceList, shore } from './shore.js';
 import { seaAxes } from './water.js';
 import { TEAM_CSS, blinkOn, raided } from './render.js';
 
@@ -36,7 +36,7 @@ export class UI {
     const wood = map.wood && seaAxes(map.wood, map.N); // лес у края — тёмная полоса
     map.grid.forEach((v, i) => im.data.set([...(built[i] ? home : wood && map.surf[i] !== 9 && map.surf[i] !== 13 && wood(i % map.N, i / map.N | 0)[0] < 3 ? SF[WOOD_SURF] : map.surf[i] === 9 ? road : map.sea && SHORE[map.surf[i]] ? SHORE[map.surf[i]] : v !== 1 && SF[map.surf[i]] || pal[v]), 255], i * 4)); x.putImageData(im, 0, 0);
     for (const [t, px, py] of map.props) if (t === 'school') { x.fillStyle = `rgb(${home})`; for (const q of [[0, 0, 3, 9], [8, 0, 3, 9], [3, 3, 5, 3]]) x.fillRect(px + q[0], py + q[1], q[2], q[3]); }
-    this.key = ''; this.akey = null; this.pings = []; this.pkey = '';
+    this.ices = iceList(map, FROST.len); this.key = ''; this.akey = null; this.pings = []; this.pkey = '';
     const f = FACTIONS[this.g.facs[this.g.me]]; $('#cur').textContent = f.cur; $('#curi').src = this.g.r.icons[this.g.facs[this.g.me]];
   }
   clear() { for (const w of this.words.values()) w.e.remove(); this.words.clear(); for (const f of this.floats) f.e.remove(); this.floats = []; for (const e of [...this.tags, ...this.bars]) e.hidden = true; $('#toasts').replaceChildren(); }
@@ -49,7 +49,10 @@ export class UI {
       const x = v.getContext('2d'), im = x.createImageData(map.N, map.N); for (let i = 0; i < r.litK.length; i++) { im.data[i * 4 + 2] = 12; im.data[i * 4 + 3] = (1 - r.litK[i]) * 150; }
       x.putImageData(im, 0, 0); c.drawImage(v, 0, 0, S, S);
     }
-    map.ponds?.forEach((p, i) => { const v = r.iceNow?.[i] || 0; if (v >= 0) return; c.fillStyle = '#1d4254'; c.beginPath(); for (let a = 0; a < 6.28; a += .25) { const q = shore(p, a); c.lineTo(q[0] * k, q[1] * k); } c.fill(); }); // полынья тёмная; о трещинах карта молчит: игрок должен заметить их сам
+    this.ices.forEach((p, i) => { // полынья тёмная; о трещинах карта молчит: игрок должен заметить их сам
+      if (!(r.iceNow?.[i] < 0)) return; c.fillStyle = c.strokeStyle = '#1d4254'; c.beginPath();
+      if (p.pond) { for (let a = 0; a < 6.28; a += .25) { const q = shore(p.pond, a); c.lineTo(q[0] * k, q[1] * k); } c.fill(); } else { c.lineWidth = p.l[p.l.length >> 1][2] * 2 * k; for (const q of p.l) c.lineTo(q[0] * k, q[1] * k); c.stroke(); }
+    });
     if (map.tram) { // рельсы пунктиром, составы красными полосками
       c.strokeStyle = '#2b2624'; c.lineWidth = 3; c.setLineDash([5, 3]); c.beginPath(); for (const [x, y] of map.tram.pts) c.lineTo(x * k, y * k); c.closePath(); c.stroke(); c.setLineDash([]);
       c.strokeStyle = '#ff5a3c'; c.lineWidth = 7;

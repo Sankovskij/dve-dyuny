@@ -3,7 +3,7 @@
 // Втроём и вчетвером заняты и два других угла: вторая пара баз тоже зеркальна. Втроём один угол пустой.
 import { BEACH, coast, seaAxes, seaPlace } from './water.js';
 import { mirror, shoreK } from './shore.js';
-import { ICE, ICE_SURF, WOOD_SURF, EDGE, solid, sideOf, ALWAYS, BACK, BACK_EARLY, BACK_N, BIG, BIG_N, CHIZHIK, HOMES, DEF, DUMP, KINDS, MONU, MONU_N, NPC, ONLY, CHANCE, TRAM, SIZES } from './defs.js';
+import { FROST, ICE, ICE_SURF, WOOD_SURF, EDGE, solid, sideOf, ALWAYS, BACK, BACK_EARLY, BACK_N, BIG, BIG_N, CHIZHIK, HOMES, DEF, DUMP, KINDS, MONU, MONU_N, NPC, ONLY, CHANCE, TRAM, SIZES } from './defs.js';
 
 export function rng(seed) {
   let a = seed >>> 0;
@@ -61,6 +61,7 @@ const near = (l, x, y) => { let b = 1e9; for (const p of l) b = Math.min(b, Math
 //   tram   — кольцо рельсов: pts — точки через равные промежутки (вторая половина — зеркало первой), L — длина, stops — остановки на первой половине
 //   posts  — места местных (полиция, рабочие, бабки), нужны только симуляции: по сети не идут
 //   res    — свалки [x, y, запас], первые две — домашние; starts — углы стартовых зданий
+//   Зимой water — речка подо льдом, клетки у неё как у пруда: grid 3, surf ICE_SURF; на куски её режет pieces в shore.js
 //   ponds  — ледяные пруды зимней карты, форма берега описана в shore.js; клетки льда: grid 3, surf ICE_SURF
 //   kind   — вид карты из KINDS; rails — железная дорога, отрезки от края до края; по ним ездит поезд
 //   gates  — шлагбаумы на переездах [x, y, поворот, длина стрелы, номер пути]: стоят, где столбик, стрела тянется поперёк дороги
@@ -140,7 +141,8 @@ function attempt(seed, N, kind, players) {
   const allRoads = roads.flat();
 
   // --- трамвайное кольцо вокруг центра: каждый раз своей формы, базы обходит стороной ---
-  const trams = kind === 'river' || kind === 'prom' && R() < .6 ? 0 : pick(TRAM.count), loop = trams && (() => {
+  const frozen = kind === 'winter' && R() < FROST.chance; // зимой речка бывает подо льдом: по ней ходят
+  const trams = kind === 'river' || frozen || kind === 'prom' && R() < .6 ? 0 : pick(TRAM.count), loop = trams && (() => {
     for (let t = 0; t < 40; t++) {
       const half = [], a0 = R() * Math.PI / 4;
       for (let k = 0; k < 4; k++) {
@@ -177,7 +179,7 @@ function attempt(seed, N, kind, players) {
   // --- речка: течёт поперёк, между игроками. Там, где её пересекают дороги, получаются мосты, ещё два моста пешеходные ---
   const water = []; // мазки воды
   const banks = [], stream = []; // концы пешеходных мостов; середина речки по точкам, на одной половине карты
-  if (kind === 'river') {
+  if (kind === 'river' || frozen) {
     const D = Math.hypot(Z[0] - A[0], Z[1] - A[1]), dx = many ? vert ? 0 : 1 : (Z[0] - A[0]) / D, dy = many ? vert ? -1 : 0 : (Z[1] - A[1]) / D; let half = null, course; // углы заняты все — течёт поперёк главной дороги, между парами баз
     for (let t = 0; t < 60 && !half; t++) {
       const p = [[C, C]]; for (let k = 1; k <= 5; k++) { const r = k * C * .31, w = rnd(-7, 7) * K * (k > 1 ? 1 : .4); p.push([C - dy * r + dx * w, C + dx * r + dy * w]); }
@@ -190,7 +192,7 @@ function attempt(seed, N, kind, players) {
     const riv = new Uint8Array(N * N), wet = (x, y) => inside(x, y) && riv[y * N + x];
     const flow = course.map(([x, y], i) => [x, y, 1.9 + nz(i / 9, 4) * .9]); water.push(flow, flow.map(([x, y, r]) => [N - x, N - y, r]));
     for (const [x, y, r] of flow) disc(riv, x, y, r, 1);
-    for (let c = 0; c < N * N; c++) if (riv[c] && !grid[c]) { grid[c] = 2; surf[c] = 12; }
+    for (let c = 0; c < N * N; c++) if (riv[c] && !grid[c]) { grid[c] = frozen ? 3 : 2; surf[c] = frozen ? ICE_SURF : 12; }
     const from = int(0, half.length - 1); // перебираем всю речку, начиная со случайного места
     for (let k = 0; k < half.length * 2 && !banks.length; k++) {
       const i = (from + k) % half.length, gap = k < half.length ? 8 : 5, p = half[i], q = half[Math.min(half.length - 1, i + 4)], o = half[i - 4]; if (!p || !o) continue;
@@ -203,7 +205,7 @@ function attempt(seed, N, kind, players) {
     }
     if (!banks.length) return null;
     // разводной мост: две половины на берегах, крылья подняты, пройти по нему нельзя
-    if (R() < .7) for (let k = 0, done = false; k < half.length && !done; k++) {
+    if (!frozen && R() < .7) for (let k = 0, done = false; k < half.length && !done; k++) {
       const i = (from + 17 + k) % half.length, p = half[i], q = half[Math.min(half.length - 1, i + 4)], o = half[i - 4]; if (!o) continue;
       const hor = Math.abs(q[0] - o[0]) > Math.abs(q[1] - o[1]), a = Math.floor(hor ? p[0] : p[1]) - 1, m = Math.floor(hor ? p[1] : p[0]), cols = [a, a + 1, a + 2], at = (i, j) => hor ? [i, j] : [j, i], row = b => cols.some(i => wet(...at(i, b)));
       if (Math.min(p[0], p[1], N - p[0], N - p[1]) < 9 || Math.hypot(p[0] - C, p[1] - C) < 9 || away(...p) < 15 || near(allRoads, ...p) < 7 || near(banks, ...p) < 9) continue;
@@ -217,7 +219,7 @@ function attempt(seed, N, kind, players) {
 
   // --- железная дорога от края до края: переезды. Только там, где нет трамвая. Вагоны на путях не стоят: там ездит поезд ---
   const rails = [], gates = [];
-  if (!loop && !['river', 'sea'].includes(kind) && R() < .85) for (let t = 0; t < 30 && !rails.length; t++) {
+  if (!loop && !frozen && !['river', 'sea'].includes(kind) && R() < .85) for (let t = 0; t < 30 && !rails.length; t++) {
     const q = int(big(21), Math.min(big(33), C - 4)), at = (a, b) => vert ? [a, b] : [b, a], cell = (a, b) => { const [x, y] = at(a, b); return y * N + x; }, L = [...Array(N).keys()];
     if (L.some(a => away(...at(a + .5, q)) < 10) || L.filter(a => surf[cell(a, q)] === 9).length > 18) continue;
     // Каждой дороге через пути — два шлагбаума, с обеих сторон. Столбик на обочине, стрела через всю дорогу. Не помещаются — ищем другое место для путей
@@ -556,7 +558,9 @@ function attempt(seed, N, kind, players) {
       spare.add(res.at(q === B ? -1 : -2));
     }
   } else if (!findRes(DUMP.side, 6, (x, y) => Math.hypot(x - C, y - C) > big(20) && away(x, y) > big(25) && fair(x, y) > .7)) return null;
-  for (let k = SIZES.find(s => sideOf(s.N, players) === N)?.extra || 0; k--;) findRes(DUMP.side, 6, (x, y) => away(x, y) > 23 && fair(x, y) > .5);
+  const extra = SIZES.find(s => sideOf(s.N, players) === N)?.extra || 0; let plus = 0;
+  for (let k = extra; k--;) plus += findRes(DUMP.side, 6, (x, y) => away(x, y) > 23 && fair(x, y) > .5);
+  if (extra && !plus) return null; // на большой карте свалок должно быть больше, чем на маленькой
   if (players === 3) { const l = res.filter(r => !spare.has(r)); res.length = 0; res.push(...l); }
   if (R() < .5) findRes(DUMP.side, 6, (x, y) => away(x, y) > 23 && fair(x, y) > .62);
 
@@ -661,7 +665,7 @@ function attempt(seed, N, kind, players) {
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const [u, t] = uv(x + .5, y + .5), c = y * N + x; if (u < BEACH && !surf[c]) surf[c] = u < coast(sea, t) ? 12 : 14; }
   }
 
-  // Всё важное должно быть достижимо пешком, и когда лёд на пруду проломлен
+  // Всё важное должно быть достижимо пешком, и когда весь лёд проломлен
   const starts = [S, [N - 3 - S[0], N - 3 - S[1]]]; if (many) starts.push(S2); if (players > 3) starts.push([N - 3 - S2[0], N - 3 - S2[1]]);
   const seen = new Uint8Array(N * N), q = [(S[1] + 1) * N + S[0] + 1]; seen[q[0]] = 1;
   while (q.length) { const c = q.pop(); for (const d of [1, -1, N, -N]) if (!solid(grid[c + d]) && surf[c + d] !== ICE_SURF && !seen[c + d]) { seen[c + d] = 1; q.push(c + d); } }
