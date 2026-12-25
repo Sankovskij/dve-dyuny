@@ -277,6 +277,12 @@ for (const k of ['builder', 'cop']) {
 // бар: пьяный сам не лезет; ударили — из двери выходят четверо друзей, потом уходят обратно; перебили всех — бар долго пуст
 if (part('local')) {
   const maps = []; for (let seed = 1; maps.length < 10; seed++) { const m = genMap(seed); if (m.posts.some(p => p.door)) maps.push({ ...m, posts: m.posts.filter(p => p.door), tram: null }); }
+  // вокруг бара можно пройти: по три свободные клетки со всех сторон, не считая его же ящиков и катушек
+  let bars = 0; for (const [N, n] of [[80, 2], [100, 2], [110, 4]]) for (const kind in KINDS) for (let seed = 1; seed <= 12; seed++) {
+    const m = genMap(seed, N, kind, n), own = new Set(m.props.filter(p => p[0] === 'crates' || p[0] === 'spool').map(p => p[1] + ',' + p[2]));
+    for (const [t, x, y, w, h] of m.props) if (t === 'pub') { bars++; for (let j = y - 3; j < y + h + 3; j++) for (let i = x - 3; i < x + w + 3; i++) if (i < x || j < y || i >= x + w || j >= y + h) assert(own.has(i + ',' + j) || !solid(m.grid[j * m.N + i]), `у бара тесно: ${kind}, ${N}, карта ${seed}, клетка ${i},${j}`); }
+  }
+  assert(bars > 150, 'баров мало: ' + bars);
   const pals = s => [...s.all('unit')].filter(u => PUB.crew.includes(u.type)), until = (s, sec, ok) => { for (let i = 0; i < sec * 20 && !ok(); i++) s.step(); return ok(); };
   for (const m of maps) {
     const bars = m.props.filter(p => p[0] === 'pub'); assert.equal(bars.length, 2); assert.equal(m.posts.length, 2, 'пьяный у каждого бара, карта ' + m.seed);
