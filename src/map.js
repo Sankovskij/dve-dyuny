@@ -82,7 +82,7 @@ function attempt(seed, N, kind, players) {
   const grid = new Uint8Array(N * N), surf = new Uint8Array(N * N);
   const keep = new Uint8Array(N * N); // здесь нельзя ставить предметы
   const used = new Uint8Array(N * N); // здесь уже есть двор, стоянка и т. п.
-  const posts = [], sites = [], gardens = [], churches = [], crowd = []; // стройки [x, y, ширина, высота, куда смотреть] и огороды [x, y]
+  const posts = [], sites = [], gardens = [], churches = [], pubs = [], crowd = []; // стройки [x, y, ширина, высота, куда смотреть] и огороды [x, y]
   const props = [], res = [], roads = [], tracks = [];
   const int = (a, b) => a + Math.floor(R() * (b - a + 1)), rnd = (a, b) => a + R() * (b - a), pick = a => a[int(0, a.length - 1)];
   const inside = (x, y) => x >= 0 && y >= 0 && x < N && y < N;
@@ -375,6 +375,12 @@ function attempt(seed, N, kind, players) {
     ruin: () => place(8, 7, (x, y) => { area(surf, x, y, 8, 7, 8, lawn); add('ruin', x + 1, y + 1, 6, 4); if (R() < .6) add('tyres', x, y + 6, 1, 1, 0, P); add('bush', x + 7, y + 5, 1, 1, 0, P); add('bare', x + 7, y); }),
     brutal: () => place(8, 8, (x, y) => { area(surf, x, y + 5, 8, 3, 7, lawn); add('brutal', x + 1, y, 6, 5); for (const i of [0, 7]) add('lamp', x + i, y + 6, 1, 1, 0, P); }),
     hotel: () => place(8, 8, (x, y) => { area(surf, x, y + 6, 8, 2, 1, lawn); add('hotel', x + 1, y, 6, 6); add('car', x + 1, y + 7, 2, 1); add('lamp', x + 7, y + 6, 1, 1, 0, P); }),
+    // бар «Бабьи слёзы»: сарай 5×2 посередине, двор спереди и сзади одинаковый — зеркальная копия тоже смотрит дверью на игрока
+    pub: () => place(7, 8, (x, y) => {
+      area(surf, x, y, 7, 8, 8, lawn); add('pub', x + 1, y + 3, 5, 2); pubs.push([x, y]); area(keep, x + 2, y + 5, 2, 2, 1); area(keep, x + 2, y + 1, 2, 2, 1); // перед дверью пусто
+      for (const [i, j] of [[5, 5], [1, 2]]) add('bench', x + i, y + j, 1, 1, 0, P); // вторая точка каждой пары достаётся двору зеркального бара
+      for (const [i, j] of [[6, 6], [0, 1]]) add('spool', x + i, y + j); add('crates', x + 6, y + 3); add('bin', x + 1, y + 5, 1, 1, 0, P); add('bush', x, y + 7, 1, 1, 0, P);
+    }),
     // ремонт водопровода: раскопанная траншея с трубой
     trench: () => place(8, 4, (x, y) => {
       area(surf, x, y, 8, 4, 8, lawn); add('trench', x + 1, y + 1, 4, 2); add('digger', x + 5, y + 1, 3, 2);
@@ -525,6 +531,9 @@ function attempt(seed, N, kind, players) {
     const spots = cells(...box); if (!spots.length) continue;
     const [x, y, w, h] = box;
     posts.push({ k, mix, n, say, spots, at, box }); posts.push({ k, mix, n, say, spots: back(spots), at: back([at])[0], box: [N - x - w, N - y - h, w, h] });
+  }
+  for (const [x, y] of pubs) for (const [a, b] of [[x, y], [N - x - 7, N - y - 8]]) { // пьяный гуляет перед входом, door — откуда выходят друзья
+    const box = [a, b + 5, 7, 3], spots = cells(...box); if (spots.length) posts.push({ k: 'drunk', n: 1, spots, at: [a + 3, b + 6.5], box, door: [a + 2.95, b + 5.4] });
   }
   const short = l => l.map(p => p.map(n => +n.toFixed(2)));
   return { N, seed, kind, rails, grid, surf, props, posts, res, starts, roads: roads.map(short), tram: !loop ? null : { n: trams, pts: short(loop.pts), L: +loop.L.toFixed(3), stops: loop.stops.map(s => +s.toFixed(2)) }, tracks: tracks.map(short) };
