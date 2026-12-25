@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { Batch, makeMaterial, makeSign, MODELS, STELA, WORLD } from './models.js';
+import { Batch, makeMaterial, makeSign, MODELS, WORLD } from './models.js';
+import { STELA } from './sights3.js';
 import { phone, pose } from './poses.js';
 import { DEF, TYPES, FACS, FX, CARDS, SIGHT, STORM, MAX_PLAYERS, NONE } from './defs.js';
 import { noise2, rng } from './map.js';
