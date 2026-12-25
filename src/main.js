@@ -7,7 +7,8 @@ import { BONUS, DEF, FACS, FACTIONS, INCOME, KINDS, MAX_PLAYERS, NONE, SIZES, TI
 import { NAME_MAX, anyName, cleanName, distinct, nameFor } from './names.js';
 import { TEAM_CSS } from './render.js';
 import { Sound } from './audio.js';
-import { HostLink, GuestLink, cleanCode } from './net.js';
+import { HostLink, GuestLink, VERSION, cleanCode } from './net.js';
+import { report, reportOf, watchErrors } from './errors.js';
 
 const $ = s => document.querySelector(s);
 const anyFac = () => FACS[Math.floor(Math.random() * 3)], newMap = (size, kind, players = 2) => genMap((Math.random() * 1e9) | 0, sideOf(size, players), kind, players); // kind не задан — вид карты случайный
@@ -64,6 +65,7 @@ class Game {
       else if (!s) return;
       else if (m.k === 'c') { if (this.begun && !this.paused) this.sim.command(i, m.d); }
       else if (m.k === 'u') { if (!this.begun) { this.dress(s, m); this.sendRoom(); } }
+      else if (m.k === 'err') reportOf(s.n, m.t);
       else if (m.k === 'again' && this.begun && this.sim.over >= 0) this.gather();
     };
     link.on.lost = l => {
@@ -413,8 +415,10 @@ function lobbyError(m) { pending?.close(); pending = null; const g = window.game
 function boot() {
   let g;
   try { g = window.game = new Game(); }
-  catch (e) { console.error(e); show('start'); err.textContent = 'Не удалось включить 3D-графику. Обновите браузер или откройте игру в Chrome или Edge.'; err.hidden = false; for (const b of document.querySelectorAll('#lobby button')) b.disabled = true; return; }
+  catch (e) { console.error(e); report(e); show('start'); err.textContent = 'Не удалось включить 3D-графику. Обновите браузер или откройте игру в Chrome или Edge.'; err.hidden = false; for (const b of document.querySelectorAll('#lobby button')) b.disabled = true; return; }
   settings(g.snd);
+  const role = { lobby: 'меню', host: 'создатель', guest: 'гость', solo: 'тренировка' };
+  watchErrors(() => `Версия ${VERSION}, ${role[g.mode]}, карта ${g.map?.kind} ${g.map?.N} № ${g.map?.seed}, шаг ${g.view?.tick || 0}\n${navigator.userAgent}`, t => { if (g.link instanceof GuestLink) g.link.send({ k: 'err', t }); });
   const web = /^https?:$/.test(location.protocol), say = (b, t) => { const was = b.dataset.t ||= b.textContent; b.textContent = t; setTimeout(() => { b.textContent = was; }, 1800); };
   // --- комната ---
   let solo = false;
