@@ -341,8 +341,8 @@ export class Sim {
       case 'rally': {
         const b = own(c.t);
         if (b?.kind === 'building' && DEF[b.type].trains.length && px !== null && py !== null) {
-          const f = this.ents.get(c.f);
-          b.rally = { x: px, y: py, f: this.isFood(f, o) ? f.id : 0 };
+          const f = this.ents.get(c.f), house = f?.kind === 'building' && f.o === o; // у своего здания флажок ставим к углу: внутри стен его не видно
+          b.rally = { x: house ? f.x + f.s + .3 : px, y: house ? f.y + f.s + .3 : py, f: house || this.isFood(f, o) ? f.id : 0 };
         }
       }
     }
@@ -544,7 +544,37 @@ export class Sim {
     if (b.tp < DEF[b.q[0]].time) return;
     b.tp = 0;
     const u = this.spawn(b.q.shift(), b);
-    if (b.rally && !(b.rally.f && this.orderGather(u, b.rally.f))) this.moveGroup([u], b.rally.x, b.rally.y);
+    if (b.rally) this.muster(u, b.rally);
+  }
+  // Новичок идёт к точке сбора: рабочий сразу добывает или достраивает, остальные встают вокруг своего здания
+  muster(u, { x, y, f }) {
+    if (f && this.orderGather(u, f)) return;
+    const b = this.ents.get(f);
+    if (b?.kind !== 'building') return this.moveGroup([u], x, y);
+    if (u.role === 'worker' && b.prog < 1) return this.sendBuilders([u], b);
+    const p = this.spotBy(u, b);
+    if (p) { u.ord = { k: 'move', x: p[0], y: p[1] }; u.path = null; } else this.moveGroup([u], x, y);
+  }
+  // Свободное место у стен здания, подальше от тех, кто уже стоит или идёт туда. Дороги, рельсы и очередь к окошку не занимаем.
+  spotBy(u, b) {
+    const busy = [];
+    for (const w of this.all('unit')) if (w !== u && w.o === u.o && w.ord?.k !== 'gather') busy.push(w.ord?.k === 'move' ? [w.ord.x, w.ord.y] : [w.x, w.y]);
+    for (let r = 1; r <= 5; r++) {
+      const l = [];
+      for (let j = -r; j < b.s + r; j++) for (let i = -r; i < b.s + r; i++) {
+        if (Math.max(-i, -j, i - b.s + 1, j - b.s + 1) !== r) continue;
+        const x = b.x + i + .5, y = b.y + j + .5, c = (b.y + j) * this.N + b.x + i;
+        if (!this.path.free(x, y) || this.rail[c] || this.map.grid[c] === 3 || b.role === 'eco' && r === 1 && j === b.s) continue;
+        const room = Math.min(4, ...busy.map(q => Math.hypot(q[0] - x, q[1] - y)));
+        if (room >= 1.3) l.push([x, y, room, Math.hypot(u.x - x, u.y - y)]);
+      }
+      l.sort((p, q) => q[2] - p[2] || p[3] - q[3]);
+      for (const [x, y] of l.slice(0, 6)) { // за глухим забором места не берём: туда не дойти
+        const e = this.path.find(u.x, u.y, x | 0, y | 0, x | 0, y | 0, 0).at(-1);
+        if (e && Math.hypot(e[0] - x, e[1] - y) < .1) return [x, y];
+      }
+    }
+    return null;
   }
   // --- дошик ---
   bonusSpot() {
