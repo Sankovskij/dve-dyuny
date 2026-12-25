@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Batch, makeMaterial, makeSign, MODELS, WORLD } from './models.js';
 import { phone, pose } from './poses.js';
-import { DEF, TYPES, FACS, FX, CARDS, SIGHT, MAX_PLAYERS, NONE } from './defs.js';
+import { DEF, TYPES, FACS, FX, CARDS, SIGHT, STORM, MAX_PLAYERS, NONE } from './defs.js';
 import { noise2, rng } from './map.js';
 import { look } from './fog.js';
 import { Haze } from './haze.js';
@@ -243,9 +243,9 @@ export class Renderer {
     // Подвижные объекты
     this.b = {};
     for (const t of TYPES) sc.add((this.b[t] = new Batch(t, DEF[t].kind === 'unit' ? 260 : t === 'dump' ? 24 : 164, this.mat, true, DEF[t].kind === 'building')).obj);
-    for (const [t, n] of [['gop_carry', 210], ['goth_carry', 210], ['alco_carry', 210], ['scaffold', 80], ['spark', 300], ['brick', 80], ['card', 80], ['flask', 80], ['orb', 40], ['bullet', 60], ['dot', 400], ['tram', 4]]) sc.add((this.b[t] = new Batch(t, n, this.mat)).obj);
+    for (const [t, n] of [['gop_carry', 210], ['goth_carry', 210], ['alco_carry', 210], ['scaffold', 80], ['spark', 300], ['brick', 80], ['card', 80], ['flask', 80], ['orb', 40], ['meteor', 60], ['bullet', 60], ['dot', 400], ['tram', 4]]) sc.add((this.b[t] = new Batch(t, n, this.mat)).obj);
     for (const k in this.b) if (this.b[k].sign) veiled(this.b[k].sign.material);
-    this.dead = []; this.shots = []; this.sirens = []; this.flashes = new Map(); this.ordered = 0;
+    this.dead = []; this.shots = []; this.sky = []; this.sirens = []; this.flashes = new Map(); this.ordered = 0;
 
     const flat = (g, m, n, ord) => { const q = new THREE.InstancedMesh(g, m, n); q.frustumCulled = false; q.renderOrder = ord; q.count = 0; q.setColorAt(0, c.set(0xffffff)); sc.add(q); return q; };
     const disc = new THREE.CircleGeometry(.44, 18); disc.rotateX(-Math.PI / 2);
@@ -293,6 +293,7 @@ export class Renderer {
   effect(f, ents) {
     if (f[1] === 'h') { this.puff(f[2], .9, f[3], 5, 1.4, 0xfff2b0); const i = this.cars.findIndex(q => Math.hypot(q[0] - f[2], q[1] - f[3]) < 2.6); if (i >= 0) this.alarm(i); } // подрались у машины — она орёт
     else if (f[1] === 'z') { this.puff(f[2], .8, f[3], 14, 1.5, 0xc08aff); this.onLoot?.(f[2], f[3], f[4], f[5]); }
+    else if (f[1] === 'k') this.sky.push({ x: f[2], y: f[3], d: f[4] * .05, t: 0, r: Math.random() * 6 });
     else if (f[1] === 'm') this.puff(f[2], .8, f[3], 16, 1.6, 0x6fb4ff);
     else if (f[1] === 'w') this.onWord?.(f[2], f[3]);
     else if (f[1] === 'b') { this.puff(f[2], .5, f[3], 22, 1.8, 0xffd24a); this.onBonus?.(f[2], f[3], f[4]); }
@@ -576,6 +577,12 @@ export class Renderer {
       B[q.kind].add(x, h, y, q.kind === 'card' ? t * 16 : q.kind === 'bullet' ? Math.atan2(q.x1 - q.x0, q.y1 - q.y0) : q.r, 1.2, q.card >= 0 ? CARD_COL[q.card] : null, null, 1.2, q.kind === 'card' ? .3 : q.kind === 'bullet' ? 0 : t * 13);
       if (q.kind === 'orb') this.puff(x, h, y, 1, .25, 0xffe27a);
       if (q.kind === 'card' && Math.random() < .5) this.puff(x, h, y, 1, .2, CARD_COL[q.card].getHex());
+    }
+    // огненный дождь: на земле сжимается круг, в него сверху и наискосок летит камень
+    this.sky = this.sky.filter(q => (q.t += dt) < q.d || (this.puff(q.x, .3, q.y, 16, 3, 0xff8a2c), this.puff(q.x, .3, q.y, 8, 1.6, 0x5a4a42), false));
+    for (const q of this.sky) {
+      const k = q.t / q.d, h = (1 - k) * 15; ring(q.x, q.y, STORM.splash, 0xff3a1e); ring(q.x, q.y, STORM.splash * (1 - k), 0xffb02e);
+      const x = q.x - h * .35, z = q.y - h * .2; B.meteor.add(x, h + .2, z, q.r, 1.3, null, null, 1.3, t * 9); this.puff(x, h + .3, z, 1, .5, Math.random() < .6 ? 0xff9a2c : 0xffd25a);
     }
     for (const [m, n] of [[this.rings, rn], [this.pulse, pn], [this.discs, dn], [this.hpB, hn], [this.hpF, hn]]) { m.count = n; m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true; }
     for (const k in B) B[k].end();

@@ -141,6 +141,7 @@ export class Sound {
     for (const f of fx) {
       if (f[1] === 'h') { let b = null, bd = 2.2; for (const e of list) if (e.kind === 'unit' && e.st === 4) { const d = Math.hypot(e.x - f[2], e.y - f[3]); if (d < bd && DEF[e.type].range < 2) { bd = d; b = e; } } this.play('fx.' + (HIT[b?.type] || 'punch'), { x: f[2], y: f[3] }); }
       else if (f[1] === 's') { const type = TYPES[f[2]]; this.play('fx.' + (THROW[type] || 'throw'), { x: f[5], y: f[6], vol: .7 }); const l = LAND[type]; if (l) setTimeout(() => this.play('fx.' + l, { x: f[5], y: f[6] }), f[7] * 50); }
+      else if (f[1] === 'k') setTimeout(() => this.play('fx.brick', { x: f[2], y: f[3] }), f[4] * 50); // камень с неба
       else if (f[1] === 'm') this.play('fx.magic', { x: f[2], y: f[3] });
       else if (f[1] === 'b' && f[4] === me) this.play('fx.doshik');
       else if (f[1] === 'e' && f[4] === me) this.play('fx.income', { x: f[2], y: f[3], vol: .5 });
