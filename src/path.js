@@ -1,4 +1,5 @@
 // A* по клеткам и сглаживание пути.
+import { WOOD_SURF } from './defs.js';
 export class Pather {
   // slow — клетки, которые лучше обойти (рельсы)
   constructor(N, blocked, slow = new Uint8Array(N * N)) {
@@ -96,12 +97,12 @@ export class Pather {
 }
 // Путь для машины: по дороге охотнее, чем по траве, и подальше от стен. slow пересчитывает survey перед каждой поездкой, потому что здания появляются и исчезают.
 export class Driver extends Pather {
-  survey(grid, rail, ice) { // ice — номер пруда в клетке или -1: на лёд заезжаем, только если иначе никак
+  survey(grid, rail, ice, surf) { // surf — чтобы не ехать сквозь деревья лесопарка, ice — номер пруда в клетке или -1: на лёд заезжаем, только если иначе никак
     const { N, blocked } = this;
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
       const c = y * N + x; let wall = false;
       for (let j = -1; j <= 1 && !wall; j++) for (let i = -1; i <= 1; i++) if (x + i >= 0 && y + j >= 0 && x + i < N && y + j < N && blocked[c + j * N + i]) { wall = true; break; }
-      this.slow[c] = (grid[c] === 3 ? 0 : 1) + (wall ? 3 : 0) + (rail[c] && grid[c] !== 3 ? 2 : 0) + (ice?.[c] >= 0 ? 30 : 0);
+      this.slow[c] = (grid[c] === 3 ? 0 : 1) + (wall ? 3 : 0) + (rail[c] && grid[c] !== 3 ? 2 : 0) + (ice?.[c] >= 0 || surf?.[c] === WOOD_SURF ? 30 : 0);
     }
   }
   // срезать можно, только если по пути не станет хуже

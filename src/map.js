@@ -3,7 +3,7 @@
 // Втроём и вчетвером заняты и два других угла: вторая пара баз тоже зеркальна. Втроём один угол пустой.
 import { BEACH, coast, seaAxes, seaPlace } from './water.js';
 import { mirror, shoreK } from './shore.js';
-import { ICE, ICE_SURF, solid, sideOf, ALWAYS, BACK, BACK_EARLY, BACK_N, BIG, BIG_N, CHIZHIK, HOMES, DEF, DUMP, KINDS, MONU, MONU_N, NPC, ONLY, CHANCE, TRAM, SIZES } from './defs.js';
+import { ICE, ICE_SURF, WOOD_SURF, EDGE, solid, sideOf, ALWAYS, BACK, BACK_EARLY, BACK_N, BIG, BIG_N, CHIZHIK, HOMES, DEF, DUMP, KINDS, MONU, MONU_N, NPC, ONLY, CHANCE, TRAM, SIZES } from './defs.js';
 
 export function rng(seed) {
   let a = seed >>> 0;
@@ -53,8 +53,9 @@ const near = (l, x, y) => { let b = 1e9; for (const p of l) b = Math.min(b, Math
 
 // Что возвращает genMap:
 //   grid   — проходимость клеток, см. defs.js
-//   surf   — покрытие, только для вида: 0 трава, 1 асфальт, 2 дорожка, 3 грядка, 4 песок, 5 и 6 стоянка (разметка | и —), 7 плитка, 8 раскопанная земля, 9 дорога, 12 вода, 14 пляж, 15 лёд
+//   surf   — покрытие, только для вида: 0 трава, 1 асфальт, 2 дорожка, 3 грядка, 4 песок, 5 и 6 стоянка (разметка | и —), 7 плитка, 8 раскопанная земля, 9 дорога, 12 вода, 14 пляж, 15 лёд, 16 лесопарк
 //   water  — мазки воды, sea — море или null, см. water.js: по ним рисуется гладкий берег
+//   wood   — с какой стороны карты лес: { side, p }, как у моря
 //   roads, tracks — кривые дорог и тропинок [[x, y], …], только для вида
 //   props  — предметы [тип, x, y, ширина, высота, поворот в четвертях оборота]
 //   tram   — кольцо рельсов: pts — точки через равные промежутки (вторая половина — зеркало первой), L — длина, stops — остановки на первой половине
@@ -86,7 +87,7 @@ function attempt(seed, N, kind, players) {
   const grid = new Uint8Array(N * N), surf = new Uint8Array(N * N);
   const keep = new Uint8Array(N * N); // здесь нельзя ставить предметы
   const used = new Uint8Array(N * N); // здесь уже есть двор, стоянка и т. п.
-  const posts = [], sites = [], gardens = [], churches = [], pubs = [], crowd = []; // стройки [x, y, ширина, высота, куда смотреть] и огороды [x, y]
+  const posts = [], sites = [], gardens = [], churches = [], pubs = [], woods = [], crowd = []; // стройки [x, y, ширина, высота, куда смотреть] и огороды [x, y]
   const props = [], res = [], roads = [], tracks = [], ponds = [];
   const int = (a, b) => a + Math.floor(R() * (b - a + 1)), rnd = (a, b) => a + R() * (b - a), pick = a => a[int(0, a.length - 1)];
   const inside = (x, y) => x >= 0 && y >= 0 && x < N && y < N;
@@ -276,11 +277,15 @@ function attempt(seed, N, kind, players) {
     area(used, ...strip, 1); area(keep, ...strip, 1); // больше здесь ничего не ставим
   }
 
+  // --- лес вдоль одного из краёв карты: здесь только выбираем сторону. Место (belt) бережём и деревья сажаем после всего важного, перед жилыми домами ---
+  const wr = rng(seed + 311), wood = { side: ['l', 'r', 't'].filter(s => !sea || (s === 't') !== (sea.side === 't'))[wr() * (sea?.side === 't' ? 2 : sea ? 1 : 3) | 0], p: [0, 0] }, glade = seaPlace(wood, N), belt = new Uint8Array(N * N);
+  const [bx, by, bw, bh] = (() => { const [a, b] = glade(0, 0), [c, d] = glade(EDGE, N); return [Math.min(a, c), Math.min(b, d), Math.abs(a - c), Math.abs(b - d)]; })();
+
   // --- кварталы: ищем свободный прямоугольник и строим в нём ---
   const fits = (x, y, w, h) => {
     if (x < 3 || y < 3 || x + w > N - 3 || y + h > N - 3) return false;
     if (Math.abs(N - x - w - x) < w + 1 && Math.abs(N - y - h - y) < h + 1) return false;
-    for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) { const c = j * N + i; if (grid[c] || keep[c] || used[c]) return false; }
+    for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) { const c = j * N + i; if (grid[c] || keep[c] || used[c] || belt[c]) return false; }
     return true;
   };
   // air — сколько клеток слева и справа (сверху и снизу на одну меньше) должно остаться без препятствий: дороги и дворы годятся, дома и деревья нет
@@ -367,6 +372,17 @@ function attempt(seed, N, kind, players) {
       for (const [i, j] of [[0, 0], [13, 0], [0, 10], [13, 10], [12, 11], [1, 11]]) tree(x + i, y + j);
       for (const i of [3, 9]) add('bench', x + i, y + 11, 1, 1, 2, P); add('lamp', x + 6, y + 11, 1, 1, 0, P);
     }, (x, y) => { const d = Math.hypot(x - C, y - C); return d < big(15) ? 99 - d : d; }), // самая середина нужна центральным свалкам
+    // лесопарк: деревья близко, но ходить между ними и сквозь них можно; строить нельзя. Тут живёт лесник
+    les: (w = 13, h = 10) => place(w, h, (x, y) => {
+      const inn = (i, j) => ((i + .5 - x - w / 2) / w * 2) ** 2 + ((j + .5 - y - h / 2) / h * 2) ** 2 < .8 + .4 * nz(i / 2 + 11, j / 2), trees = [];
+      const hx = x + int(2, w - 6), left = hx > x + w / 2 - 1.5; add('storozhka', hx, y + 1, 3, 2); add('pen', hx + (left ? -1 : 3), y + 3, 1, 1, 0, P); add('gribok', x + int(3, w - 4), y + h - 2, 1, 1, 0, P); area(keep, hx, y + 3, 3, 1, 1); // перед дверью просвет
+      for (let k = 0; k < 260; k++) {
+        const i = x + int(0, w - 1), j = y + int(0, h - 1); if (!inn(i, j) || trees.some(t => Math.hypot(t[0] - i - .5, t[1] - j - .5) < 1.4)) continue;
+        if (add(pick(['sosna', 'sosna', 'el', 'el', 'bereza']), i, j, 1, 1, 0, P)) trees.push([i + .5, j + .5]);
+      }
+      for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) if (inn(i, j) && !grid[j * N + i]) { both(grid, i, j, 3); both(surf, i, j, WOOD_SURF); both(keep, i, j, 1); }
+      woods.push([x, y, w, h, trees]);
+    }),
     // теплотрасса: под дугами можно пройти
     pipe: () => { const n = int(2, 4), L = n * 5 + 2, hor = R() < .5; return place(hor ? L : 1, hor ? 1 : L, (x, y) => {
       for (let i = 0; i < L;) { const a = i % 5 === 2, w = a ? 3 : 1; add(a ? 'arch' : 'pipe', hor ? x + i : x, hor ? y : y + i, hor ? w : 1, hor ? 1 : w, hor ? 0 : 1, { pass: a }); i += w; }
@@ -561,20 +577,31 @@ function attempt(seed, N, kind, players) {
   // здания для вида: часть, BACK_EARLY, ставим сейчас, до мест с людьми поменьше, иначе большим места не достанется никогда
   const scenery = [...new Set([...must.back, ...draw(BACK)])]; let backs = 0;
   const build = n => { while (backs < n && scenery.length) if (LOTS[scenery.shift()]()) backs++; };
+  const forest = sizes => sizes.some(q => LOTS.les(...q)), park = forest(N > 80 ? [[13, 10], [11, 8]] : [[11, 8]]); // лесопарк с лесником
   build(BACK_EARLY[N]);
   // дача с бабкой есть всегда, дальше по важности: места с людьми, памятники, здания для вида, жилые дома
   if (!LOTS.dachas() && !LOTS.dachas(1)) return null;
   for (const k of set) if (!ROOM.includes(k)) LOTS[k]();
+  if (!park) forest([[9, 7], [8, 6]]); // не влез большой — хотя бы маленький
   const crews = ['site', 'trench'], more = k => R() < CHANCE[k] && LOTS[k](); crews.forEach(more);
   LOTS.slab() || LOTS.row(); // хотя бы пара жилых домов нужна любой карте, поэтому один ставим раньше остальных зданий
   statues(MONU_N[N]);
   if (!plazas) return null;
   build(BACK_N[N]);
+  area(belt, bx, by, bw, bh, 1);
   LOTS.row();
   for (const k in CHANCE) if (!crews.includes(k)) more(k);
   LOTS.pipe(); LOTS.garages(); if (kind === 'prom') { LOTS.containers(); LOTS.pipe(); }
   for (let k = 0; k < 16 * K * K; k++) LOTS[pick(kind === 'prom' ? ['containers', 'containers', 'tanks', 'garages', 'pipe', 'pipe', 'slab', small, 'parking', 'trench', 'dachas'] : ['slab', 'slab', 'row', 'block', small, 'dachas', 'dachas', 'garages', kind === 'winter' ? 'row' : 'park', 'pipe', 'parking', 'trench'])](); // зимой пруд один, ледяной
   if (R() < CHIZHIK) LOTS.chizhik(); // после прудов: он прячется у воды
+
+  // Лес: полоса сосен и ёлок, дальше чаща (её рисует render.js). У зеркального края на тех же клетках стоят обычные деревья,
+  // поэтому проходимость одинаковая. Стволы не касаются даже углами: между ними всегда можно пройти
+  for (const u of [2, 4]) for (let t = 2 + (u >> 1) % 2; t < N - 2; t += 2) {
+    const [x, y] = glade(u + .5, t + .5).map(Math.floor), c = y * N + x; if (wr() < .24 || used[c] || used[N * N - 1 - c] || surf[c]) continue;
+    if (add(wr() < .5 ? 'sosna' : wr() < .75 ? 'el' : 'bereza', x, y)) props.at(-1)[0] = ['birch', 'poplar', 'apple', 'bare'][wr() * 4 | 0];
+  }
+  area(keep, bx, by, bw, bh, 1);
 
   // --- круг деда на «Запорожце»: по главной дороге туда по своей полосе и обратно ---
   if (R() < DEF.ded.chance) {
@@ -663,6 +690,10 @@ function attempt(seed, N, kind, players) {
     const at = [x + 5, y + 2.5];
     posts.push({ k: 'granny', n: 1, spots, at }, { k: 'granny', n: 1, spots: back(spots), at: back([at])[0] });
   }
+  for (const [x, y, w, h, trees] of woods) { // лесник стоит рядом с деревьями и любуется
+    const spots = cells(x, y, w, h).filter(([i, j]) => surf[(j | 0) * N + (i | 0)] === WOOD_SURF && Math.min(...trees.map(t => Math.hypot(t[0] - i, t[1] - j)).map(d => d || 9)) < 1.5 && !trees.some(t => t[0] === i && t[1] === j)); if (!spots.length) continue;
+    posts.push({ k: 'lesnik', n: 1, spots, trees, at: [x + w / 2, y + h / 2], box: [x, y, w, h] }, { k: 'lesnik', n: 1, spots: back(spots), trees: back(trees), at: [N - x - w / 2, N - y - h / 2], box: [N - x - w, N - y - h, w, h] });
+  }
   for (const [x, y] of churches) { // поп ходит вокруг церкви, и внутри ограды, и снаружи
     const spots = cells(x - 1, y - 1, 11, 11), at = [x + 4.5, y + 4.5]; if (!spots.length) continue;
     posts.push({ k: 'priest', n: 1, spots, at }, { k: 'priest', n: 1, spots: back(spots), at: back([at])[0] });
@@ -676,5 +707,5 @@ function attempt(seed, N, kind, players) {
     const box = [a, b + 5, 7, 3], spots = cells(...box); if (spots.length) posts.push({ k: 'drunk', n: 1, spots, at: [a + 3, b + 6.5], box, door: [a + 2.95, b + 5.4] });
   }
   const short = l => l.map(p => p.map(n => +n.toFixed(2)));
-  return { N, seed, kind, rails, water: water.map(short), sea, ponds, grid, surf, props, posts, res, starts, roads: roads.map(short), tram: !loop ? null : { n: trams, pts: short(loop.pts), L: +loop.L.toFixed(3), stops: loop.stops.map(s => +s.toFixed(2)) }, tracks: tracks.map(short) };
+  return { N, seed, kind, rails, water: water.map(short), sea, wood, ponds, grid, surf, props, posts, res, starts, roads: roads.map(short), tram: !loop ? null : { n: trams, pts: short(loop.pts), L: +loop.L.toFixed(3), stops: loop.stops.map(s => +s.toFixed(2)) }, tracks: tracks.map(short) };
 }

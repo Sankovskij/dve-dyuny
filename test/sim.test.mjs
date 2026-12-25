@@ -4,7 +4,7 @@ import { Sim as Game } from '../src/sim.js';
 import { BEACH, coast, seaAxes } from '../src/water.js';
 import { MODELS } from '../src/models.js';
 import { shoreK } from '../src/shore.js';
-import { ICE, ICE_SURF, AGGRO, BACK, MONU, ONLY, BIG, HOMES, BONUS, DEF, KINDS, STEAL, ROB, STORM, QUEUE_MAX, solid, SIGHT, SIZES, SWAT, GUARD, MATES, PUB, DUMP, FACS, INCOME, sideOf, LOCAL, NONE, NPC, TALK, WORDS } from '../src/defs.js';
+import { RANGER, WOOD_SURF, EDGE, ICE, ICE_SURF, AGGRO, BACK, MONU, ONLY, BIG, HOMES, BONUS, DEF, KINDS, STEAL, ROB, STORM, QUEUE_MAX, solid, SIGHT, SIZES, SWAT, GUARD, MATES, PUB, DUMP, FACS, INCOME, sideOf, LOCAL, NONE, NPC, TALK, WORDS } from '../src/defs.js';
 
 class Sim extends Game { constructor(map, facs, fog) { super(map, facs, fog, 0); } } // без стартовых рабочих: их каждая проверка нанимает сама
 
@@ -33,7 +33,7 @@ if (part('map')) {
 if (part('kinds'))
 // виды карт: каждый складывается, зеркален, проходим; приметные места выпадают вразнобой
 {
-  let lifts = 0; const sides = new Set(), seen = new Set(), sets = new Set(), many = {}, AS = { market: 'stall', gas: 'gaspumps', stadium: 'goal', cemetery: 'grave' };
+  let lifts = 0, parks = 0; const groves = new Set(), sides = new Set(), seen = new Set(), sets = new Set(), many = {}, AS = { market: 'stall', gas: 'gaspumps', stadium: 'goal', cemetery: 'grave' };
   for (let seed = 1; seed <= 60; seed++) { const k = genMap(seed).kind; many[k] = (many[k] || 0) + 1; }
   assert.equal(Object.keys(many).length, Object.keys(KINDS).length, 'без выбора выпадают все виды');
   for (const kind in KINDS) for (let seed = 1; seed <= 30; seed++) {
@@ -51,6 +51,12 @@ if (part('kinds'))
       assert(sand > N * 4); const l = m.props.filter(p => p[0] === 'umbrella'); assert(l.length > 5, 'зонтики есть, карта ' + seed); for (const p of l) assert(uv(p[1] + .5, p[2] + .5)[0] < BEACH);
       sides.add(m.sea.side);
     }
+    { // лес с одной стороны, не там, где море и не напротив него; в полосе есть сосны, а у зеркального края на их месте другие деревья
+      assert(m.wood && m.wood.side !== m.sea?.side && (!m.sea || (m.wood.side === 't') !== (m.sea.side === 't'))); groves.add(m.wood.side);
+      const uv = seaAxes(m.wood, N), l = m.props.filter(p => ['sosna', 'el', 'bereza'].includes(p[0]) && surf[p[2] * N + p[1]] !== WOOD_SURF); assert(l.length >= 8, `лес есть, карта ${seed}: ${l.length}`);
+      for (const p of l) { assert(uv(p[1] + .5, p[2] + .5)[0] < EDGE, 'сосны только у лесного края'); assert.equal(grid[p[2] * N + p[1]], 1); }
+      const les = m.posts.filter(p => p.k === 'lesnik'); assert(les.length === 0 || les.length === 2); if (les.length) parks++; for (const p of les) { assert(p.trees.length > 5); for (const [x, y] of p.trees) assert.equal(grid[(y | 0) * N + (x | 0)], 3, 'сквозь лесопарк можно ходить'); }
+    }
     if (kind === 'river') { // между игроками вода: без мостов не пройти, пешеходных мостов два
       assert(surf.includes(10) && grid.includes(2)); const dry = grid.slice(), q = [], start = m.starts.map(([x, y]) => (y + 1) * N + x + 1);
       for (let i = 0; i < N * N; i++) if (surf[i] === 10) dry[i] = 2;
@@ -63,6 +69,7 @@ if (part('kinds'))
     for (const [, x, y, , , r] of half) { const [i, j] = [[1, 3], [3, 1], [1, -1], [-1, 1]][r % 4]; assert([-1, 0, 1].some(k => grid[(y + j + (i === 1 ? 0 : k)) * N + x + i + (i === 1 ? k : 0)] === 2), 'крыло моста поднято над водой, карта ' + seed); }
     const d = m.posts.find(p => p.k === 'ded'); if (d) for (const [x, y] of d.route) assert(!solid(grid[(y | 0) * N + (x | 0)]), 'деду ничего не мешает, карта ' + seed);
   }
+  assert.equal(groves.size, 3, 'лес бывает с трёх сторон'); assert(parks > 150, 'лесопарк почти на каждой карте: ' + parks);
   assert.equal(sides.size, 3, 'море бывает слева, справа и впереди');
   for (const k of ['lounger', 'palm', 'boat', 'rescue', 'cabin', 'icecream', ...Object.keys({ ...BIG, ...BACK }).map(k => AS[k] || k), ...STATUES, 'chizhik', ...HOMES, 'svechka', 'barak', 'loco', 'crossing', 'shell']) assert(seen.has(k), k + ' встречается');
   let graves = 0; for (let seed = 1; seed <= 40; seed++) { // с кладбища можно выйти в обе стороны
@@ -494,6 +501,16 @@ if (part('fight')) {
 for (const k of ['guard', 'fizruk', 'fan', 'mechanic', 'loader', 'groom', 'bride', 'seller', 'railman']) {
   let s, u; for (let seed = 1; !u; seed++) { s = new Sim({ ...genMap(seed), tram: null }); u = [...s.all('unit')].find(e => e.type === k && s.map.starts.every(([x, y]) => Math.hypot(x - e.x, y - e.y) > 16)); }
   const v = s.addUnit('gop_worker', 0, ...s.path.nearestFree(u.x + .6, u.y)); v.stun = 1e9; run(s, 3); assert(v.hp < 70, k + ' нападает'); assert(s.fx.some(f => f[1] === 'w' && TALK[k].fight.includes(WORDS[f[3]])), k + ' кричит');
+}
+// лесник: мирных не трогает и бойцы не трогают его; подрались в лесу — гонит всех игроков, пока не выйдут; ушли — снова любуется
+{
+  const make = () => { for (let seed = 1; ; seed++) { const m = genMap(seed), p = m.posts.find(p => p.k === 'lesnik'); if (!p || m.starts.some(([x, y]) => Math.hypot(x - p.at[0], y - p.at[1]) < 26)) continue; const s = new Sim({ ...m, posts: [p], tram: null }); return [s, [...s.all('unit')][0], p]; } };
+  { const [s, u, p] = make(), v = s.addUnit('gop_melee', 0, ...p.spots[0]); run(s, 40); assert.equal(v.hp, DEF.gop_melee.hp, 'мирных не трогает'); assert.equal(u.hp, DEF.lesnik.hp); assert(p.spots.some(([x, y]) => Math.hypot(x - u.x, y - u.y) < 3), 'гуляет у деревьев'); }
+  { const [s, u, p] = make(), a = s.addUnit('gop_worker', 0, ...p.spots[0]), b = s.addUnit('goth_worker', 1, ...p.spots.at(-1)), f = s.addUnit('goth_melee', 1, a.x + 1, a.y); for (const v of [a, b, f]) { v.stun = 1e9; v.hp = 1e4; }
+    s.hurt(a, 1, f); assert(s.fx.some(q => q[1] === 'w' && TALK.lesnik.out.includes(WORDS[q[3]])), 'кричит'); assert(s.events.filter(q => q[1].includes('Лесник')).length === 2, 'обоим сказали');
+    run(s, 5); assert(1e4 - a.hp > 10 || 1e4 - f.hp > 10 || 1e4 - b.hp > 10, 'стреляет'); const [x, y] = s.path.nearestFree(p.at[0], p.box[1] + p.box[3] + 12); for (const v of [a, b, f]) { v.x = x; v.y = y; } run(s, RANGER.mad + 3); const hp = [a.hp, b.hp, f.hp];
+    run(s, 10); assert.deepEqual([a.hp, b.hp, f.hp], hp, 'за лесом не гонится'); assert(u.ord?.k !== 'attack'); }
+  { const [s, u] = make(), n = DEF.lesnik.hp, vs = [0, 1, 2, 3].map(i => s.addUnit('gop_melee', 0, ...s.path.nearestFree(u.x + 1 + i % 2, u.y + (i >> 1)))); s.command(0, { c: 'attack', ids: ids(vs), t: u.id }); run(s, 12); assert(!s.ents.has(u.id), 'четверо гопников его бьют: ' + u.hp + ' из ' + n); assert(vs.some(v => s.ents.has(v.id))); }
 }
 // гадалка: крадёт у рабочих, не дерётся, побитая отдаёт украденное
 {

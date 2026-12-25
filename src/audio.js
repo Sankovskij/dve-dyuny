@@ -14,7 +14,7 @@ const FIGHT = new Set(['bat', 'bottle', 'punch', 'brick', 'throw', 'card', 'magi
 // Уведомления игры, у которых есть системный голос
 const SAY = [[/^На вас напали/, 'alarm'], [/^Менты/, 'cops'], [/^Мент (дозвонился|вызвал)|едет бобик/i, 'squad'], [/^На районе появился дошик/, 'bonus'], [/^Дошик ваш/, 'bonus_mine'], [/^Дошик достался/, 'bonus_lost'], [/^Гадалка/, 'thief'], [/^Лёд трещит/, 'ice'],
   [/^Подмога разбита|^Трамвай снёс/, 'squad_beaten'], [/переехал трамвай/, 'tram'], [/выбывает|сдаётся/, 'out'], [/^Здесь строить нельзя|нет места/, 'no_place'], [/^Построек уже|^Очередь заполнена|^Больше .* нельзя/, 'limit'], [/не может дойти|^Некуда нести/, 'stuck']];
-const HIT = { gop_melee: 'bat', alco_melee: 'bottle', pal2: 'bottle' }, THROW = { goth_ranged: 'card', swat: 'shot' }, LAND = { gop_ranged: 'brick', alco_ranged: 'bottle', goth_ranged: 'magic' };
+const HIT = { gop_melee: 'bat', alco_melee: 'bottle', pal2: 'bottle' }, THROW = { goth_ranged: 'card', swat: 'shot', lesnik: 'shot' }, LAND = { gop_ranged: 'brick', alco_ranged: 'bottle', goth_ranged: 'magic' };
 const HORN = { ahead: 17, side: 1.6, gap: 6 }; // за сколько клеток до человека звонит трамвай (едет 6 клеток в секунду), как далеко человек от рельсов, секунд между звонками
 const pickOne = (l, last) => l.length < 2 ? l[0] : (l = l.filter(x => x !== last))[Math.random() * l.length | 0];
 

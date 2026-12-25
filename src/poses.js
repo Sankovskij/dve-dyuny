@@ -132,6 +132,11 @@ STYLE.swat = {
   walk(p) { const w = walk(p, .9, .3); return [w[0], w[1], -.7 + w[2], -.9 + w[3], .16, 0, sin(p) * .08, abs(cos(p)) * .06, 0]; },
   hit(s) { const r = bump(s, 0, .35); return [.15, -.2, -1.35, -1.55 - r * .45, -r * .1, 0, 0, 0, 0]; }, // целится с двух рук, ствол подбрасывает
 };
+STYLE.lesnik = {
+  idle(t) { const c = t % 9, pat = bump(c, 5, 8); return [0, 0, .1 - bump(c, .5, 4.5) * .5, -.15 - pat * (1.1 + sin(t * 5) * .25), -.06 - bump(c, .5, 4.5) * .1 + pat * .12, 0, sin(t * .6) * .15, 0, -.38 * bump(c, .5, 4.5)]; }, // задирает голову на верхушку, потом гладит ствол
+  walk(p) { const w = walk(p, .6, .4); return [w[0], w[1], w[2], -.25 + w[3] * .3, .05, sin(p) * .06, sin(p) * .12, abs(cos(p)) * .04, 0]; },
+  hit(s) { const r = bump(s, 0, .35); return [.2, -.25, -1.3, -1.55 - r * .5, -r * .16, 0, .12, 0, .08]; }, // с двух рук, отдача сильная
+};
 STYLE.bobik = STYLE.ded;
 const work = t => [0, 0, -.7 - .5 * sin(t * 7), -1.3 - .9 * sin(t * 7), .22, 0, sin(t * 7) * .1, 0, .15]; // добыча и стройка
 const mix = (a, b, k) => k <= 0 ? a : k >= 1 ? b : a.map((v, i) => v + (b[i] - v) * k);
