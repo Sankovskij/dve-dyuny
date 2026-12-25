@@ -4,9 +4,10 @@ import { Sim as Game } from '../src/sim.js';
 import { BEACH, coast, seaAxes } from '../src/water.js';
 import { MODELS } from '../src/models.js';
 import { shoreK } from '../src/shore.js';
-import { ICE, ICE_SURF, AGGRO, BACK, MONU, ONLY, BIG, HOMES, BONUS, DEF, KINDS, STEAL, ROB, STORM, QUEUE_MAX, solid, SIGHT, SIZES, SWAT, GUARD, MATES, PUB, DUMP, FACS, INCOME, sideOf, LOCAL, NONE, NPC, TALK, WORDS } from '../src/defs.js';
+import { lineOf } from '../src/train.js';
+import { ICE, ICE_SURF, AGGRO, BACK, MONU, ONLY, BIG, HOMES, BONUS, DEF, KINDS, STEAL, ROB, STORM, QUEUE_MAX, solid, SIGHT, SIZES, SWAT, GUARD, MATES, PUB, DUMP, FACS, INCOME, TRAIN, sideOf, LOCAL, NONE, NPC, TALK, WORDS } from '../src/defs.js';
 
-class Sim extends Game { constructor(map, facs, fog) { super(map, facs, fog, 0); } } // без стартовых рабочих: их каждая проверка нанимает сама
+class Sim extends Game { constructor(map, facs, fog) { super(map, facs, fog, 0); this.trains = []; } } // без стартовых рабочих: их каждая проверка нанимает сама; без поездов: они проверяются отдельно, в части train
 
 // пустырь в центре карты: бои не зависят от застройки
 const arena = () => { const m = genMap(3); m.grid.fill(0); m.posts = []; m.tram = null; return m; };
@@ -64,7 +65,7 @@ if (part('kinds'))
     const d = m.posts.find(p => p.k === 'ded'); if (d) for (const [x, y] of d.route) assert(!solid(grid[(y | 0) * N + (x | 0)]), 'деду ничего не мешает, карта ' + seed);
   }
   assert.equal(sides.size, 3, 'море бывает слева, справа и впереди');
-  for (const k of ['lounger', 'palm', 'boat', 'rescue', 'cabin', 'icecream', ...Object.keys({ ...BIG, ...BACK }).map(k => AS[k] || k), ...STATUES, 'chizhik', ...HOMES, 'svechka', 'barak', 'loco', 'crossing', 'shell']) assert(seen.has(k), k + ' встречается');
+  for (const k of ['lounger', 'palm', 'boat', 'rescue', 'cabin', 'icecream', ...Object.keys({ ...BIG, ...BACK }).map(k => AS[k] || k), ...STATUES, 'chizhik', ...HOMES, 'svechka', 'barak', 'crossing', 'shell']) assert(seen.has(k), k + ' встречается');
   let graves = 0; for (let seed = 1; seed <= 40; seed++) { // с кладбища можно выйти в обе стороны
     const m = genMap(seed), l = m.posts.filter(p => p.say === 'grave'); if (!l.length) continue;
     const p = new Sim({ ...m, posts: [], tram: null }).path, to = p.nearestFree(m.starts[0][0] + 1.5, m.starts[0][1] + 3.5);
@@ -603,6 +604,51 @@ assert(SIGHT.unit * SIGHT.night > AGGRO && SIGHT.unit * SIGHT.night > DEF.gop_ra
 }
 }
 console.log('OK');
+// поезд: шлагбаумы у каждой дороги, все ждут, кто остался на рельсах — сбит
+if (part('train')) {
+  const maps = []; for (let seed = 1; maps.length < 40; seed++) for (const [N, players] of [[80, 2], [100, 2], [110, 3]]) { const m = genMap(seed, N, ['prom', 'winter', 'night', 'day'][seed % 4], players); if (m.rails.length) maps.push([m, `карта ${seed}, ${N}`]); }
+  const base = (m, posts = []) => { const s = new Game({ ...m, posts }, ['gop', 'goth', 'alco'], false, 0); for (const t of s.trains) t.at = 1e9; return s; }, call = (s, t, dir) => { s.launch(t); if (dir) t.dir = dir; t.at = 1e9; };
+  for (const [m, id] of maps) {
+    const { N, surf, gates } = m; assert(gates.length >= 4 && gates.length % 4 === 0, id); assert(!m.props.some(p => p[0] === 'wagon' || p[0] === 'loco'), 'на путях никто не стоит');
+    m.rails.forEach((l, i) => { const { h, q } = lineOf(l), at = (a, b) => surf[h ? b * N + a : a * N + b];
+      for (let a = 0; a < N; a++) if (at(a, q) === 9 || at(a, q - 1) === 9) assert(gates.some(g => g[4] === i && Math.abs((h ? g[0] : g[1]) - a) < 14), 'переезд без шлагбаума, ' + id);
+      for (const [x, y, r, n, k] of gates) if (k === i) { const C = Math.cos(r * Math.PI / 2), S = -Math.sin(r * Math.PI / 2); assert(Math.abs(Math.abs((h ? y : x) - q) - 2.5) < .01); for (let d = 1; d < n - .7; d++) assert.equal(surf[Math.floor(y + S * d) * N + Math.floor(x + C * d)], 9, 'стрела над дорогой, ' + id); assert.notEqual(surf[Math.floor(y) * N + Math.floor(x)], 9); } });
+  }
+  // промежутки: на каждом пути от минуты до трёх
+  { const s = new Game({ ...maps[0][0], posts: [] }, ['gop', 'goth', 'alco'], false, 0), at = [[], []], run = [false, false]; for (let i = 0; i < 20 * 60 * 40; i++) { s.tick++; s.stepTrains(); s.fx.length = 0; s.trains.forEach((t, k) => { if (t.s !== null && !run[k]) at[k].push(s.tick / 20); run[k] = t.s !== null; }); }
+    for (const l of at) { assert(l[0] >= TRAIN.first[0] && l[0] <= TRAIN.first[1] + 1); const d = l.slice(1).map((v, i) => v - l[i]); assert(d.every(v => v >= 59 && v <= 181), d.join()); assert(Math.max(...d) - Math.min(...d) > 40, 'время случайное'); } }
+  // приказ перейти: пока шлагбаум закрыт, на рельсы никто не выходит, потом все доходят живыми
+  let held = 0;
+  for (const [m, id] of maps) for (const dir of [1, -1]) {
+    const s = base(m), t = s.trains[0], g = m.gates.find(g => g[4] === 0), { h, q } = t, C = Math.cos(g[2] * Math.PI / 2), S = -Math.sin(g[2] * Math.PI / 2), x = g[0] + C * 2.5, y = g[1] + S * 2.5, side = Math.sign((h ? y : x) - q), us = [];
+    const put = (a, b) => h ? [x + a, q + side * b] : [q + side * b, y + a]; for (const [k, u] of [['worker', -1], ['melee', 0], ['ranged', 1], ['melee', 2]]) { const v = s.addUnit('gop_' + k, 0, ...s.path.nearestFree(...put(u, 6))); us.push(v); }
+    const [tx, ty] = s.path.nearestFree(...put(0, -6)); call(s, t, dir); s.command(0, { c: 'move', ids: ids(us), x: tx, y: ty });
+    const a = h ? x : y, over = new Set(); t.s = (dir > 0 ? a : m.N - a) - TRAIN.look + 1; // шлагбаум только что закрылся
+    for (let i = 0; i < 20 * 25; i++) { const was = us.map(u => s.trackAt(u.x, u.y)); s.step(); us.forEach((u, k) => { assert(s.ents.has(u.id), 'все живы, ' + id); if (was[k] !== 1 && s.trackAt(u.x, u.y) === 1) assert(!s.trainNear(u.x, u.y, TRAIN.edge), 'не лезут под поезд, ' + id); }); for (const u of us) if (((h ? u.y : u.x) - q) * side < -1) over.add(u.id); if (s.trainNear(x, y) && us.every(u => !u.st)) held++; }
+    assert.equal(over.size, us.length, 'перешли все, ' + id);
+  }
+  assert(held > 5000, 'стояли у шлагбаума ' + held);
+  // на рельсах: рабочий сходит, боец без дела и драка остаются под поездом, игрока предупредили
+  for (const [m, id] of maps.slice(0, 12)) {
+    const s = base(m), t = s.trains[0], c = [...Array(m.N).keys()].find(a => a > 25 && [-3, -2, -1, 0, 1, 2].every(b => [0, 1, 2, 3, 4, 5].every(k => s.path.free(...(t.h ? [a + k + .5, t.q + b + .5] : [t.q + b + .5, a + k + .5]))))); if (c === undefined) continue;
+    const at = (k, b = .5) => t.h ? [c + k + .5, t.q + b] : [t.q + b, c + k + .5], w = s.addUnit('gop_worker', 0, ...at(0)), f = s.addUnit('gop_melee', 0, ...at(4)), l = s.addUnit('railman', LOCAL, ...at(2)); f.hp = 1e6; Object.assign(l, { post: { k: 'railman', us: [l], spots: [at(2)], at: at(2) }, wait: 0, calm: 1e9, shout: 1e9 }); w.rest = 1e9;
+    call(s, t, 1); run(s, 26); assert(s.ents.has(w.id) && s.ents.has(l.id), 'рабочий и обходчик сошли, ' + id); assert(!s.ents.has(f.id), 'боец сбит, ' + id); assert(s.events.some(e => /^Идёт поезд/.test(e[1])) && s.events.some(e => /сбил поезд/.test(e[1])));
+  }
+  // машины: дед и бобик ждут за шлагбаумом и целы, потом едут дальше
+  let waits = 0; for (const [m, id] of maps) {
+    const p = m.posts.find(p => p.k === 'ded'); if (!p) continue; const s = base(m, [p]), d = [...s.all('unit')][0]; for (const t of s.trains) t.at = 1 + Math.random() * 400;
+    for (let i = 0; i < 20 * 240; i++) { s.step(); if (d.held === s.tick) { waits++; assert(!s.trackAt(d.x, d.y) || s.trackAt(d.x, d.y) === 2, id); } } assert(s.ents.has(d.id), 'дед цел, ' + id); assert(d.at > 0);
+  }
+  assert(waits > 200, 'дед ждал ' + waits);
+  let cars = 0; for (const [m, id] of maps.slice(0, 20)) {
+    const s = base(m), by = s.addUnit('gop_worker', 0, ...s.path.nearestFree(m.N / 2, m.N / 2)); by.stun = 1e9; by.hp = 1e9; const sq = s.dispatch({ by }); sq.bold = false; for (const t of s.trains) call(s, t);
+    for (let i = 0; i < 20 * 70 && s.squads.length; i++) { s.step(); if (sq.car.held === s.tick) cars++; } assert(!sq.wreck, 'бобик цел, ' + id);
+  }
+  assert(cars > 50, 'бобик ждал ' + cars);
+  // обычная жизнь посёлка с поездами: местные сами под поезд не лезут
+  let dead = 0, trains = 0; for (const [m] of maps.slice(0, 10)) { const s = new Game(m, ['gop', 'goth', 'alco']), was = new Map(); for (const u of s.all('unit')) was.set(u.id, u); const under = s.underTrain; s.underTrain = function (t) { const l = under.call(this, t); dead += l.length; return l; }; let on = [0, 0]; for (let i = 0; i < 20 * 240; i++) { s.step(); s.trains.forEach((t, k) => { if (t.s !== null && !on[k]) trains++; on[k] = t.s !== null; }); } }
+  console.log('поезда:', trains, 'сбитых за обычную жизнь:', dead); assert(dead <= trains * .15);
+}
 // ледяной пруд: есть на каждой зимней карте, ломается только от драки в толпе, топит всех, кто на нём, и замерзает снова
 if (part('ice')) {
   for (const [N, players] of [[80, 2], [90, 2], [100, 2], [100, 3], [120, 4]]) for (let seed = 1; seed <= 25; seed++) {
