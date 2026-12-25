@@ -79,11 +79,13 @@ h1{font-size:clamp(52px,6.6vw,80px);line-height:.88;margin:0 0 14px;font-weight:
 #box{position:fixed;border:2px solid #8dff7a;background:#8dff7a22;pointer-events:none}
 #errbox{position:fixed;z-index:7;top:14px;left:50%;transform:translateX(-50%);width:min(620px,94vw);max-height:80vh;overflow:auto;background:var(--bg);border:2px solid #ff5a4a;border-radius:10px;padding:16px 20px;display:grid;gap:10px;font-size:16px;pointer-events:auto}#errbox h2,#errbox p{margin:0}#errbox pre{margin:0;max-height:32vh;overflow:auto;background:#240e10;border-radius:6px;padding:10px;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}#errbox .btn{font-size:17px;padding:9px 16px}
 .modal{position:fixed;inset:0;z-index:6;display:grid;place-items:center;background:#240e10b0;padding:20px;pointer-events:auto}
-.modal>div{background:var(--bg);border-radius:10px;padding:24px 28px;max-width:560px;display:grid;gap:16px;font-size:18px}.modal h2{margin:0;font-size:28px}.row{display:flex;gap:12px;flex-wrap:wrap}
+.modal>div{background:var(--bg);border-radius:10px;padding:24px 28px;max-width:560px;max-height:calc(100vh - 40px);overflow:auto;display:grid;gap:16px;font-size:18px}.modal h2{margin:0;font-size:28px}.row{display:flex;gap:12px;flex-wrap:wrap}
+#helpbox>div{width:min(640px,100%);max-width:none;padding:0;gap:0;overflow:hidden;grid-template-rows:auto minmax(0,1fr) auto}#helpbox header{display:flex;align-items:center;justify-content:space-between;padding:12px 12px 12px 28px;border-bottom:2px solid var(--line)}#helptext{overflow-y:auto;overscroll-behavior:contain;padding:16px 28px;display:grid;gap:16px;outline:0;scrollbar-color:var(--line) transparent}#helpbox footer{padding:12px 28px 18px;border-top:2px solid var(--line);display:grid}
+#helpx{width:44px;height:44px;border:0;border-radius:6px;background:var(--bg2);display:grid;place-items:center}#helpx:hover{background:#66342c}
 dl{display:grid;grid-template-columns:auto 1fr;gap:7px 18px;margin:0}dt{font-weight:700;color:var(--hot)}dd{margin:0}
-#squads{position:absolute;left:12px;bottom:216px;display:flex;gap:6px}
-#squads button{position:relative;width:58px;height:58px;padding:0;border:3px solid transparent;border-radius:6px;background:var(--bg)}#squads button:hover{background:#66342c}#squads .on{border-color:var(--hot)}
-#squads img{width:100%;height:100%;pointer-events:none}#squads kbd{position:absolute;top:0;left:0;font:700 15px var(--cond);background:#240e10;border-radius:3px;padding:1px 6px}#squads b{position:absolute;right:4px;bottom:0;font-size:18px;line-height:1.2;text-shadow:0 0 4px #240e10,0 0 4px #240e10}
+#squads{position:absolute;left:12px;bottom:216px;display:flex;flex-wrap:wrap-reverse;gap:6px;max-width:min(620px,60vw)}
+#squads button{position:relative;display:flex;height:58px;padding:0 0 0 14px;border:3px solid transparent;border-radius:6px;background:var(--bg)}#squads button:hover{background:#66342c}#squads .on{border-color:var(--hot)}
+#squads span{position:relative;width:50px;height:52px;pointer-events:none}#squads img{width:100%;height:100%}#squads kbd{position:absolute;top:0;left:0;font:700 15px var(--cond);background:#240e10;border-radius:3px;padding:1px 6px}#squads b{position:absolute;right:4px;bottom:0;font-size:18px;line-height:1.2;text-shadow:0 0 4px #240e10,0 0 4px #240e10}
 @media(max-width:980px){#mini{width:140px;height:140px}#squads{bottom:160px}.act{width:84px}.big{width:64px;height:64px}#ping{display:none}}
 @media(max-width:480px){#lobby h1{font-size:40px;padding-right:100px}}
 @media(max-width:760px){#info{display:none}#players small{display:none}}
@@ -127,11 +129,12 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:7px 18px;margin:0}dt{font-wei
 
 <div id="over2" class="modal" hidden><div><h2 id="overtext"></h2><p id="oversub"></p><div class="row"><button class="btn" id="watch" hidden>Смотреть дальше</button><button class="btn" id="again">Сыграть ещё</button><button class="btn alt" id="overquit">Выйти в меню</button></div></div></div>
 
-<div id="helpbox" class="modal" hidden><div>
-  <h2>Управление</h2>
+<div id="helpbox" class="modal" role="dialog" aria-label="Управление" hidden><div>
+  <header><h2>Управление</h2><button id="helpx" title="Закрыть" aria-label="Закрыть"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M5 5l14 14M19 5L5 19"/></svg></button></header>
+  <div id="helptext" tabindex="-1">
   <p>Чтобы победить, снесите все здания соперников. Втроём и вчетвером каждый сам за себя: кто остался без зданий, выбывает, побеждает последний. Цвет игрока видно по кругу под ногами, повязкам и флагам, имя — над базой.</p>
   <dl>
-    <dt>Левая кнопка</dt><dd>выделить, рамкой — нескольких, двойной щелчок — всех таких же на экране, и людей, и здания. Несколько одинаковых зданий нанимают сразу все, а если денег мало — то, где очередь короче. Shift + щелчок — добавить к выделенным или убрать</dd>
+    <dt>Левая кнопка</dt><dd>выделить, рамкой — нескольких, двойной щелчок — всех таких же на экране, и людей, и здания. Несколько выделенных зданий нанимают сразу все, а если денег мало — то, где очередь короче. Shift + щелчок — добавить к выделенным или убрать</dd>
     <dt>Правая кнопка</dt><dd>идти, бить врага, собирать добычу, помочь стройке. У здания — точка сбора новичков, у нескольких выделенных зданий она станет общей. Поставьте её на свалку или на свой ларёк, палатку, разливнушку, и новые рабочие сразу начнут там собирать. Бойцы встанут вокруг выбранного здания. На Mac: два пальца или Ctrl + щелчок</dd>
     <dt>Стрелки, WASD</dt><dd>двигать карту. Ещё можно увести мышь к краю экрана. Когда выделены ваши люди, A и S — это атака и стоп</dd>
     <dt>Колесо</dt><dd>ближе и дальше</dd>
@@ -156,10 +159,12 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:7px 18px;margin:0}dt{font-wei
     <dt>Рабочие</dt><dd>без дела не стоят: сами идут к ближайшей добыче возле базы, где есть место. На дальние свалки отправляйте их сами, по дороге опасно. Если вы отправили рабочего в точку или остановили, он подождёт там 5 секунд</dd>
     <dt>F</dt><dd>следующий рабочий без дела</dd>
     <dt>Пробел</dt><dd>вернуться на базу</dd>
-    <dt>Shift + 1–9</dt><dd>запомнить отряд, потом 1–9 — выбрать его, дважды подряд — ещё и показать на карте. Отряды видно над миникартой</dd>
+    <dt>Shift + 1–9</dt><dd>запомнить выделенных как отряд. Это могут быть люди или здания. Потом 1–9 — выбрать отряд, дважды подряд — ещё и показать на карте. Отряды видно над миникартой: значки показывают, кто в них</dd>
+    <dt>Alt + 1–9</dt><dd>добавить выделенных в уже созданный отряд, на Mac — Option + 1–9. Можно и щёлкнуть по отряду над миникартой с той же клавишей</dd>
     <dt>Shift при стройке</dt><dd>поставить несколько зданий подряд. Рабочие построят их по очереди. Правый щелчок по стройке — сначала эту</dd>
   </dl>
-  <button class="btn">Понятно</button>
+  </div>
+  <footer><button class="btn">Понятно</button></footer>
 </div></div>
 
 <div id="wait" class="modal" hidden><div><h2 id="waittext"></h2><div class="row"><button class="btn" id="retry" hidden></button><button class="btn alt" id="waitquit">Выйти в меню</button></div></div></div>
