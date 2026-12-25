@@ -130,6 +130,8 @@ export const CHANCE = { court: .7, site: .6, slab: .85, row: .5, dachas: .85, bl
 // BIG_N — сколько мест тянет карта каждого размера. always — что на картах этого вида есть всегда, если влезет.
 export const BIG = { school: 1.3, church: 1, hotel: .8, brutal: .8, ruin: 1, market: 1.3, gas: 1.1, dk: .8, boiler: 1, stadium: 1.2, cemetery: 1.1, station: 1.2, tower: 1, pigeons: 1, pub: 3.5 };
 export const BIG_N = { 80: 6, 90: 8, 100: 10, 110: 11, 120: 12 };
+// Дома 10×3 на одном и том же месте: какой где встанет, решает колода в genMap. Панелька дважды, чтобы чаще попадалась роспись на торце.
+export const HOMES = ['panel', 'panel', 'hrush', 'korabl', 'brezhnevka', 'stalinka', 'nozhki', 'malosem'];
 export const ALWAYS = { prom: ['factory', 'boiler', 'tanks'] };
 // Трамвай ездит по кольцу; если их два, то друг напротив друга. speed и accel — клеток в секунду, stop — стоянка в секундах,
 // len — длина состава, half — на сколько клеток от рельсов он задевает людей. look — за сколько клеток его пропускают рабочие с добычей и местные.

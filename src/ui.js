@@ -1,4 +1,4 @@
-import { DEF, INCOME, FACTIONS, FX, LOCAL, NONE, buildable, UNIT_CAP, QUEUE_MAX } from './defs.js';
+import { DEF, INCOME, FACTIONS, FX, LOCAL, NONE, buildable, UNIT_CAP, HOMES, QUEUE_MAX } from './defs.js';
 import { TEAM_CSS, blinkOn, raided } from './render.js';
 
 const $ = s => document.querySelector(s);
@@ -30,7 +30,7 @@ export class UI {
     const x = c.getContext('2d'), im = x.createImageData(map.N, map.N), home = [156, 142, 132];
     const SF = { 10: [150, 118, 84], 11: [92, 124, 78], 13: [112, 104, 96] };
     const pal = [{ winter: [186, 194, 202], river: [96, 106, 80], prom: [98, 92, 80] }[map.kind] || [96, 98, 82], [70, 78, 62], [78, 96, 104], [122, 121, 116]], road = [176, 176, 178]; // трава, деревья и заборы, вода, стоянки
-    const built = new Uint8Array(map.N * map.N); for (const [t, px, py, w, h] of map.props) if (['dacha', 'panel', 'garage', 'lenin', 'church', 'ruin', 'hotel', 'brutal', 'dk', 'station', 'boiler', 'factory', 'tank', 'gashouse', 'gaspumps', 'tower', 'shell', 'container', 'stall', 'tribune', 'pigeons', 'wagon', 'loco', 'plane'].includes(t)) for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) built[(py + j) * map.N + px + i] = 1;
+    const built = new Uint8Array(map.N * map.N); for (const [t, px, py, w, h] of map.props) if (HOMES.includes(t) || ['dacha', 'svechka', 'barak', 'avtodor', 'dyrka', 'robot', 'silos', 'garage', 'lenin', 'church', 'ruin', 'hotel', 'brutal', 'dk', 'station', 'boiler', 'factory', 'tank', 'gashouse', 'gaspumps', 'tower', 'shell', 'container', 'stall', 'tribune', 'pigeons', 'wagon', 'loco', 'plane'].includes(t)) for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) built[(py + j) * map.N + px + i] = 1;
     map.grid.forEach((v, i) => im.data.set([...(built[i] ? home : map.surf[i] === 9 ? road : v !== 1 && SF[map.surf[i]] || pal[v]), 255], i * 4)); x.putImageData(im, 0, 0);
     for (const [t, px, py] of map.props) if (t === 'school') { x.fillStyle = `rgb(${home})`; for (const q of [[0, 0, 3, 9], [8, 0, 3, 9], [3, 3, 5, 3]]) x.fillRect(px + q[0], py + q[1], q[2], q[3]); }
     this.key = ''; this.akey = null; this.pings = []; this.pkey = '';
