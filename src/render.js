@@ -171,6 +171,7 @@ export class Renderer {
       // откуда идёт пар и дым: [x, высота, y, вид]
       if (t === 'boiler') puffs.push([X + 2.2, 7.3, Y - .5, 'smoke']); else if (t === 'factory') puffs.push([X + 4.6, 6.8, Y - 1.6, 'smoke'], [X + 4.7, 5.4, Y + .6, 'smoke']);
       else if (t === 'dacha' && R() < (snow ? .9 : .4)) puffs.push([X + .68, 2.9, Y - .52, 'stove']); else if (t === 'pipe' && R() < .1 || t === 'arch' && R() < .18 || t === 'trench') puffs.push([X, t === 'arch' ? 2.2 : .5, Y, 'steam']);
+      else if (t === 'fontan' && !snow) put('jets', X, Y, 0, 1);
       else if (t === 'car') this.cars.push([X, Y, rot * Math.PI / 2]); else if (t === 'crossing') { const a = rot * Math.PI / 2; for (const k of [-1, 1]) lights.push([X + Math.cos(a) * k * .2 + Math.sin(a) * .1, 1.25, Y - Math.sin(a) * k * .2 + Math.cos(a) * .1, k]); }
       if (t === 'lamp') lamps.push([x + .5 + Math.sin(rot * Math.PI / 2) * .55, y + .5 + Math.cos(rot * Math.PI / 2) * .55]);
       // серп и молот чаще там, где торец смотрит на игрока

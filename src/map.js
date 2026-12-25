@@ -169,7 +169,7 @@ function attempt(seed, N, kind, players) {
   if (loop && !loop.stops.length) return null;
 
   // --- речка: течёт поперёк, между игроками. Там, где её пересекают дороги, получаются мосты, ещё два моста пешеходные ---
-  const banks = []; // концы пешеходных мостов
+  const banks = [], stream = []; // концы пешеходных мостов; середина речки по точкам, на одной половине карты
   if (kind === 'river') {
     const D = Math.hypot(Z[0] - A[0], Z[1] - A[1]), dx = many ? vert ? 0 : 1 : (Z[0] - A[0]) / D, dy = many ? vert ? -1 : 0 : (Z[1] - A[1]) / D; let half = null; // углы заняты все — течёт поперёк главной дороги, между парами баз
     for (let t = 0; t < 60 && !half; t++) {
@@ -179,6 +179,7 @@ function attempt(seed, N, kind, players) {
       half = on;
     }
     if (!half) return null;
+    stream.push(...half);
     const riv = new Uint8Array(N * N), wet = (x, y) => inside(x, y) && riv[y * N + x];
     half.forEach(([x, y], i) => disc(riv, x, y, 1.9 + nz(i / 9, 4) * .9, 1));
     for (let c = 0; c < N * N; c++) if (riv[c] && !grid[c]) { grid[c] = 2; surf[c] = 12; }
@@ -266,6 +267,11 @@ function attempt(seed, N, kind, players) {
     add('bench', x + 3, y + 5, 1, 1, 0, P); add('bin', x + 6, y + 5, 1, 1, 0, P);
   };
   const doors = (x, y) => { area(surf, x, y + 3, 10, 1, 2, lawn); for (const i of [1, 4, 6, 8]) add(i === 4 ? 'lamp' : i === 8 ? 'bin' : 'bench', x + i, y + 4, 1, 1, 0, P); };
+  // вымощенная площадь у дороги: посередине памятник mw×mh, по краям скамейки и фонари
+  const plaza = (type, w, h, mw, mh) => place(w, h, (x, y) => {
+    area(surf, x, y, w, h, 7); area(grid, x, y, w, h, 3); add(type, x + (w - mw >> 1), y + (h - mh >> 1), mw, mh, 0, { road: true });
+    for (const i of [0, w - 1]) { add('bench', x + i, y + (h >> 1) - 1, 1, 1, i ? 3 : 1, { road: true, pass: true }); add('lamp', x + i, y + (h >> 1) + 1, 1, 1, 0, { road: true, pass: true }); }
+  }, true);
   const LOTS = {
     // двор-колодец: дом сверху и по бокам
     court: () => place(17, 14, (x, y) => {
@@ -397,6 +403,36 @@ function attempt(seed, N, kind, players) {
       area(surf, x, y, 6, 6, 7); area(grid, x, y, 6, 6, 3); add('lenin', x + 2, y + 2, 2, 2, 0, { road: true });
       for (const i of [0, 5]) { add('bench', x + i, y + 2, 1, 1, i ? 3 : 1, { road: true, pass: true }); add('lamp', x + i, y + 4, 1, 1, 0, { road: true, pass: true }); }
     }, true),
+    // --- Москва и Питер ---
+    petr: () => plaza('petr', 8, 8, 4, 4),
+    tsarpushka: () => plaza('tsarpushka', 6, 5, 4, 3),
+    obelisk: () => plaza('obelisk', 6, 6, 4, 4),
+    fontan: () => plaza('fontan', 8, 8, 6, 6),
+    ostankino: () => place(5, 5, (x, y) => { area(surf, x, y, 5, 5, 7, lawn); add('ostankino', x + 1, y + 1, 3, 3); for (const [i, j] of [[0, 4], [4, 0]]) add('bush', x + i, y + j, 1, 1, 0, P); add('lamp', x + 4, y + 4, 1, 1, 0, P); }),
+    kosmos: () => place(10, 8, (x, y) => {
+      area(surf, x, y + 5, 10, 3, 1, lawn); add('kosmos', x + 1, y, 8, 5); for (const i of [0, 9]) add('lamp', x + i, y + 5, 1, 1, 0, P);
+      for (const i of [1, 4, 7]) if (R() < .6) add(i === 4 ? 'bench' : 'car', x + i, y + 7, i === 4 ? 1 : 2, 1, 0, { pass: i === 4 });
+    }),
+    knizhka: () => place(9, 6, (x, y) => { area(surf, x, y + 4, 9, 2, 7, lawn); add('knizhka', x + 1, y, 7, 4); add('lamp', x, y + 4, 1, 1, 0, P); add('bench', x + 3, y + 5, 1, 1, 2, P); add('bin', x + 5, y + 5, 1, 1, 0, P); if (R() < .6) add('car', x + 7, y + 5, 2, 1); }),
+    kolodec: () => place(9, 8, (x, y) => { area(surf, x, y + 6, 9, 2, 1, lawn); add('kolodec', x + 1, y, 7, 6); add('lamp', x, y + 6, 1, 1, 0, P); add('bin', x + 7, y + 6, 1, 1, 0, P); if (R() < .6) add('car', x + int(1, 6), y + 7, 2, 1); }),
+    // Чижик-Пыжик прячется у воды, а где её нет — в траве
+    chizhik: () => {
+      const l = []; for (let y = 3; y < N - 3; y++) for (let x = 3; x < N - 3; x++) { const c = y * N + x; if (lawn(x, y) && !keep[c] && !used[c] && [1, -1, N, -N].some(d => grid[c + d] === 2)) l.push([x, y]); }
+      return l.length ? add('chizhik', ...pick(l)) : place(2, 2, (x, y) => add('chizhik', x, y));
+    },
+    // «Аврора» стоит вдоль речки там, где помещается целиком: клетки под ней и так вода, ходить там нельзя
+    avrora: () => {
+      const from = int(0, Math.max(0, stream.length - 1));
+      for (let k = 0; k < stream.length; k++) {
+        const i = (from + k) % stream.length, p = stream[i], a = stream[i - 8], b = stream[i + 8]; if (!a || !b || Math.hypot(p[0] - C, p[1] - C) < 8) continue;
+        let t = Math.atan2(a[1] - b[1], b[0] - a[0]); if (Math.abs(t) > Math.PI / 2) t -= Math.sign(t) * Math.PI; // одним бортом всегда к игроку
+        const dx = Math.cos(t), dy = -Math.sin(t), x = Math.round(p[0] * 2) / 2, y = Math.round(p[1] * 2) / 2;
+        const wet = [-4.2, -3.5, -2.5, -1.5, -.5, .5, 1.5, 2.5, 3.5, 4.2].every(u => (Math.abs(u) > 4 ? [0] : [-.75, 0, .75]).every(v => { const i = Math.floor(x + dx * u - dy * v), j = Math.floor(y + dy * u + dx * v); return inside(i, j) && grid[j * N + i] === 2; }));
+        if (!wet) continue;
+        const rot = +(t / (Math.PI / 2)).toFixed(3); props.push(['avrora', x - 4, y - 4, 8, 8, rot], ['avrora', N - x - 4, N - y - 4, 8, 8, rot]); return true;
+      }
+      return false;
+    },
   };
   // приметные места: случайный набор, у каждой карты свой. Просторные ставим раньше дальних свалок, пока есть место
   const bag = Object.entries(BIG).map(([k, w]) => [k, R() ** (1 / w)]).sort((a, b) => b[1] - a[1]).map(q => q[0]);
