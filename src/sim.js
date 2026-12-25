@@ -2,6 +2,7 @@
 import { DEF, TI, TYPES, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, START_CREW, CARRY, INCOME, AGGRO, RUSH, SPLASH, BONUS, STEAL, ROB, STORM, REST, SIGHT, FACTIONS, FX, LOCAL, NONE, NPC, SWAT, RANGER, TRAIN, FROST, ICE, ICE_SURF, GUARD, MATES, PUB, TALK, WORDS, TRAM, buildable, canPlace, solid } from './defs.js';
 import { Driver, Pather } from './path.js';
 import { look } from './fog.js';
+import { Cars } from './cars.js';
 import { iceList, nearest, shoreK } from './shore.js';
 import { lineOf, nearing, trainLen } from './train.js';
 
@@ -18,7 +19,7 @@ export class Sim {
     Object.assign(this, { facs, over: -1, gaveUp: -1, shots: [], fx: [], lost: [], names: names || each(() => 'Соперник'), out: each(() => 0), alarm: each(() => -999), raid: each(() => ({ from: 0, last: -1e9 })), squads: [], map, N: map.N, tick: 0, nextId: 1, bonusAt: BONUS.first / DT, food: each(() => START_FOOD), ents: new Map(), events: [] });
     this.blocked = Uint8Array.from(map.grid, v => solid(v) ? 1 : 0);
     this.occ = new Uint8Array(this.N * this.N);
-    this.setTram(map.tram); this.setTrains(map.rails || []); this.setIce(iceList(map, FROST.len));
+    this.setTram(map.tram); this.setTrains(map.rails || []); this.setIce(iceList(map, FROST.len)); this.cars = new Cars(this);
     this.path = new Pather(this.N, this.blocked, this.rail);
     for (const [x, y, n] of map.res) this.addPlace('dump', NONE, x, y).amount = n;
     map.starts.forEach(([x, y], o) => {
@@ -60,7 +61,7 @@ export class Sim {
     for (const o of t.n > 1 ? [0, t.L / 2] : [0]) for (let q = 0; q <= TRAM.len; q += .5) body.push(t.pts[Math.floor((t.s + o - q + t.L) % t.L / t.L * n) % n]);
     const hit = (a, b) => this.onRail(a, b) && body.some(([x, y]) => Math.hypot(x - a, y - b) < half);
     // бобик сносит, только если он стоит: на ходу он трамвай пропускает
-    return [...this.all('unit')].filter(u => u.type === 'bobik' ? this.parked(u) && [0, 1.3, -1.3].some(k => hit(u.x + Math.cos(u.a) * k, u.y + Math.sin(u.a) * k)) : hit(u.x, u.y));
+    return [...this.all('unit')].filter(u => u.type === 'bobik' ? this.parked(u) && [0, 1.3, -1.3].some(k => hit(u.x + Math.cos(u.a) * k, u.y + Math.sin(u.a) * k)) : u.x >= 0 && u.x < this.N && hit(u.x, u.y));
   }
   // Рабочие с делом и местные на прогулке смотрят по сторонам и пропускают трамвай, остальные лезут на рельсы
   waitsTram(u) {
@@ -68,6 +69,11 @@ export class Sim {
     const L = Math.hypot(p[0] - u.x, p[1] - u.y) || 1, c = (u.y | 0) * this.N + (u.x | 0), k = Math.floor(u.y + (p[1] - u.y) / L * .7) * this.N + Math.floor(u.x + (p[0] - u.x) / L * .7);
     if (this.rail[c] || !this.rail[k]) return false;
     return this.tramNear(k);
+  }
+  // Они же пропускают и машины. Бойцы с приказом идут напролом
+  waitsCar(u) {
+    const p = u.path[0]; if (!this.cars.list.length || !p || !(u.ord?.k === 'gather' || u.ord?.k === 'build' || this.strolls(u) || u.post?.call || u.limp || u.squad)) return false;
+    const L = Math.hypot(p[0] - u.x, p[1] - u.y) || 1; return this.cars.danger(u, u.x + (p[0] - u.x) / L * .6, u.y + (p[1] - u.y) / L * .6);
   }
   tramNear(k) { // подходит ли состав к клетке рельсов k
     const t = this.tram, at = this.near[k] / t.pts.length * t.L, M = t.L / t.n, d = ((at - t.s) % M + M) % M;
@@ -101,7 +107,7 @@ export class Sim {
   }
   underTrain(t) {
     const hit = (x, y) => { const d = (t.h ? x : y), a = (t.dir > 0 ? d : this.N - d) - t.s; return Math.abs((t.h ? y : x) - t.q) < TRAIN.half && a < 0 && a > -t.len; };
-    return [...this.all('unit')].filter(u => u.type === 'bobik' ? this.parked(u) && [0, 1.3, -1.3].some(k => hit(u.x + Math.cos(u.a) * k, u.y + Math.sin(u.a) * k)) : hit(u.x, u.y));
+    return [...this.all('unit')].filter(u => u.type === 'bobik' ? this.parked(u) && [0, 1.3, -1.3].some(k => hit(u.x + Math.cos(u.a) * k, u.y + Math.sin(u.a) * k)) : u.x >= 0 && u.x < this.N && hit(u.x, u.y));
   }
   cell(u) { return (u.y | 0) * this.N + (u.x | 0); }
   trackAt(x, y) { return this.track[(y | 0) * this.N + (x | 0)] || 0; }
@@ -153,7 +159,7 @@ export class Sim {
       if (b >= 0) { this.iceOf[c] = b; this.ice[b].cells.push(c); }
     }
   }
-  iceAt(x, y) { return this.iceOf[(y | 0) * this.N + (x | 0)] ?? -1; } // номер льда или -1
+  iceAt(x, y) { return x < 0 || x >= this.N ? -1 : this.iceOf[(y | 0) * this.N + (x | 0)] ?? -1; } // номер пруда или -1
   stepIce() { // зовётся раз в 5 шагов
     if (!this.ice.length) return;
     const crowd = this.ice.map(() => 0), dt = DT * 5; for (const u of this.all('unit')) { const i = u.ghost ? -1 : this.iceAt(u.x, u.y); if (i >= 0) crowd[i] += u.type === 'bobik' ? ICE.car : 1; }
@@ -174,7 +180,7 @@ export class Sim {
       if (u.type === 'bobik') { const s = this.squads.find(s => s.car === u); if (s.k === 'fight' || s.k === 'back') s.wreck = true; else this.squads.splice(this.squads.indexOf(s), 1); } // экипаж снаружи довоюет и уйдёт пешком
       this.remove(u);
     }
-    for (const u of this.all('unit')) if (u.path && u.type !== 'bobik' && u.type !== 'ded') u.repath = true;
+    for (const u of this.all('unit')) if (u.path && !DEF[u.type].drives) u.repath = true;
     for (const s of this.squads) if (!s.wreck && (s.k === 'ride' || s.k === 'leave')) { // едущему — новая дорога, в обход
       if (s.k === 'ride') { [s.x, s.y] = this.path.nearestFree(s.x, s.y); s.slot = null; } this.drivePath.survey(this.map.grid, this.rail, this.iceOf, this.map.surf);
       s.car.path = this.route([s.car.x, s.car.y], ...(s.k === 'ride' ? [s.x, s.y] : s.gate)).path;
@@ -385,7 +391,7 @@ export class Sim {
   speed(u) { return DEF[u.type].speed * (u.slow > this.tick ? .6 : 1) * (u.rush ? 1.25 : 1) * (this.ambles(u) ? .5 : 1) * (u.limp ? SWAT.slow : 1); }
   walk(u) { // true — путь закончен
     if (!u.path.length) return true;
-    if (u.yield > this.tick && this.strolls(u) || this.waitsTram(u) || this.waitsTrain(u)) { u.lx = -9; return false; }
+    if (u.yield > this.tick && this.strolls(u) || this.waitsTram(u) || this.waitsTrain(u) || this.waitsCar(u)) { u.lx = -9; return false; }
     let left = this.speed(u) * DT;
     u.st = 1;
     while (left > 0 && u.path.length) {
@@ -404,7 +410,7 @@ export class Sim {
   stepUnit(u) {
     u.st = 0;
     if (u.type === 'ded') { this.stepDed(u); return; }
-    if (u.type === 'bobik') return; // машину ведёт stepSquad
+    if (DEF[u.type].drives) return; // бобик ведёт stepSquad, остальные машины — cars.js
     if (u.ghost && this.tick >= u.ghost) { this.remove(u); return; }
     if (u.stun > this.tick) { u.wind = null; return; }
     if (u.wind && --u.wind.n <= 0) { const t = this.ents.get(u.wind.t); u.wind = null; if (t && this.gap(u, t) < 1.6) this.strike(u, t); }
@@ -595,7 +601,7 @@ export class Sim {
     if (u.ord && (u.rage = (u.rage || 0) + 1) > 120) { u.ord = null; u.rage = 0; }
     if (u.stun > this.tick) { u.v = 0; return; }
     const [ax, ay] = pos(u.at + 2); let stop = false;
-    if (u.wait >= 0) for (const m of this.all('unit')) if (m !== u && m.o === LOCAL && Math.hypot(m.x - ax, m.y - ay) < 1.1) { stop = true; break; }
+    if (u.wait >= 0) for (const m of this.all('unit')) if (m !== u && m.o === LOCAL && Math.hypot(m.x - ax, m.y - ay) < 1.1) { stop = true; if (DEF[m.type].drives && u.wait > 0 && this.tick % 4) u.wait--; break; } // за машиной на красном стоит дольше
     this.giveWay(u);
     const train = this.tram && !this.onRail(u.x, u.y) && [1, 1.6, 2.2, 2.8].some(q => { const [x, y] = pos(u.at + q); return this.onRail(x, y) && this.tramNear((y | 0) * this.N + (x | 0)); }); // пропускает трамвай
     const gate = this.carWaits(u, [1.2, 1.8, 2.2].map(q => pos(u.at + q))); if (this.trackAt(u.x, u.y) && this.trainNear(u.x, u.y)) stop = false; // на самом переезде перед поездом не мешкает
@@ -607,12 +613,12 @@ export class Sim {
     }
   }
   // Местные на пути у деда отходят вбок, туда, где есть место, и ждут, пока проедет. Рабочие за границу стройки не выходят. Кто дерётся или бежит на вызов, тому не до машины
-  giveWay(u) {
+  giveWay(u, wide = 2.2) { // wide — с какого расстояния вбок уже пережидают
     const c = Math.cos(u.a), s = Math.sin(u.a);
     for (const m of this.all('unit')) {
       if (m === u || !this.strolls(m)) continue;
       const dx = m.x - u.x, dy = m.y - u.y, along = dx * c + dy * s, off = dy * c - dx * s; // off — насколько человек сбоку от машины
-      if (along < -1 || along > 5 || Math.abs(off) > 2.2) continue;
+      if (along < -1 || along > 5 || Math.abs(off) > wide) continue;
       if (!this.onRail(m.x, m.y)) m.yield = this.tick + 2; // на рельсах не ждём: там трамвай
       if (Math.abs(off) > 1.3) continue; // уже в стороне — просто стоит
       const step = DEF[m.type].speed * DT, side = Math.sign(off) || 1, z = m.post.zone, ok = (x, y) => this.path.free(x, y) && !this.onRail(x, y) && (!z || x > z[0] && y > z[1] && x < z[0] + z[2] && y < z[1] + z[3]);
@@ -961,7 +967,7 @@ export class Sim {
   wanted(u, t) { const q = u.squad; return !t.s && Math.hypot(t.x - q.x, t.y - q.y) < SWAT.scene && (t.role !== 'worker' || t.ord?.k === 'attack' || t.id === u.ord?.t); }
   // Бьют своего — бойцы рядом, которые стоят без приказа, бьют обидчика, даже если он далеко или стреляет издалека. Кого игрок куда-то послал, тех не трогаем
   rescue(t, by) {
-    if (t.cry > this.tick || by.kind !== 'unit' || by.type === 'ded' || !this.ents.has(by.id)) return; t.cry = this.tick + 5; // не чаще четырёх раз в секунду
+    if (t.cry > this.tick || by.kind !== 'unit' || DEF[by.type].drives || !this.ents.has(by.id)) return; t.cry = this.tick + 5; // не чаще четырёх раз в секунду
     for (const u of this.all('unit')) if (u !== t && u.o === t.o && u.role !== 'worker' && !u.ghost && !u.charmed && !u.ord && Math.hypot(u.x - t.x, u.y - t.y) < MATES && this.hostile(u, by)) { u.ord = { k: 'attack', t: by.id, auto: true, hx: u.x, hy: u.y }; u.path = null; }
   }
   // --- рабочие защищают здание ---
@@ -1082,10 +1088,11 @@ export class Sim {
     t.hp -= t.ghost ? dmg * 2 : dmg;
     if (this.ice.length) for (const u of [t, by]) { const i = u.s ? -1 : this.iceAt(u.x, u.y); if (i >= 0) this.ice[i].hit = this.tick; } // на льду дерутся
     if (t.squad && by.o < NONE) (t.squad.hit ||= new Set()).add(by.o);
-    if (t.o < NONE && by.o !== t.o && this.tick - this.alarm[t.o] > 300) this.say(t.o, 'На вас напали!', t.s ? t.cx : t.x, t.s ? t.cy : t.y);
-    if (t.o < NONE && by.o !== t.o) this.alarm[t.o] = this.tick;
-    if (by.o !== t.o && !t.ghost && by.type !== 'cop' && by.type !== 'swat' && by.type !== 'ded') this.noise(t, by, !!t.s); // драки самой полиции других патрулей не зовут
-    if (by.o !== t.o && (t.o < NONE || by.o < NONE)) this.rile(t, by);
+    const crash = DEF[by.type].hw; // сбила машина: это не нападение
+    if (t.o < NONE && by.o !== t.o && !crash && this.tick - this.alarm[t.o] > 300) this.say(t.o, 'На вас напали!', t.s ? t.cx : t.x, t.s ? t.cy : t.y);
+    if (t.o < NONE && by.o !== t.o && !crash) this.alarm[t.o] = this.tick;
+    if (by.o !== t.o && !t.ghost && by.type !== 'cop' && by.type !== 'swat' && !DEF[by.type].drives) this.noise(t, by, !!t.s); // драки самой полиции других патрулей не зовут
+    if (by.o !== t.o && (t.o < NONE || by.o < NONE) && !crash) this.rile(t, by);
     if (t.post) this.provoke(t, by); // напарник узнаёт, даже если первого убили сразу
     if (t.hp <= 0) {
       if (t.loot && by.o < NONE) { this.food[by.o] += t.loot; this.fx.push([this.tick, 'z', +t.x.toFixed(1), +t.y.toFixed(1), by.o, t.loot]); }
@@ -1105,7 +1112,7 @@ export class Sim {
   separate() {
     const us = [...this.all('unit')], rad = u => u.role === 'worker' ? .32 : .42;
     for (let i = 0; i < us.length; i++) for (let j = i + 1; j < us.length; j++) {
-      const a = us[i], b = us[j]; if (a.type === 'ded' || b.type === 'ded' || a.type === 'bobik' || b.type === 'bobik') continue;
+      const a = us[i], b = us[j]; if (DEF[a.type].drives || DEF[b.type].drives) continue;
       // занятые делом стоят на местах, рабочие на маршруте друг друга не задерживают
       if (a.st === 2 || a.st === 3 || b.st === 2 || b.st === 3 || a.ord?.k === 'gather' || b.ord?.k === 'gather') continue;
       if (a.post && a.post === b.post && this.strolls(a) && this.strolls(b)) continue; // на медленном шаге толчок сильнее ходьбы: напарники застряли бы
@@ -1129,7 +1136,7 @@ export class Sim {
     if (this.tick % 4 === 0) this.stepFog();
     if (this.tick % 20 === 0) this.stepLost();
     if (this.tick % 5 === 0) this.stepIce();
-    this.separate(); this.stepTram(); this.stepTrains(); for (const q of [...this.squads]) this.stepSquad(q); for (const q of this.pubs) this.stepPub(q); this.stepBonus();
+    this.separate(); this.stepTram(); this.stepTrains(); this.cars.step(); for (const q of [...this.squads]) this.stepSquad(q); for (const q of this.pubs) this.stepPub(q); this.stepBonus();
     for (const o of this.players) if (!this.out[o] && !this.count('building', o)) this.knock(o, 1); // без зданий — проигрыш
   }
   // Игрок выбыл: why 1 — снесли все здания, 2 — сдался, 3 — отключился. Последний оставшийся побеждает, а если остались двое и больше, партия идёт дальше без него
@@ -1153,7 +1160,7 @@ export class Sim {
   }
   // --- туман войны ---
   stepFog() { if (this.fog) for (const o of this.players) look(this.N, this.vis[o], [...this.ents.values()].filter(e => e.o === o), this.map.kind === 'night' ? SIGHT.night : 1); }
-  lit(o, x, y) { return !this.fog || this.over >= 0 || !!this.out[o] || !!this.vis[o][Math.min(this.N - 1, y | 0) * this.N + Math.min(this.N - 1, x | 0)]; }
+  lit(o, x, y) { return !this.fog || this.over >= 0 || !!this.out[o] || !!this.vis[o][Math.max(0, Math.min(this.N - 1, y | 0)) * this.N + Math.max(0, Math.min(this.N - 1, x | 0))]; }
   litPlace(o, x, y, s) { for (let j = 0; j < s; j++) for (let i = 0; i < s; i++) if (this.lit(o, x + i, y + j)) return true; return false; }
   sees(o, e) { return e.o === o || e.o === NONE || (e.s ? this.litPlace(o, e.x, e.y, e.s) : this.lit(o, e.x, e.y)); }
   // Снимок глазами игрока: чужие люди видны только рядом со своими, чужие здания запоминаются такими, какими их видели в последний раз

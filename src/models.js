@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { box, cyl, ball, dome, cone, ring, H, seq, B, SKIN, PALE, RUDDY, BLACK, WHITE, RED, GOLD, CONC, CONC2, RUST, WOOD, STEEL, tyre, gable, star, foliage, win, bottle, rod } from './shapes.js';
 import { BEACH_MODELS } from './beach.js';
 import { LES_MODELS } from './les.js';
+import { AUTOS, SVETOFOR } from './autos.js';
 import { MODELS1, SIGNS1 } from './sights1.js';
 import { MODELS2, SIGNS2 } from './sights2.js';
 import { BOARDS3, MODELS3, SIGNS3 } from './sights3.js';
@@ -412,6 +413,7 @@ const PROPS = {
   wallL: () => wallHalf(-1), wallR: () => wallHalf(1), wallP: () => [B(0, .63, 0, .24, 1.26, .24, 0x9b9a95)],
   railing2L: () => railHalf(-1), railing2R: () => railHalf(1), railing2P: () => [B(0, .42, 0, .09, .84, .09, 0x35505a)],
   fence: () => [...seq(4, i => [B(-.375 + i * .25, .36, 0, .17, .72, .05, 0, { team: 1 }), { g: cone(.12, .12, 4), p: [-.375 + i * .25, .77, 0], r: [0, Math.PI / 4, 0], s: [1, 1, .3], c: 0, team: 1 }]), B(0, .22, -.04, 1, .07, .04, WOOD), B(0, .52, -.04, 1, .07, .04, WOOD)],
+  svetofor: SVETOFOR,
   block: () => [B(0, .3, 0, 1.0, .6, .5, CONC), B(0, .3, .26, 1.0, .2, .02, RED), B(.25, .3, .27, .2, .2, .02, WHITE), B(-.25, .3, .27, .2, .2, .02, WHITE)],
   lamp: () => [{ g: cyl(.04, .07, 2.5, 6), p: [0, 1.25, 0], c: 0x7d8790 }, B(0, 2.5, .25, .05, .05, .55, 0x7d8790), B(0, 2.46, .55, .18, .08, .32, 0xfff0b8, { glow: .8 })],
   bench: () => [B(0, .28, .05, .9, .06, .3, 0x4f9a52), B(0, .5, -.12, .9, .2, .05, 0x4f9a52), ...[-.32, .32].map(x => B(x, .14, 0, .08, .28, .32, CONC2))],
@@ -508,9 +510,6 @@ const PROPS = {
   pipes: () => [[-.6, .32], [0, .32], [.6, .32], [-.3, .84], [.3, .84]].flatMap(([x, y]) => [{ g: cyl(.3, .3, 1.8, 10), p: [x, y, 0], r: [H, 0, 0], c: 0x9d9a94 }, ...[-1, 1].map(k => ({ g: cyl(.22, .22, .02, 10), p: [x, y, k * .905], r: [H, 0, 0], c: 0x2c2a29 }))]),
   cone: () => [B(0, .03, 0, .3, .05, .3, 0x2f2c2b), { g: cone(.12, .42, 8), p: [0, .25, 0], c: 0xd9622e }, { g: cyl(.062, .082, .09, 8), p: [0, .27, 0], c: WHITE }],
   barrier: () => [...[-.75, .75].map(x => B(x, .4, 0, .06, .8, .34, 0x6b6763)), ...[.45, .72].flatMap(y => seq(6, i => B(-.83 + i * .333, y, 0, .333, .17, .05, i % 2 ? WHITE : 0xb8382f)))],
-  // ремонт дороги: яма, снятый асфальт, ограждение
-  repair: () => [B(0, .02, 0, 1.75, .04, 1.75, 0x3b332d), B(0, .035, .1, 1.1, .03, .95, 0x1d1917), { g: ball(.42), p: [-.55, .05, -.5], s: [1, .75, .9], c: 0x574a3e }, { g: ball(.3), p: [-.15, .04, -.62], s: [1, .7, 1], c: 0x63564a }, ...[[.6, .12, -.55, .4], [.72, .2, -.3, 1.1], [.45, .1, -.75, 2]].map(([x, y, z, a]) => B(x, y, z, .42, .1, .34, 0x4a4b4e, { r: [.25, a, .15] })),
-    ...seq(5, i => B(-.72 + i * .36, .62, .86, .36, .18, .05, i % 2 ? WHITE : 0xb8382f)), ...[-.8, .8].map(x => B(x, .36, .86, .06, .72, .3, 0x6b6763)), B(.1, .35, .1, .05, .95, .05, WOOD, { r: [.5, 0, .4] }), B(.3, .06, .3, .2, .03, .28, STEEL)],
   // прорыв водопровода: траншея с трубой и лужей
   trench: () => [B(0, .02, 0, 3.8, .04, 1.1, 0x1f1a17), B(0, .05, .1, 3.5, .03, .4, 0x55666c), { g: cyl(.17, .17, 3.8, 9), p: [0, .16, -.14], r: [0, 0, H], c: 0x6b4a36 }, { g: cyl(.21, .21, .2, 9), p: [-.6, .16, -.14], r: [0, 0, H], c: 0x4f3a2e }, { g: cyl(.21, .21, .2, 9), p: [.9, .16, -.14], r: [0, 0, H], c: 0x4f3a2e }, { g: ring(.16, .03, 10, 4), p: [.9, .5, -.14], r: [H, 0, 0], c: 0xa33a30 }, B(.9, .4, -.14, .05, .2, .05, STEEL),
     ...seq(7, i => ({ g: ball(.36 + (i % 3) * .07), p: [-1.7 + i * .57, .04, -.76], s: [1, .8, .7], c: i % 2 ? 0x5e5145 : 0x4f443a })), ...seq(5, i => ({ g: ball(.24), p: [-1.6 + i * .8, .02, .78], s: [1, .6, .7], c: 0x5e5145 })), ...[-1.2, 1.3].map(x => B(x, .1, .05, .3, .05, 1.7, WOOD))],
@@ -593,7 +592,7 @@ Object.assign(PROPS, {
   elka: () => [{ g: cyl(.95, 1.0, .2, 10), p: [0, .1, 0], c: 0x8f8d88 }, { g: cyl(.1, .14, .6, 6), p: [0, .4, 0], c: 0x5a4434 }, ...[[.95, 1.2, 1.1], [.78, 1.1, 1.8], [.58, 1.0, 2.45], [.34, .8, 3.05]].map(([r, h, y]) => ({ g: cone(r, h, 10), p: [0, y, 0], c: 0x2f5a3c })), ...seq(26, i => { const y = .75 + i * .1, r = .9 - i * .031; return { g: ball(.065, 0), p: [Math.cos(i * 2.4) * r, y, Math.sin(i * 2.4) * r], c: [0xff4a3a, 0xffd23a, 0x4aa8ff, 0x6fe06a][i % 4], glow: 1, f: 40 + i % 8 }; }), ...star(.2, .07, 0xff3a2a, 1, [0, 3.6, 0], [0, 0, 0])],
 });
 Object.assign(PROPS, MODELS1, MODELS2, MODELS3, HOME_MODELS, GEO_MODELS, BEACH_MODELS, LES_MODELS);
-export const MODELS = Object.fromEntries(Object.entries({ ...UNITS, ...HOUSES, ...PROPS }).map(([k, f]) => [k, () => build(f())]));
+export const MODELS = Object.fromEntries(Object.entries({ ...UNITS, ...AUTOS, ...HOUSES, ...PROPS }).map(([k, f]) => [k, () => build(f())]));
 
 // Вывески: настоящий текст на картинке. [текст, фон, цвет, ширина, высота, x, y, z]
 const SIGNS = {

@@ -22,6 +22,7 @@ export class View {
     const A = b[0], B = b[1] || A, k = B === A ? 1 : Math.min(1, Math.max(0, (t - A.at) / (B.at - A.at)));
     this.tram = A.r >= 0 && B.r >= 0 ? [A.r / 100, B.r / 100, k] : null;
     this.trains = (B.v || []).map((q, i) => { const p = A.v?.[i]; return q && p && p[1] === q[1] && p[0] <= q[0] ? { s: (p[0] + (q[0] - p[0]) * k) / 100, dir: Math.sign(q[1]), n: Math.abs(q[1]), len: trainLen(Math.abs(q[1])) } : null; }); // поезд на каждом пути или null
+    this.tick = Math.min(t, B.at) / TICK; // какой шаг симуляции на экране: по нему горят светофоры
     this.ice = A.i; // лёд на прудах
     const list = [], ents = new Map();
     for (const q of B.e) {

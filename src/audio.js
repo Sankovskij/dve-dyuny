@@ -101,7 +101,7 @@ export class Sound {
   // seen — это место сейчас на экране: о нападении, которое и так видно, не кричим
   notice(m, seen) {
     const k = SAY.find(([r]) => r.test(m))?.[1]; if (k === 'alarm' && seen) return; if (k) this.sys(k);
-    if (k === 'alarm') this.play('fx.attack', { gap: 5 }); else if (k === 'tram' || /сбил поезд/.test(m)) this.play('fx.thud'); else if (['no_place', 'limit', 'stuck'].includes(k)) this.play('fx.error');
+    if (k === 'alarm') this.play('fx.attack', { gap: 5 }); else if (k === 'tram' || /сбил поезд|сбила машина/.test(m)) this.play('fx.thud'); else if (['no_place', 'limit', 'stuck'].includes(k)) this.play('fx.error');
     if (/^Не хватает/.test(m)) { this.play('fx.error'); this.reply('poor', 1); }
   }
   // Приказ отряду: отвечает один случайный из выделенных. Добывать и строить идут только рабочие, за них и ответ
@@ -125,10 +125,10 @@ export class Sound {
   frame(g, list, fx, gone, drops) {
     if (!this.ctx || this.ctx.state !== 'running' || g.mode === 'lobby') return;
     const r = g.r, me = g.me, now = performance.now(), t = this.ctx.currentTime, first = !this.seen || now - this.since < 1200, seen = new Map(), near = (x, y) => Math.hypot(x - r.look.x, y - r.look.z) < r.dist;
-    this.cam = { x: r.look.x, z: r.look.z, d: r.dist }; let bobik, ded, fight = 0; const work = [];
+    this.cam = { x: r.look.x, z: r.look.z, d: r.dist }; let bobik, ded, auto, fight = 0; const work = [];
     for (const e of list) {
       const was = this.seen?.get(e.id), mine = e.o === me;
-      if (e.type === 'bobik') bobik = e; else if (e.type === 'ded') ded = e;
+      if (e.type === 'bobik') bobik = e; else if (e.type === 'ded') ded = e; else if (DEF[e.type].hw) { if (!auto || this.away(e) < this.away(auto)) auto = e; if (e.st === 6 && was && was.st !== 6) this.beep(e); }
       if (e.kind === 'unit') { if (e.st === 4 && near(e.x, e.y)) fight++; if ((e.st === 2 || e.st === 3) && near(e.x, e.y)) work.push(e); if (e.st === 5 && was && was.st !== 5) this.play('fx.radio', { x: e.x, y: e.y }); }
       if (e.kind === 'unit' || e.kind === 'building') seen.set(e.id, { hp: e.hp, prog: e.prog, st: e.st, stun: e.fx & FX.stun, limp: e.fx & FX.limp });
       if (e.type === 'cop' && was && !was.limp && e.fx & FX.limp && near(e.x, e.y)) this.sys('cop_runs');
@@ -137,7 +137,7 @@ export class Sound {
       else {
         if (e.hp < was.hp && !r.sees(e.s ? e.x + e.s / 2 : e.x, e.s ? e.y + e.s / 2 : e.y)) this.shout(e.kind === 'building' ? 'base_hurt' : e.role === 'worker' ? 'worker_hurt' : 'army_hurt', e.kind === 'building' ? 12 : 9);
         if (e.kind === 'building' && was.prog < 100 && e.prog >= 100) { this.play('fx.done'); this.shout('built', 3); }
-        if (e.kind === 'unit' && e.fx & FX.stun && !was.stun && ded && Math.hypot(ded.x - e.x, ded.y - e.y) < 3) this.play('fx.thud', { x: e.x, y: e.y });
+        if (e.kind === 'unit' && e.fx & FX.stun && !was.stun && [ded, auto].some(m => m && Math.hypot(m.x - e.x, m.y - e.y) < 3)) this.play('fx.thud', { x: e.x, y: e.y });
       }
     }
     this.seen = seen;
@@ -155,13 +155,16 @@ export class Sound {
     if (this.fac === 'alco') for (const d of drops) if (d.o === me) this.play('fx.clink', { x: d.x, y: d.y, vol: .5, gap: .5 });
     if (work.length && t > (this.workAt || 0)) { this.workAt = t + .7 + Math.random() * .8; const e = work[Math.random() * work.length | 0]; this.play(e.st === 3 ? 'fx.build' : 'fx.dig', { x: e.x, y: e.y, vol: .4 }); }
     const close = l => l.reduce((a, b) => !a || Math.hypot(b[0] - r.look.x, b[1] - r.look.z) < Math.hypot(a[0] - r.look.x, a[1] - r.look.z) ? b : a, null), tram = close(r.tramCars.map(c => [c.x, c.y]));
-    this.loop('fx.siren', bobik && [bobik.x, bobik.y], .7); this.loop('fx.engine', ded && [ded.x, ded.y], .5); this.loop('fx.tram', tram, .5);
+    this.loop('fx.siren', bobik && [bobik.x, bobik.y], .7); this.loop('fx.engine', (ded || auto) && (!auto || ded && this.away(ded) < this.away(auto) ? [ded.x, ded.y] : [auto.x, auto.y]), .4); this.loop('fx.tram', tram, .5);
     this.loop('fx.brawl', fight > 7 ? [r.look.x, r.look.z] : null, .4); this.loop('fx.night', this.kind === 'night' ? [r.look.x, r.look.z] : null, .3); this.loop('fx.wind', this.kind === 'winter' ? [r.look.x, r.look.z] : null, .3);
     this.railway(r, t, g.paused); this.horn(r, list.filter(e => e.kind === 'unit' && e.o === me && !(e.fx & FX.ghost)));
     if (ded && list.some(e => e.kind === 'unit' && e.o === me && Math.hypot(e.x - ded.x, e.y - ded.y) < 3.5)) this.play('fx.car', { x: ded.x, y: ded.y, gap: 7 });
     if (t > (this.airAt ||= t + 15)) { this.airAt = t + 25 + Math.random() * 35; const c = g.map.props.find(p => p[0] === 'church' && near(p[1], p[2]));
       if (c && Math.random() < .6) this.play('fx.church', { x: c[1], y: c[2], vol: .7 }); else this.play(Math.random() < .5 ? 'fx.dogs' : 'fx.crows', { vol: .25 }); }
   }
+  away(e) { return Math.hypot(e.x - this.cam.x, e.y - this.cam.z); }
+  // Машина сигналит толпе на дороге: у каждой свой тон, записи тоже нет
+  beep(e) { const t = this.ctx.currentTime, p = this.spot(e.x, e.y), f = 340 + e.id * 37 % 120; if (p.v > .03) for (const at of [0, .3]) for (const k of [1, 1.26]) this.tone('square', f * k, t + at, at ? .4 : .14, p, .03, 1500, true); }
   // --- поезд и переезд: записей нет, звук складываем из простых тонов ---
   railway(r, t, paused) {
     const near = r.gates.filter(g => g.on && !paused).map(g => [this.spot(g.x, g.y), g]).sort((a, b) => b[0].v - a[0].v)[0];

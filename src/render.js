@@ -3,7 +3,7 @@ import { Batch, makeMaterial, makeSign, MODELS, WORLD } from './models.js';
 import { STELA } from './sights3.js';
 import { phone, pose } from './poses.js';
 import { paintWood, thicket } from './les.js';
-import { FROST, ICE_SURF, EDGE, WOOD_SURF, DEF, HOMES, TYPES, FACS, FX, CARDS, SIGHT, STORM, TRAIN, MAX_PLAYERS, NONE, WALK_SURF } from './defs.js';
+import { FROST, ICE_SURF, EDGE, WALK_SURF, WOOD_SURF, DEF, HOMES, TYPES, FACS, FX, CARDS, SIGHT, STORM, TRAIN, MAX_PLAYERS, NONE } from './defs.js';
 import { noise2, rng } from './map.js';
 import { look } from './fog.js';
 import { BEACH, coast, seaAxes, seaPlace, shoreField } from './water.js';
@@ -11,6 +11,8 @@ import { bed, buildSea, dotBeach, paintBeach } from './sea.js';
 import { Haze } from './haze.js';
 import { Ice } from './ice.js';
 import { lineOf, nearing, place } from './train.js';
+import { armsOf, BOX, signal, STOP } from './traffic.js';
+import { LENS } from './autos.js';
 import { iceList, shore, shoreK } from './shore.js';
 
 export const TEAM_CSS = ['#3f8cff', '#e8324a', '#33d45c', '#c45cff', '#8fae4e', '#f4f1ea']; // четыре игрока, ничьё, местные
@@ -18,6 +20,10 @@ const TEAM = TEAM_CSS.map(c => new THREE.Color(c));
 export const UNIT_SCALE = 1.22;
 // здание бьют: красный кружок мигает, пока удары идут, и ещё две с половиной секунды
 export const raided = (e, now) => e.kind === 'building' && now - (e.hitAt ?? -1e9) < 2500, blinkOn = now => now % 500 < 300;
+// Цвета машин на дорогах: какой у кого, решает номер машины
+const AUTO_COL = { zhiguli: [0xa8382e, 0xd8d2c0, 0x3f6a94, 0x5a7a4c, 0xc8a040, 0x6a4a6a, 0xe0dcd0], volga: [0xe0b02c], gazel: [0xe8e4d8, 0xe0b840, 0xd8dcde], zil: [0x3f78a8, 0x5a7050, 0x7a8a94] };
+for (const k in AUTO_COL) AUTO_COL[k] = AUTO_COL[k].map(c => new THREE.Color(c));
+const tint = e => AUTO_COL[e.type]?.[e.id * 5 % AUTO_COL[e.type].length] || TEAM[e.o];
 const CARD_COL = [0xff8a2c, 0xe8f0e0, 0xff2c4a, 0x6fb4ff].map(c => new THREE.Color(c));
 // Вид карты: небо и дымка, рассеянный свет [сверху, снизу, сила], солнце или луна [цвет, сила], lit — доля горящих окон,
 // lamp — сила фонарей, lift — подсветка юнитов, чтобы ночью их было видно, water — цвет воды
@@ -102,9 +108,9 @@ export class Renderer {
     const shot = (t, o, u) => {
       const sc = new THREE.Scene(), sun = this.lights(sc), b = new Batch(t, 1, this.mat, false, true), role = DEF[t]?.role || 'carry';
       sun.position.set(4, 7, 6);
-      b.add(0, 0, 0, u ? .5 : .45, 1, TEAM[o], u ? pose(t, 0, 1.2, 0, 0, -1) : null); b.end(); sc.add(b.obj);
+      b.add(0, 0, 0, u ? .5 : .45, 1, tint({ type: t, o, id: 0 }), u ? pose(t, 0, 1.2, 0, 0, -1) : null); b.end(); sc.add(b.obj);
       const c = new THREE.PerspectiveCamera(28, 1, .1, 60);
-      const [k, y] = t === 'ded' || t === 'bobik' ? [5, .55] : { worker: [2.9, .6], melee: [3.1, .64], ranged: [3.2, .7], local: [3.1, .68], base: [8.6, 1.05], eco: [9.2, 1.35], army: [11, 1.2], dump: [8.6, .35], carry: [1.35, 0], bonus: [3, .3] }[role];
+      const [k, y] = DEF[t]?.drives ? [DEF[t].len > 3 ? 6 : 5, .55] : { worker: [2.9, .6], melee: [3.1, .64], ranged: [3.2, .7], local: [3.1, .68], base: [8.6, 1.05], eco: [9.2, 1.35], army: [11, 1.2], dump: [8.6, .35], carry: [1.35, 0], bonus: [3, .3] }[role];
       c.position.set(0, y + k * (u ? .25 : .5), k * (u ? .97 : .86)); c.lookAt(0, y, 0);
       r.render(sc, c);
       const url = this.canvas.toDataURL();
@@ -215,18 +221,23 @@ export class Renderer {
         put('railing', (p[0] + q[0]) / 2, (p[1] + q[1]) / 2, -Math.atan2(dy, dx), 1); p = q;
       });
     }
+    // выезды: по ним машины приезжают из-за края карты. out — насколько точка близко к дороге за забором
+    const exits = map.roads.flatMap(r => [[r[0], r[3]], [r.at(-1), r.at(-4)]]).filter(([p]) => Math.min(p[0], p[1], N - p[0], N - p[1]) < 0).map(([p, q]) => { const L = Math.hypot(p[0] - q[0], p[1] - q[1]); return [...p, (p[0] - q[0]) / L, (p[1] - q[1]) / L]; });
+    const wayOut = (x, y) => Math.min(99, ...exits.map(([a, b, dx, dy]) => (x - a) * dx + (y - b) * dy < -4 ? 99 : Math.abs((x - a) * dy - (y - b) * dx)));
     // дома за границей карты, чтобы посёлок не обрывался
     const outer = [];
     for (let i = 0; i < 60 && outer.length < 16; i++) {
       const k = R() * (N + 20) - 10, d = 5 + R() * 9, [x, y] = [[k, -d], [k, N + d], [-d - 3, k], [N + d + 3, k]][i % 4];
       if (!dry(x, y) || sea && shore(x, y)[0] < BEACH + 3 || deep(x, y)[0] < 3) continue;
+      if ([-5, 0, 5].some(i => [-1.6, 1.6].some(j => wayOut(x + i, y + j) < 3))) continue; // не на дороге
       if (outer.some(q => Math.abs(q[0] - x) < 11 && Math.abs(q[1] - y) < 5)) continue;
       if ((map.rails || []).some(l => { const { h, q } = lineOf(l); return Math.abs((h ? y : x) - q) < (h ? 4 : 8); })) continue; // не на путях
       outer.push([x, y]); const o = pick([...HOMES, 'soviet', 'svechka', 'hotel', 'brutal']); put(o, x, y, 0, o === 'hotel' || o === 'brutal' ? 1.25 : 1, COL[o] && pick(COL[o]), pick([1, 1.22, 1.7]));
     }
-    // бетонный забор по краю карты, на выездах дорог — запертые ворота, там, где проходит поезд, — просвет
+    // бетонный забор по краю карты, на выездах дорог — распахнутые ворота, там, где проходит поезд, — просвет
     for (let i = 0; i < N; i += 2) for (const [x, y, ry, a, b] of [[i + 1, -.1, 0, [i, 0], [i + 1, 0]], [i + 1, N + .1, 0, [i, N - 1], [i + 1, N - 1]], [-.1, i + 1, 1, [0, i], [0, i + 1]], [N + .1, i + 1, 1, [N - 1, i], [N - 1, i + 1]]])
-      if (dry(x, y) && (!sea || shore(x, y)[0] > .5) && sf(...a) !== 13 && sf(...b) !== 13 && (sf(...a) === 9 || sf(...b) === 9 || deep(x, y)[0] > .5)) put(sf(...a) === 9 || sf(...b) === 9 ? 'gate' : 'border', x, y, ry * Math.PI / 2, 1); // вдоль леса забора нет, только ворота
+      if (dry(x, y) && (!sea || shore(x, y)[0] > .5) && sf(...a) !== 13 && sf(...b) !== 13 && sf(...a) !== 9 && sf(...b) !== 9 && deep(x, y)[0] > .5) put('border', x, y, ry * Math.PI / 2, 1); // вдоль леса забора нет, только ворота
+    for (const [x, y, dx, dy] of exits) { const h = Math.abs(dx) > Math.abs(dy), k = h ? x < 0 ? x : x - N : y < 0 ? y : y - N, t = k / (h ? dx : dy) - 1.1; for (const w of [-2.75, 2.75]) put('gate', x - dx * t - dy * w, y - dy * t + dx * w, -Math.atan2(dy, dx), 1); }
     // на воде: пирс, буйки, теплоход вдалеке
     if (sea) {
       const on = seaPlace(sea, N), face = { l: 3, r: 1, t: 2 }[sea.side] * Math.PI / 2, out = (type, u, t, ry = face, cl) => put(type, ...on(u, t), ry, 1, cl);
@@ -261,16 +272,16 @@ export class Renderer {
     for (const q of map.roads) for (let i = 20; i < q.length; i += 46) if (R() < .35 && sf(q[i][0] | 0, q[i][1] | 0) === 9) puffs.push([q[i][0] + .9, .1, q[i][1] + .3, 'steam']);
     this.haze = new Haze(puffs, snow, kind === 'night'); sc.add(this.haze.obj);
     // чаща за лесным краем карты
-    if (wood) for (const [x, y] of thicket(map, R)) { if (x > 0 && y > 0 && x < N && y < N && [9, 12, 13].includes(sf(x | 0, y | 0)) || !dry(x, y)) continue; const q = R(); grove(q < .45 ? 'sosnaT' : q < .85 ? 'elT' : 'berezaT', x, y); }
+    if (wood) for (const [x, y] of thicket(map, R)) { if (x > 0 && y > 0 && x < N && y < N && [9, 12, 13].includes(sf(x | 0, y | 0)) || !dry(x, y) || wayOut(x, y) < 3.2) continue; const q = R(); grove(q < .45 ? 'sosnaT' : q < .85 ? 'elT' : 'berezaT', x, y); }
     // деревья вокруг посёлка
     for (let y = -9; y < N + 9; y += 1.5) for (let x = -9; x < N + 9; x += 1.5) {
       const d = Math.max(-x, -y, x - N, y - N); if (d < -2 || R() < .62) continue;
       const px = x + R(), py = y + R(); if (px > 1.7 && py > 1.7 && px < N - 1.7 && py < N - 1.7) continue;
       const edge = Math.max(-px, -py, px - N, py - N); if (edge > -1 && edge < 1) continue; // не сквозь забор
-      if (sf(Math.min(N - 1, Math.max(0, px | 0)), Math.min(N - 1, Math.max(0, py | 0))) === 9 || deep(px, py)[0] < 1.6 || (map.rails || []).some(l => { const { h, q } = lineOf(l); return Math.abs((h ? py : px) - q) < 2; }) || !dry(px, py) || sea && shore(px, py)[0] < BEACH || outer.some(q => Math.abs(q[0] - px) < 5.6 && Math.abs(q[1] - py) < 2.2)) continue;
+      if (sf(Math.min(N - 1, Math.max(0, px | 0)), Math.min(N - 1, Math.max(0, py | 0))) === 9 || deep(px, py)[0] < 1.6 || (map.rails || []).some(l => { const { h, q } = lineOf(l); return Math.abs((h ? py : px) - q) < 2; }) || !dry(px, py) || wayOut(px, py) < 3 || sea && shore(px, py)[0] < BEACH || outer.some(q => Math.abs(q[0] - px) < 5.6 && Math.abs(q[1] - py) < 2.2)) continue;
       const t = bald(pick(['birch', 'poplar', 'bare', 'bare', 'apple'])); put(t, px, py, R() * 6.3, .95 + R() * .6, t === 'fir' ? pick(COL.fir) : LEAF[t] && pick(LEAF[t]));
     }
-    for (let i = 0; i < (snow ? 500 : 2600); i++) { const x = -14 + R() * (N + 28), y = -14 + R() * (N + 28); if (Math.max(-x, -y, x - N, y - N) > .4 && (!sea || shore(x, y)[0] > BEACH + .5)) put('tuft', x, y, R() * 6, .8 + R() * .9); }
+    for (let i = 0; i < (snow ? 500 : 2600); i++) { const x = -14 + R() * (N + 28), y = -14 + R() * (N + 28); if (Math.max(-x, -y, x - N, y - N) > .4 && wayOut(x, y) > 2.4 && (!sea || shore(x, y)[0] > BEACH + .5)) put('tuft', x, y, R() * 6, .8 + R() * .9); }
     for (let i = 0; i < .8125 * N * N; i++) {
       const x = 1 + R() * (N - 2), y = 1 + R() * (N - 2);
       if (sf(x | 0, y | 0) === WOOD_SURF || !sf(x | 0, y | 0) && !at(x | 0, y | 0) && deep(x, y)[0] < EDGE) { if (!snow || R() < .12) { const q = R(); if (q < .5) put('fern', x, y, R() * 6, .7 + R() * .6); else if (q < .6 && !snow) put('muhomor', x, y, R() * 6, .8 + R() * .7); } continue; } // папоротник и мухоморы
@@ -290,7 +301,7 @@ export class Renderer {
     for (const [t, n] of [['gop_carry', 210], ['goth_carry', 210], ['alco_carry', 210], ['scaffold', 80], ['spark', 300], ['brick', 80], ['card', 80], ['flask', 80], ['orb', 40], ['meteor', 60], ['bullet', 60], ['dot', 400], ['tram', 4]]) sc.add((this.b[t] = new Batch(t, n, this.mat)).obj);
     for (const k in this.b) if (this.b[k].sign) veiled(this.b[k].sign.material);
     for (const [t, n] of [['arm', 400], ['loco', 4], ['wagon', 40]]) sc.add((this.b[t] = new Batch(t, n, this.matG)).obj);
-    this.dead = []; this.shots = []; this.sky = []; this.sirens = []; this.flashes = new Map(); this.ordered = 0;
+    this.dead = []; this.shots = []; this.sky = []; this.sirens = []; this.autos = []; this.flashes = new Map(); this.ordered = 0;
 
     const flat = (g, m, n, ord) => { const q = new THREE.InstancedMesh(g, m, n); q.frustumCulled = false; q.renderOrder = ord; q.count = 0; q.setColorAt(0, c.set(0xffffff)); sc.add(q); return q; };
     const disc = new THREE.CircleGeometry(.44, 18); disc.rotateX(-Math.PI / 2);
@@ -364,6 +375,16 @@ export class Renderer {
       const [x, y, r] = this.cars[i], C = Math.cos(r), S = Math.sin(r); for (const [p, q] of [[.88, .33], [.88, -.33], [-.88, .33], [-.88, -.33]]) spot(x + C * p + S * q, .42, y - S * p + C * q, 1.5, 0xffa01e);
     }
     for (const g of this.gates) if (g.on) { const k = Math.sin(t * 6) > 0 ? .2 : -.2, x = g.x + Math.cos(g.a) * k, y = g.y - Math.sin(g.a) * k; spot(x, 1.25, y + .14, 1.1, 0xff2a18); spot(x, 1.25, y + .15, .4, 0xffb0a0); } // красные горят по очереди
+    for (const [x, y, , j, g] of this.map.lights || []) { // светофоры
+      if (!near(x, y)) continue; const s = signal(j, g, this.tick || 0), on = [s === 0 || s === 3, s === 1 || s === 3, s === 2];
+      on.forEach((v, i) => { if (!v) return; const c = [0xff2a18, 0xffb01c, 0x2cff6a][i]; spot(x, LENS[i], y + .13, 1.1, c); spot(x, LENS[i], y + .14, .36, [0xffb0a0, 0xfff0b0, 0xc0ffd0][i]); });
+    }
+    for (const [x, y, a, l, st] of this.autos) { // фары, стоп-сигналы; сигналит — мигает дальним
+      const C = Math.cos(a), S = Math.sin(a), h = l / 2, flash = st === 6 && t * 5 % 1 < .5, dark = this.map.kind === 'night';
+      if (dark || flash) { for (const k of [-.33, .33]) spot(x + C * h - S * k, .5, y + S * h + C * k, flash ? 1.6 : 1, 0xffe9b0); if (dark) spot(x + C * (h + 1.5), 1, y + S * (h + 1.5) + .7, 3.2, 0x8a7440); } // пятно приподнято, чтобы не уходило под асфальт
+      if (st !== 1) for (const k of [-.36, .36]) spot(x - C * h - S * k, .5, y - S * h + C * k, .9, 0xff2a18);
+    }
+    this.autos.length = 0;
     for (const c of this.trainCars) if (!c.i) { const x = c.x + c.dx * 1.9, y = c.y + c.dy * 1.9; spot(x, 1.45, y, 2, 0xffe9b0); spot(x + c.dx * 2.5, .3, y + c.dy * 2.5, 4.5, 0x8a7440); } // прожектор тепловоза
     for (const [x, y, a] of this.sirens) { // мигалка бобика: огни загораются по очереди, отсвет падает на землю рядом
       const s = Math.sin(t * 13) > 0 ? 1 : -1, on = Math.sin(t * 40) > -.4 ? 1 : .35, px = x + Math.cos(a) * .12 - Math.sin(a) * .25 * s, py = y + Math.sin(a) * .12 + Math.cos(a) * .25 * s;
@@ -434,6 +455,16 @@ export class Renderer {
       else if (q < .5) { g.strokeStyle = '#3f4044'; g.lineWidth = 1.5; g.beginPath(); let a = px * K, b = py * K; g.moveTo(a, b); for (let i = 0; i < 5; i++) g.lineTo(a += (R() - .5) * 22, b += (R() - .5) * 22); g.stroke(); }
     }
     for (const r of roads) line(r, .11, 'rgb(190 188 178 / .75)', [.9, .8]);
+    // перекрёстки: ровный асфальт посередине, зебры и стоп-линии
+    for (const c of map.crosses || []) {
+      blob(...c, 1.88, '#5a5b5f');
+      for (const a of armsOf(roads, c)) {
+        g.save(); g.translate(c[0] * K, c[1] * K); g.rotate(Math.atan2(a.y, a.x)); // теперь x — вдоль улицы от перекрёстка
+        g.fillStyle = '#5a5b5f'; g.fillRect((BOX - 1.2) * K, -1.8 * K, 2.6 * K, 3.6 * K); g.fillStyle = 'rgb(214 212 204 / .85)';
+        for (let w = -1.72; w < 1.6; w += .52) g.fillRect((BOX + .1) * K, w * K, .95 * K, .27 * K);
+        g.fillRect((STOP - .07) * K, -1.8 * K, .16 * K, 1.75 * K); g.restore();
+      }
+    }
     cells(5, (x, y, X, Y) => { g.fillStyle = '#b5b3aa'; g.fillRect(X - 1, Y, 2, K); });
     cells(6, (x, y, X, Y) => { g.fillStyle = '#b5b3aa'; g.fillRect(X, Y - 1, K, 2); });
     cells(7, (x, y, X, Y) => { g.fillStyle = '#6f6d69'; g.fillRect(X - 2, Y - 2, K + 4, K + 4); });
@@ -583,12 +614,12 @@ export class Renderer {
         let da = e.a - p.a; da = Math.atan2(Math.sin(da), Math.cos(da)); p.a += da * Math.min(1, dt * 14);
         const ry = Math.PI / 2 - p.a; let q = pose(e.type, p.ph, stun ? .01 : p.i, p.w, p.k, p.s);
         if (e.st === 5) q = phone(q, t); else if (e.fx & FX.limp) { q[4] += .3; q[5] += Math.sin(p.ph) * .16; } // звонит или хромает
-        if (e.type === 'bobik') this.sirens.push([e.x, e.y, p.a]);
+        if (e.type === 'bobik') this.sirens.push([e.x, e.y, p.a]); else if (AUTO_COL[e.type]) this.autos.push([e.x, e.y, p.a, DEF[e.type].len, e.st]);
         if (stun) q[5] += Math.sin(t * 14) * .16;
         if (e.fx & FX.charm) q[6] += t * 5 % 6.283;
         const ghost = e.fx & FX.ghost && e.o === me; // свои иллюзии чуть парят
-        B[e.type].add(e.x, ghost ? .15 + Math.sin(t * 4) * .08 : 0, e.y, ry, UNIT_SCALE, TEAM[e.o], q);
-        if (dn < 420) { d.position.set(e.x, .035, e.y); const ds = e.type === 'ded' ? 2.6 : e.type === 'bobik' ? 3 : e.type === 'goth_ranged' ? 1.7 : 1.25; d.scale.set(ds, 1, ds); d.updateMatrix(); this.discs.setMatrixAt(dn, d.matrix); this.discs.setColorAt(dn, TEAM[e.o]); dn++; }
+        B[e.type].add(e.x, ghost ? .15 + Math.sin(t * 4) * .08 : 0, e.y, ry, UNIT_SCALE, tint(e), q);
+        if (dn < 420 && !AUTO_COL[e.type]) { d.position.set(e.x, .035, e.y); const ds = e.type === 'ded' ? 2.6 : e.type === 'bobik' ? 3 : e.type === 'goth_ranged' ? 1.7 : 1.25; d.scale.set(ds, 1, ds); d.updateMatrix(); this.discs.setMatrixAt(dn, d.matrix); this.discs.setColorAt(dn, TEAM[e.o]); dn++; }
         if (e.carry) B[DEF[e.type].f + '_carry'].add(e.x - Math.cos(p.a) * .36, .78, e.y - Math.sin(p.a) * .36, ry, 1.15, null, null, 1.15, 0, Math.sin(p.ph) * .12 * p.w);
         let sn = 0; for (const k in ST) if (e.fx & FX[k]) { const h = 1.75 + sn * .2; sn++; for (let i = 0; i < 3; i++) B.spark.add(e.x + Math.cos(t * 5 + i * 2.1) * .32, h, e.y + Math.sin(t * 5 + i * 2.1) * .32, t * 3, 1, col.set(ST[k])); }
         const m = DEF[e.type].hp; if (e.hp < m || sel.has(e.id)) life(e.x, 2.0, e.y, e.hp / m, .8);
@@ -648,7 +679,7 @@ export class Renderer {
         const car = q.type === 'bobik', w = Math.sin(q.t * 15 + q.x * 9), deep = car ? .25 + q.t * .7 : .62 + Math.max(0, q.t - 1.8) * 1.2 + Math.sin(q.t * 6) * .07;
         B[q.type].add(q.x, -deep, q.y, Math.PI / 2 - q.a + (car ? 0 : w * .15), UNIT_SCALE, TEAM[q.o], [w * .5, -w * .5, -2.7 + w * .5, -2.7 - w * .5, 0, 0, 0, 0, 0], UNIT_SCALE, car ? q.t * .25 : 0); if (Math.random() < dt * 14) this.puff(q.x, -.05, q.y, 2, .9, 0xcfe6f0);
       } else if (q.s) { B[q.type].add(q.x + q.s / 2 + Math.sin(q.t * 50) * .04, -q.t * 2.6, q.y + q.s / 2, 0, 1, TEAM[q.o]); if (Math.random() < .5) this.puff(q.x + Math.random() * q.s, .4, q.y + Math.random() * q.s, 2, 2); }
-      else B[q.type].add(q.x, .12 * k - sink * .8, q.y, Math.PI / 2 - q.a, UNIT_SCALE, TEAM[q.o], [-.3, .3, -2 * k, -1.6 * k, 0, 0, 0, 0, -.3], UNIT_SCALE, -k * k * 1.5);
+      else B[q.type].add(q.x, .12 * k - sink * .8, q.y, Math.PI / 2 - q.a, UNIT_SCALE, tint(q), [-.3, .3, -2 * k, -1.6 * k, 0, 0, 0, 0, -.3], UNIT_SCALE, -k * k * 1.5);
     }
     // летящие кирпичи, бутылки и карты
     this.shots = this.shots.filter(q => (q.t += dt) < q.d || (this.impact(q), false));

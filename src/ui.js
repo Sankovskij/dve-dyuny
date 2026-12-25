@@ -1,4 +1,4 @@
-import { FROST, ICE_SURF, WOOD_SURF, BACK, HOMES, MONU, DEF, INCOME, FACTIONS, FX, LOCAL, NONE, buildable, UNIT_CAP, QUEUE_MAX, WALK_SURF } from './defs.js';
+import { FROST, ICE_SURF, WALK_SURF, WOOD_SURF, BACK, HOMES, MONU, DEF, INCOME, FACTIONS, FX, LOCAL, NONE, buildable, UNIT_CAP, QUEUE_MAX } from './defs.js';
 import { iceList, shore } from './shore.js';
 import { seaAxes } from './water.js';
 import { TEAM_CSS, blinkOn, raided } from './render.js';
