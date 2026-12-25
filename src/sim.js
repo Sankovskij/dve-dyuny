@@ -79,20 +79,17 @@ export class Sim {
       const { h, q } = lineOf(p), put = (a, b, v) => { const c = h ? b * N + a : a * N + b; if (a >= 0 && a < N && (v === 1 || this.map.surf[c] === 9 && !this.track[c])) { this.track[c] = v; this.line[c] = i; if (v === 1) this.rail[c] = 1; } };
       for (let a = 0; a < N; a++) { put(a, q - 1, 1); put(a, q, 1); }
       for (let a = 0; a < N; a++) if ([q - 1, q].some(b => this.map.surf[h ? b * N + a : a * N + b] === 9)) for (let k = -2; k <= 2; k++) for (const b of [q - 3, q - 2, q + 1, q + 2]) put(a + k, b, 2);
-      return { h, q, at: rnd(TRAIN.first), s: null, dir: 1, n: 0, len: 0, told: new Set() };
+      return { h, q, at: rnd(TRAIN.first), s: null, dir: 1, n: 0, len: 0 };
     });
   }
   launch(t) {
     const [a, b] = TRAIN.every, [c, d] = TRAIN.cars, n = c + Math.floor(Math.random() * (d - c + 1));
-    Object.assign(t, { s: -TRAIN.look, dir: Math.random() < .5 ? 1 : -1, n, len: trainLen(n), at: this.tick + (a + Math.random() * (b - a)) / DT, told: new Set() });
+    Object.assign(t, { s: -TRAIN.look, dir: Math.random() < .5 ? 1 : -1, n, len: trainLen(n), at: this.tick + (a + Math.random() * (b - a)) / DT });
   }
   stepTrains() {
     for (const t of this.trains) {
       if (t.s === null) { if (this.tick >= t.at) this.launch(t); continue; }
       t.s += TRAIN.speed * DT; if (t.s > this.N + t.len + 30) { t.s = null; continue; } // скрылся в дымке
-      if (this.tick % 5 === 0) for (const u of this.all('unit')) if (u.o < NONE && !u.ghost && u.role !== 'worker' && !u.path?.length && !t.told.has(u.o) && this.trains[this.line[this.cell(u)]] === t && this.trainNear(u.x, u.y, TRAIN.warn)) {
-        t.told.add(u.o); this.say(u.o, 'Идёт поезд! Уберите людей с рельсов', u.x, u.y);
-      }
       for (const u of this.underTrain(t)) {
         this.fx.push([this.tick, 'h', +u.x.toFixed(1), +u.y.toFixed(1)]); this.remove(u);
         if (u.type === 'bobik') { this.squads.find(q => q.car === u).wreck = true; for (const o of this.players) if (!this.out[o] && this.sees(o, u)) this.say(o, 'Поезд снёс бобик! Менты остались без машины', u.x, u.y); }
@@ -157,7 +154,6 @@ export class Sim {
       const fight = this.tick - q.hit < ICE.calm / DT; if (!fight && !q.crack) return;
       const us = this.onIce(i), n = us.reduce((s, u) => s + (u.type === 'bobik' ? ICE.car : 1), 0), dt = DT * 5; // зовётся раз в 5 шагов
       if (!fight || n < ICE.limit) { q.crack = Math.max(0, q.crack - dt / ICE.heal); return; }
-      if (!q.crack) for (const o of new Set(us.map(u => u.o))) if (o < NONE) this.say(o, 'Лёд трещит! Уводите людей с пруда', ...this.map.ponds[i]);
       if ((q.crack += dt / ICE.time * Math.min(2, n / ICE.limit)) >= 1) this.breakIce(q, i, us);
     });
   }
@@ -734,13 +730,12 @@ export class Sim {
       const c = p.call; if (c) { if (Math.hypot(c.x - x, c.y - y) < NPC.scene) { c.x = x; c.y = y; if (c.here) c.end = now + stay; came = true; } continue; }
       free.push([Math.min(...us.map(u => Math.hypot(u.x - x, u.y - y))), p, us]);
     }
-    free.sort((a, b) => a[0] - b[0]); let sent = false;
+    free.sort((a, b) => a[0] - b[0]);
     for (const [d, p, us] of free) {
       if (d > R && !(raid && !came)) break;
-      came = sent = true; p.call = { x, y, here: false, end: now + (20 + d) / DT }; p.talk = null; // времени хватит дойти и в обход
+      came = true; p.call = { x, y, here: false, end: now + (20 + d) / DT }; p.talk = null; // времени хватит дойти и в обход
       for (const u of us) { u.calm = 0; u.shout = Math.min(u.shout, now + Math.random() * 20); if (u.ord?.k !== 'attack') { u.ord = null; u.path = null; } }
     }
-    if (sent) for (const o of new Set([t.o, by.o])) if (o < NONE) this.say(o, raid ? 'Менты услышали, что рушат здание, и бегут сюда' : help ? 'Менты услышали, что бьют местных, и бегут на помощь' : 'Менты услышали драку и бегут сюда', x, y);
   }
   // Ударили одного — поднимаются напарники, а у бабок и соседки. Гадалка сразу убегает
   provoke(t, by) {
@@ -845,23 +840,22 @@ export class Sim {
     u.ord = { k: 'move', x, y }; return false;
   }
   // --- подмога ---
-  // Патрульного почти убили: он хромает прочь от обидчика. Дали передышку — звонит, снова ударили — звонок сорвался.
+  // Патрульного почти убили: он хромает прочь от обидчика. Дали передышку — звонит, снова ударили — замолкает, а оторвётся — договорит.
   stepLimp(u) {
     const l = u.limp, now = this.tick; u.ord = null; u.wind = null;
     if (l.end) { if (now >= l.end) { u.limp = null; u.hp = Math.max(u.hp, DEF[u.type].hp * SWAT.heal); u.path = null; u.calm = now + 100; return; } } // отлежался — снова на службу
-    else if (l.talk) {
+    else if (now - l.hit > SWAT.quiet / DT) { // звонит где встал, хоть на рельсах: переедет трамвай — сам виноват, так задумано
+      if (!l.talk) Object.assign(l, { talk: any(TALK.cop.call), i: 0, at: now });
       u.st = 5; u.path = null; if (now < l.at) return;
-      if (l.i < l.talk.length) { this.speak(u, l.talk[l.i++]); l.at = now + 46; return; }
+      if (l.i < l.talk.length) { this.speak(u, l.talk[l.i++]); l.at = now + SWAT.say / DT; return; }
       l.end = now + SWAT.hurt / DT; u.called = true; this.dispatch(l); return;
-    } else if (now - l.hit > SWAT.quiet / DT) { // звонит где встал, хоть на рельсах: переедет трамвай — сам виноват, так задумано
-      Object.assign(l, { talk: any(TALK.cop.call), i: 0, at: now }); return;
     } else if (now >= u.shout) { u.shout = now + 50; this.speak(u, any(TALK.cop.limp)); }
     if (l.end && Math.hypot(u.x - l.by.x, u.y - l.by.y) > 12) return; // отошёл и сидит
     if (!u.path?.length || now % 20 === u.id % 20) { const p = this.fleeSpot(u, l.by); if (p) this.goPoint(u, ...p); }
     if (u.path) this.walk(u);
   }
   limp(t, by) {
-    if (t.limp) { t.limp.by = by; t.limp.hit = this.tick; if (!t.limp.end) t.limp.talk = null; return; }
+    if (t.limp) { t.limp.by = by; t.limp.hit = this.tick; return; } // ударили во время звонка — замолкает и хромает дальше, а оторвётся — договорит с того же места
     if (t.called || t.hp >= DEF.cop.hp * SWAT.limp || t.charmed) return; // каждый патрульный звонит один раз в жизни и вызывает свой бобик, подмога не звонит никогда
     Object.assign(t, { limp: { by, hit: this.tick }, ord: null, path: null, wind: null, shout: this.tick }); t.post.talk = null;
     // Кто бил его сам, без приказа, переключается на других или идёт дальше: игрок может и не заметить, что мент уполз звонить
@@ -869,14 +863,13 @@ export class Sim {
   }
   // Бобик заезжает с края карты по дороге и встаёт, немного не доехав до места драки
   dispatch(l) {
-    const by = l.by, N = this.N, near = this.ents.has(by.id), [x, y] = this.path.nearestFree(by.x, by.y); this.drivePath ||= new Driver(N, this.blocked);
+    const by = l.by, N = this.N, [x, y] = this.path.nearestFree(by.x, by.y); this.drivePath ||= new Driver(N, this.blocked);
     this.drivePath.survey(this.map.grid, this.rail, this.iceOf, this.map.surf);
     const ends = this.map.roads.flatMap(r => [r[0], r.at(-1)]).filter(([a, b]) => Math.min(a, b, N - a, N - b) < 1).map(([a, b]) => this.path.nearestFree(Math.min(N - .5, Math.max(.5, a)), Math.min(N - .5, Math.max(.5, b))));
     const far = g => { const d = Math.hypot(g[0] - x, g[1] - y); return d < 16 ? 500 - d : d; }; // ближайший въезд, но не вплотную: должно быть видно, как едет
     const gates = (ends.length ? ends : [this.path.nearestFree(.5, y)]).sort((a, b) => far(a) - far(b)), gate = gates.find(g => this.route(g, x, y).ok) || gates[0];
     const car = this.addUnit('bobik', LOCAL, ...gate), q = { k: 'ride', x, y, gate, car, us: [], seen: 0, end: 0, bold: Math.random() < SWAT.rails, wreck: false }; this.squads.push(q);
     car.path = this.route(gate, x, y).path; car.v = 0; if (car.path[0]) this.face(car, ...car.path[0]);
-    for (const o of this.players) if (!this.out[o] && (o === by.o || [...this.ents.values()].some(e => e.o === o && Math.hypot((e.cx ?? e.x) - x, (e.cy ?? e.y) - y) < SWAT.scene))) this.say(o, near ? 'Мент дозвонился! Сюда едет бобик с подмогой' : 'Мент дозвонился! На место драки едет бобик с подмогой', x, y);
     return q;
   }
   route([a, b], x, y) { const path = this.drivePath.find(a, b, x | 0, y | 0, x | 0, y | 0, 0), e = path.at(-1); return { path, ok: !!e && Math.hypot(e[0] - x, e[1] - y) < 5 }; }

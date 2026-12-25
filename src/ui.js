@@ -49,7 +49,7 @@ export class UI {
       const x = v.getContext('2d'), im = x.createImageData(map.N, map.N); for (let i = 0; i < r.litK.length; i++) { im.data[i * 4 + 2] = 12; im.data[i * 4 + 3] = (1 - r.litK[i]) * 150; }
       x.putImageData(im, 0, 0); c.drawImage(v, 0, 0, S, S);
     }
-    map.ponds?.forEach((p, i) => { const v = r.iceNow?.[i] || 0; if (!v || v > 0 && performance.now() % 500 < 250) return; c.fillStyle = v < 0 ? '#1d4254' : '#eaf6fb'; c.beginPath(); for (let a = 0; a < 6.28; a += .25) { const q = shore(p, a); c.lineTo(q[0] * k, q[1] * k); } c.fill(); }); // полынья тёмная, треснувший лёд мигает
+    map.ponds?.forEach((p, i) => { const v = r.iceNow?.[i] || 0; if (v >= 0) return; c.fillStyle = '#1d4254'; c.beginPath(); for (let a = 0; a < 6.28; a += .25) { const q = shore(p, a); c.lineTo(q[0] * k, q[1] * k); } c.fill(); }); // полынья тёмная; о трещинах карта молчит: игрок должен заметить их сам
     if (map.tram) { // рельсы пунктиром, составы красными полосками
       c.strokeStyle = '#2b2624'; c.lineWidth = 3; c.setLineDash([5, 3]); c.beginPath(); for (const [x, y] of map.tram.pts) c.lineTo(x * k, y * k); c.closePath(); c.stroke(); c.setLineDash([]);
       c.strokeStyle = '#ff5a3c'; c.lineWidth = 7;
@@ -144,8 +144,7 @@ export class UI {
   status(e) {
     if (e.kind === 'unit' && e.fx & FX.stun) return 'Оглушён';
     if (e.kind === 'unit' && e.fx & FX.charm) return 'Одурманен, бьёт своих';
-    if (e.kind === 'unit' && e.st === 5) return 'Звонит, вызывает подмогу! Ударьте, и звонок сорвётся';
-    if (e.kind === 'unit' && e.fx & FX.limp) return 'Ранен. Уйдёт — позвонит и вызовет подмогу';
+    if (e.kind === 'unit' && e.fx & FX.limp) return e.st === 5 ? 'Ранен, кому-то звонит' : 'Ранен';
     if (e.role === 'local' && e.st !== 4) return DEF[e.type].hint;
     if (e.kind === 'unit' && e.st === 4) return 'Дерётся';
     if (e.kind === 'unit') return e.st === 3 ? 'Строит' : e.st === 2 ? 'Набирает добычу' : e.carry ? 'Несёт добычу' : e.st === 1 ? 'Идёт' : 'Ждёт приказа';

@@ -374,9 +374,9 @@ for (let seed = 1, n = 0; n < 8; seed++) {
   const s = new Sim({ ...genMap(seed), tram: null, posts: genMap(seed).posts.filter(p => p.k === 'cop') }), b = mine(s, 0, 'base')[0], v = s.addUnit('goth_melee', 1, ...s.path.nearestFree(b.cx, b.y + 3.6)); n++;
   const d = cops(s).map(u => Math.hypot(u.x - v.x, u.y - v.y)), first = cops(s)[d.indexOf(Math.min(...d))].post; b.hp = 1e6; v.hp = 1e6;
   s.command(1, { c: 'attack', ids: [v.id], t: b.id }); run(s, 3);
-  assert(first.call, 'ближайший патруль вызван, карта ' + seed); assert(s.events.some(e => e[0] === 0 && /Менты/.test(e[1])) && s.events.some(e => e[0] === 1 && /Менты/.test(e[1])));
+  assert(first.call, 'ближайший патруль вызван, карта ' + seed);
   run(s, 45); assert(v.hp < 1e6, 'прибежал и бьёт, карта ' + seed);
-  assert.equal(s.events.filter(e => e[0] === 1 && /Менты/.test(e[1])).length, 1, 'о вызове говорят один раз');
+  assert(!s.events.some(e => /Мент/.test(e[1])), 'о вызове не предупреждают');
   s.command(1, { c: 'move', ids: [v.id], x: s.N / 2, y: s.N / 2 }); s.remove(v); run(s, NPC.stay + 3); assert(gone(s), 'успокоились'); run(s, 60);
   assert(first.us.every(u => s.inArea(first, u, 6)), 'вернулись на маршрут, карта ' + seed);
 }
@@ -400,7 +400,7 @@ for (let seed = 1, n = 0; n < 8; seed++) {
     const q = [...Array(48)].map((_, i) => [v.x + Math.cos(i / 48 * 6.28) * r, v.y + Math.sin(i / 48 * 6.28) * r]).find(q => s.path.free(...q) && s.path.find(...q, v.x | 0, v.y | 0, v.x | 0, v.y | 0, 1).length); if (!q) continue; n++;
     for (const u of near.us) { [u.x, u.y] = q; u.ord = u.path = null; }
     s.hurt(g, 1, v); assert.equal(!!near.call, want, `расстояние ${r}, карта ${seed}`); if (!want) continue;
-    assert(s.events.some(e => /помощь/.test(e[1]))); s.command(0, { c: 'attack', ids: [v.id], t: g.id });
+    assert(!s.events.some(e => /Мент/.test(e[1]))); s.command(0, { c: 'attack', ids: [v.id], t: g.id });
     let hit = false; const hurt = s.hurt; s.hurt = function (t, d, by) { if (by.type === 'cop') { hit = true; assert.equal(t.o, 0, 'местных полиция не бьёт'); } return hurt.call(this, t, d, by); }; run(s, 30); assert(hit, 'патруль помог, карта ' + seed);
   }
 }
@@ -451,8 +451,8 @@ const until = (s, sec, f) => { let i = 0; while (!f() && i++ < sec * 20) s.step(
 let far = 0, slowest = 0;
 for (let n = 0; n < 40; n++) {
   const s = only(1 + n), [c, v] = wound(s); assert(c.limp, 'ранен'); assert.equal(s.speed(c), DEF.cop.speed * SWAT.slow); assert(!s.events.some(e => /ранен/.test(e[1])), 'без подсказки');
-  v.stun = 1e9; until(s, 15, () => c.limp?.talk); assert(c.limp.talk, 'звонит, карта ' + n); s.hurt(c, 1, v); assert(!c.limp.talk, 'ударили — звонок сорвался');
-  until(s, 30, () => s.squads.length); assert(s.squads.length, 'дозвонился, карта ' + n); assert(s.fx.some(f => f[1] === 'w' && TALK.cop.call.flat().includes(WORDS[f[3]]))); const b = car(s), at = [b.x, b.y]; assert(Math.min(at[0], at[1], s.N - at[0], s.N - at[1]) < 3, 'въезжает с края');
+  v.stun = 1e9; until(s, 15, () => c.limp?.talk); assert(c.limp.talk, 'звонит, карта ' + n); s.hurt(c, 1, v); const told = c.limp.i, hush = s.tick; s.step(); assert(c.st !== 5, 'ударили — замолчал'); until(s, 15, () => c.st === 5); assert((s.tick - hush) / 20 >= SWAT.quiet && c.limp.i >= told, 'оторвался — договаривает');
+  until(s, 30, () => s.squads.length); assert(s.squads.length, 'дозвонился, карта ' + n); assert(!s.events.some(e => /Мент|бобик/.test(e[1])), 'о подмоге не предупреждают'); assert(s.fx.some(f => f[1] === 'w' && TALK.cop.call.flat().includes(WORDS[f[3]]))); const b = car(s), at = [b.x, b.y]; assert(Math.min(at[0], at[1], s.N - at[0], s.N - at[1]) < 3, 'въезжает с края');
   const t = until(s, 60, () => swat(s).length); assert.equal(swat(s).length, SWAT.crew, 'приехали, карта ' + n); slowest = Math.max(slowest, t); assert(!s.onRail(b.x, b.y) || !b.path.length); const d = Math.hypot(b.x - v.x, b.y - v.y); far = Math.max(far, d);
   assert.equal(s.hostile(v, b), false); s.hurt(b, 1e5, v); assert(s.ents.has(b.id), 'бобик не ломается');
   const w = s.addUnit('gop_worker', 0, ...s.path.nearestFree(v.x + 1, v.y + 1)); w.stun = 1e9; until(s, 40, () => !s.ents.has(v.id)); assert(!s.ents.has(v.id), 'обидчика застрелили, карта ' + n); assert.equal(w.hp, DEF.gop_worker.hp, 'рабочего не тронули');
@@ -465,7 +465,7 @@ for (const N of [2, 4]) for (let n = 1; n <= 12; n++) {
   for (const c of cs) { [c.x, c.y] = s.path.nearestFree(v.x + 1, v.y + 1); c.hp = 40; s.hurt(c, 1, v); } let cars = 0, crew = new Set();
   until(s, 60, () => { cars = Math.max(cars, s.squads.length); for (const u of swat(s)) crew.add(u.id); return crew.size === N * SWAT.crew; }); const K = cs.filter(c => c.called).length; if (n % 2) assert.equal(K, N, 'дозвонились все, карта ' + n); if (!K) continue; // на картах с трамваем кого-то может переехать до звонка
   assert.equal(cars, K, 'бобиков сразу, карта ' + n); assert.equal(crew.size, K * SWAT.crew, 'все приехали, карта ' + n);
-  const l = s.squads.map(q => q.car); for (const a of l) for (const b of l) if (a !== b) assert(Math.hypot(a.x - b.x, a.y - b.y) > 1.5, 'не стоят друг в друге, карта ' + n);
+  const l = s.squads.filter(q => !q.wreck).map(q => q.car); /* снесённую трамваем не считаем: на её место можно встать */ for (const a of l) for (const b of l) if (a !== b) assert(Math.hypot(a.x - b.x, a.y - b.y) > 1.5, 'не стоят друг в друге, карта ' + n);
   for (const c of cs) if (c.called && s.ents.has(c.id)) { c.limp = null; c.hp = 40; s.hurt(c, 1, v); assert(!c.limp, 'второй раз не звонит'); }
   s.remove(v); until(s, 120, () => !s.squads.length); assert(!s.squads.length && !car(s) && !swat(s).length, 'все уехали, карта ' + n);
   const w = s.addUnit('gop_melee', 0, cs[0].x, cs[0].y), c = s.addUnit('cop', LOCAL, cs[0].x, cs[0].y); c.post = cs[0].post; c.shout = c.calm = 0; w.stun = 1e9; c.hp = 40; s.hurt(c, 1, w); until(s, 15, () => s.squads.length); assert(s.squads.length === 1 || n % 2 === 0 && !s.ents.has(c.id), 'новый патрульный дозвонился сразу после отъезда'); // или его переехал трамвай
@@ -649,7 +649,7 @@ if (part('train')) {
   for (const [m, id] of maps.slice(0, 12)) {
     const s = base(m), t = s.trains[0], c = [...Array(m.N).keys()].find(a => a > 25 && [-3, -2, -1, 0, 1, 2].every(b => [0, 1, 2, 3, 4, 5].every(k => s.path.free(...(t.h ? [a + k + .5, t.q + b + .5] : [t.q + b + .5, a + k + .5]))))); if (c === undefined) continue;
     const at = (k, b = .5) => t.h ? [c + k + .5, t.q + b] : [t.q + b, c + k + .5], w = s.addUnit('gop_worker', 0, ...at(0)), f = s.addUnit('gop_melee', 0, ...at(4)), l = s.addUnit('railman', LOCAL, ...at(2)); f.hp = 1e6; Object.assign(l, { post: { k: 'railman', us: [l], spots: [at(2)], at: at(2) }, wait: 0, calm: 1e9, shout: 1e9 }); w.rest = 1e9;
-    call(s, t, 1); run(s, 26); assert(s.ents.has(w.id) && s.ents.has(l.id), 'рабочий и обходчик сошли, ' + id); assert(!s.ents.has(f.id), 'боец сбит, ' + id); assert(s.events.some(e => /^Идёт поезд/.test(e[1])) && s.events.some(e => /сбил поезд/.test(e[1])));
+    call(s, t, 1); run(s, 26); assert(s.ents.has(w.id) && s.ents.has(l.id), 'рабочий и обходчик сошли, ' + id); assert(!s.ents.has(f.id), 'боец сбит, ' + id); assert(!s.events.some(e => /^Идёт поезд/.test(e[1])) && s.events.some(e => /сбил поезд/.test(e[1])));
   }
   // машины: дед и бобик ждут за шлагбаумом и целы, потом едут дальше
   let waits = 0; for (const [m, id] of maps) {
@@ -683,11 +683,11 @@ if (part('ice')) {
   { const { s, l } = pond(5, 4, true); go(s, 15); assert(l.every(u => s.ents.has(u.id)), 'девятерых лёд держит'); assert(!/Лёд/.test(said(s))); assert.equal(s.snapshot().i[0], 0); }
   { const { s, l } = pond(10, 10, false); go(s, 15); assert(l.every(u => s.ents.has(u.id)), 'без драки лёд держит'); }
   { const { s, l, x, y } = pond(6, 6, true), dry = s.addUnit('gop_melee', 0, ...s.path.nearestFree(x + 8, y)), cop = s.addUnit('cop', LOCAL, x, y + 2); cop.stun = dry.stun = 1e9;
-    go(s, 1); assert.equal(s.events.filter(e => /^Лёд трещит/.test(e[1])).length, 2, 'предупредили обоих'); assert(s.snapshot().i[0] > 0); assert(l.every(u => s.ents.has(u.id)));
+    go(s, 1); assert(!/Лёд/.test(said(s)), 'о трещинах не предупреждают'); assert(s.snapshot().i[0] > 0); assert(l.every(u => s.ents.has(u.id)));
     go(s, 3); assert(l.every(u => !s.ents.has(u.id)) && !s.ents.has(cop.id), 'утонули все'); assert(s.ents.has(dry.id), 'на берегу живы'); assert(/Утонули ваши люди: 6/.test(said(s))); assert(s.fx.some(f => f[1] === 'i'));
     assert(!s.path.free(x, y) && s.snapshot().i[0] < 0 && s.snapshot().i[1] === 0); dry.stun = 0; s.command(0, { c: 'move', ids: [dry.id], x, y }); run(s, 10); assert(s.iceAt(dry.x, dry.y) < 0, 'в воду не идут');
     run(s, ICE.back); assert(s.path.free(x, y) && s.snapshot().i[0] === 0, 'замёрз'); s.command(0, { c: 'move', ids: [dry.id], x, y }); run(s, 10); assert.equal(s.iceAt(dry.x, dry.y), 0, 'и снова держит'); }
-  { const { s, l } = pond(6, 6, true); go(s, 1.5); assert(/трещит/.test(said(s))); const [x, y] = s.path.nearestFree(s.map.ponds[0][0] + 9, s.map.ponds[0][1]); for (const u of l.slice(1, 5)) { u.x = x; u.y = y; } go(s, 20); assert(l.every(u => s.ents.has(u.id)), 'увели лишних — лёд выдержал'); assert.equal(s.snapshot().i[0], 0, 'трещины заросли'); }
+  { const { s, l } = pond(6, 6, true); go(s, 1.5); assert(s.snapshot().i[0] > 0 && !/Лёд/.test(said(s))); const [x, y] = s.path.nearestFree(s.map.ponds[0][0] + 9, s.map.ponds[0][1]); for (const u of l.slice(1, 5)) { u.x = x; u.y = y; } go(s, 20); assert(l.every(u => s.ents.has(u.id)), 'увели лишних — лёд выдержал'); assert.equal(s.snapshot().i[0], 0, 'трещины заросли'); }
   { // в тумане трещин не видно, полынью видно всем
     const { s } = pond(6, 6, true); s.fog = true; for (const u of [...s.all('unit')]) if (u.o === 1) u.o = 0; s.stepFog(); s.ice[0].crack = .5; assert(s.snapFor(0).i[0] > 0); assert.equal(s.snapFor(1).i[0], 0); s.breakIce(s.ice[0], 0, []); assert(s.snapFor(1).i[0] < 0); }
   { // бобик на льду тонет вместе со всеми
