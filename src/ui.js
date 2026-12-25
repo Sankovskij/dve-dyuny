@@ -1,4 +1,5 @@
-import { BACK, HOMES, MONU, DEF, INCOME, FACTIONS, FX, LOCAL, NONE, buildable, UNIT_CAP, QUEUE_MAX } from './defs.js';
+import { ICE_SURF, BACK, HOMES, MONU, DEF, INCOME, FACTIONS, FX, LOCAL, NONE, buildable, UNIT_CAP, QUEUE_MAX } from './defs.js';
+import { shore } from './shore.js';
 import { TEAM_CSS, blinkOn, raided } from './render.js';
 
 const $ = s => document.querySelector(s);
@@ -28,7 +29,7 @@ export class UI {
   setMap(map) {
     const c = this.base = document.createElement('canvas'); c.width = c.height = map.N;
     const x = c.getContext('2d'), im = x.createImageData(map.N, map.N), home = [156, 142, 132];
-    const SF = { 10: [150, 118, 84], 11: [92, 124, 78], 13: [112, 104, 96] };
+    const SF = { [ICE_SURF]: [150, 196, 216], 10: [150, 118, 84], 11: [92, 124, 78], 13: [112, 104, 96] };
     const pal = [{ winter: [186, 194, 202], river: [96, 106, 80], prom: [98, 92, 80] }[map.kind] || [96, 98, 82], [70, 78, 62], [78, 96, 104], [122, 121, 116]], road = [176, 176, 178]; // трава, деревья и заборы, вода, стоянки
     const built = new Uint8Array(map.N * map.N); for (const [t, px, py, w, h] of map.props) if (['dacha', ...HOMES, 'svechka', 'barak', 'garage', 'church', 'dk', 'station', 'factory', 'tank', 'gashouse', 'gaspumps', 'shell', 'container', 'stall', 'tribune', 'wagon', 'loco', 'kiosk', 'kiosk2', ...Object.keys(BACK).filter(k => k !== 'avrora'), ...Object.values(MONU).flatMap(Object.keys)].includes(t)) for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) built[(py + j) * map.N + px + i] = 1;
     map.grid.forEach((v, i) => im.data.set([...(built[i] ? home : map.surf[i] === 9 ? road : v !== 1 && SF[map.surf[i]] || pal[v]), 255], i * 4)); x.putImageData(im, 0, 0);
@@ -46,6 +47,7 @@ export class UI {
       const x = v.getContext('2d'), im = x.createImageData(map.N, map.N); for (let i = 0; i < r.litK.length; i++) { im.data[i * 4 + 2] = 12; im.data[i * 4 + 3] = (1 - r.litK[i]) * 150; }
       x.putImageData(im, 0, 0); c.drawImage(v, 0, 0, S, S);
     }
+    map.ponds?.forEach((p, i) => { const v = r.iceNow?.[i] || 0; if (!v || v > 0 && performance.now() % 500 < 250) return; c.fillStyle = v < 0 ? '#1d4254' : '#eaf6fb'; c.beginPath(); for (let a = 0; a < 6.28; a += .25) { const q = shore(p, a); c.lineTo(q[0] * k, q[1] * k); } c.fill(); }); // полынья тёмная, треснувший лёд мигает
     if (map.tram) { // рельсы пунктиром, составы красными полосками
       c.strokeStyle = '#2b2624'; c.lineWidth = 3; c.setLineDash([5, 3]); c.beginPath(); for (const [x, y] of map.tram.pts) c.lineTo(x * k, y * k); c.closePath(); c.stroke(); c.setLineDash([]);
       c.strokeStyle = '#ff5a3c'; c.lineWidth = 7;

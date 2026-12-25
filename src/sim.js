@@ -1,5 +1,5 @@
 // Симуляция. Работает только у создателя сессии; все игроки видят её через снимки.
-import { DEF, TI, TYPES, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, START_CREW, CARRY, INCOME, AGGRO, RUSH, SPLASH, BONUS, STEAL, ROB, STORM, REST, SIGHT, FACTIONS, FX, LOCAL, NONE, NPC, SWAT, GUARD, MATES, PUB, TALK, WORDS, TRAM, buildable, canPlace, solid } from './defs.js';
+import { DEF, TI, TYPES, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, START_CREW, CARRY, INCOME, AGGRO, RUSH, SPLASH, BONUS, STEAL, ROB, STORM, REST, SIGHT, FACTIONS, FX, LOCAL, NONE, NPC, SWAT, ICE, ICE_SURF, GUARD, MATES, PUB, TALK, WORDS, TRAM, buildable, canPlace, solid } from './defs.js';
 import { Driver, Pather } from './path.js';
 import { look } from './fog.js';
 
@@ -15,7 +15,7 @@ export class Sim {
     Object.assign(this, { facs, over: -1, gaveUp: -1, shots: [], fx: [], lost: [], names: names || each(() => 'Соперник'), out: each(() => 0), alarm: each(() => -999), raid: each(() => ({ from: 0, last: -1e9 })), squads: [], map, N: map.N, tick: 0, nextId: 1, bonusAt: BONUS.first / DT, food: each(() => START_FOOD), ents: new Map(), events: [] });
     this.blocked = Uint8Array.from(map.grid, v => solid(v) ? 1 : 0);
     this.occ = new Uint8Array(this.N * this.N);
-    this.setTram(map.tram);
+    this.setTram(map.tram); this.setIce(map.ponds || []);
     this.path = new Pather(this.N, this.blocked, this.rail);
     for (const [x, y, n] of map.res) this.addPlace('dump', NONE, x, y).amount = n;
     map.starts.forEach(([x, y], o) => {
@@ -70,6 +70,42 @@ export class Sim {
     const t = this.tram, at = this.near[k] / t.pts.length * t.L, M = t.L / t.n, d = ((at - t.s) % M + M) % M;
     return d < TRAM.look || d > M - TRAM.len - 1;
   }
+  // --- ледяной пруд ---
+  // crack — насколько лёд треснул (1 — проломился), hit — когда на нём последний раз дрались, back — на каком шаге полынья замёрзнет
+  setIce(l) {
+    const { N } = this; this.iceOf = new Int8Array(N * N).fill(-1); this.ice = l.map(() => ({ cells: [], crack: 0, hit: -1e9, back: 0 }));
+    if (l.length) for (let c = 0; c < N * N; c++) if (this.map.surf[c] === ICE_SURF && this.map.grid[c] === 3) { let b = 0; l.forEach(([x, y], i) => { const d = Math.hypot(c % N - x, (c / N | 0) - y); if (d < Math.hypot(c % N - l[b][0], (c / N | 0) - l[b][1])) b = i; }); this.iceOf[c] = b; this.ice[b].cells.push(c); }
+  }
+  iceAt(x, y) { return this.iceOf[(y | 0) * this.N + (x | 0)] ?? -1; } // номер пруда или -1
+  onIce(i) { return [...this.all('unit')].filter(u => !u.ghost && this.iceAt(u.x, u.y) === i); }
+  stepIce() {
+    this.ice.forEach((q, i) => {
+      if (q.back) { if (this.tick >= q.back) { q.back = 0; q.crack = 0; for (const c of q.cells) this.blocked[c] = 0; } return; }
+      const fight = this.tick - q.hit < ICE.calm / DT; if (!fight && !q.crack) return;
+      const us = this.onIce(i), n = us.reduce((s, u) => s + (u.type === 'bobik' ? ICE.car : 1), 0), dt = DT * 5; // зовётся раз в 5 шагов
+      if (!fight || n < ICE.limit) { q.crack = Math.max(0, q.crack - dt / ICE.heal); return; }
+      if (!q.crack) for (const o of new Set(us.map(u => u.o))) if (o < NONE) this.say(o, 'Лёд трещит! Уводите людей с пруда', ...this.map.ponds[i]);
+      if ((q.crack += dt / ICE.time * Math.min(2, n / ICE.limit)) >= 1) this.breakIce(q, i, us);
+    });
+  }
+  // Тонут все, кто на льду, и свои, и чужие. Дальше тут вода, пока не замёрзнет
+  breakIce(q, i, us) {
+    const [x, y] = this.map.ponds[i], dead = this.players.map(() => 0); q.back = this.tick + ICE.back / DT; q.crack = 0; q.hit = -1e9;
+    this.fx.push([this.tick, 'i', x, y]);
+    for (const c of q.cells) this.blocked[c] = 1;
+    for (const u of [...this.all('unit')]) if (this.iceAt(u.x, u.y) === i) {
+      if (u.o < NONE && !u.ghost) dead[u.o]++;
+      if (u.type === 'bobik') { const s = this.squads.find(s => s.car === u); if (s.k === 'fight' || s.k === 'back') s.wreck = true; else this.squads.splice(this.squads.indexOf(s), 1); } // экипаж снаружи довоюет и уйдёт пешком
+      this.remove(u);
+    }
+    for (const u of this.all('unit')) if (u.path && u.type !== 'bobik' && u.type !== 'ded') u.repath = true;
+    for (const s of this.squads) if (!s.wreck && (s.k === 'ride' || s.k === 'leave')) { // едущему — новая дорога, в обход
+      if (s.k === 'ride') { [s.x, s.y] = this.path.nearestFree(s.x, s.y); s.slot = null; } this.drivePath.survey(this.map.grid, this.rail, this.iceOf);
+      s.car.path = this.route([s.car.x, s.car.y], ...(s.k === 'ride' ? [s.x, s.y] : s.gate)).path;
+    }
+    dead.forEach((n, o) => { if (n) this.say(o, `Лёд проломился! Утонули ваши люди: ${n}`, x, y); });
+  }
+  iceState() { return this.ice.map(q => q.back ? -Math.max(1, Math.ceil((q.back - this.tick) * DT / ICE.back * 100)) : Math.round(q.crack * 99)); } // 0 целый, до 99 трещит, от -100 до -1 полынья
   // --- сущности ---
   addPlace(type, o, x, y) {
     const s = DEF[type].size;
@@ -746,7 +782,7 @@ export class Sim {
   // Бобик заезжает с края карты по дороге и встаёт, немного не доехав до места драки
   dispatch(l) {
     const by = l.by, N = this.N, near = this.ents.has(by.id), [x, y] = this.path.nearestFree(by.x, by.y); this.drivePath ||= new Driver(N, this.blocked);
-    this.drivePath.survey(this.map.grid, this.rail);
+    this.drivePath.survey(this.map.grid, this.rail, this.iceOf);
     const ends = this.map.roads.flatMap(r => [r[0], r.at(-1)]).filter(([a, b]) => Math.min(a, b, N - a, N - b) < 1).map(([a, b]) => this.path.nearestFree(Math.min(N - .5, Math.max(.5, a)), Math.min(N - .5, Math.max(.5, b))));
     const far = g => { const d = Math.hypot(g[0] - x, g[1] - y); return d < 16 ? 500 - d : d; }; // ближайший въезд, но не вплотную: должно быть видно, как едет
     const gates = (ends.length ? ends : [this.path.nearestFree(.5, y)]).sort((a, b) => far(a) - far(b)), gate = gates.find(g => this.route(g, x, y).ok) || gates[0];
@@ -758,7 +794,7 @@ export class Sim {
   route([a, b], x, y) { const path = this.drivePath.find(a, b, x | 0, y | 0, x | 0, y | 0, 0), e = path.at(-1); return { path, ok: !!e && Math.hypot(e[0] - x, e[1] - y) < 5 }; }
   // Бобиков может быть несколько. Едущий вплотную впереди: ждёт тот, кто выехал позже, иначе встали бы нос к носу
   queued(c) { return this.squads.some(({ k, car: m }) => k === 'ride' && m.id < c.id && Math.hypot(m.x - c.x, m.y - c.y) < 3.4 && (m.x - c.x) * Math.cos(c.a) + (m.y - c.y) * Math.sin(c.a) >= 0); }
-  canPark(q, x, y, a) { return q.bold || [0, 1.3, -1.3].every(k => !this.onRail(x + Math.cos(a) * k, y + Math.sin(a) * k)); } // не на рельсах, но кое-кому всё равно (bold)
+  canPark(q, x, y, a) { return q.bold || [0, 1.3, -1.3].every(k => { const i = x + Math.cos(a) * k, j = y + Math.sin(a) * k; return !this.onRail(i, j) && this.iceAt(i, j) < 0; }); } // не на рельсах и не на льду, но кое-кому всё равно (bold)
   taken(q, x, y, r) { return this.squads.some(p => p !== q && !p.wreck && (p.k !== 'ride' || p.slot) && Math.hypot((p.slot?.[0] ?? p.car.x) - x, (p.slot?.[1] ?? p.car.y) - y) < r); } // тут уже стоит или вот-вот встанет другой
   // Ближайший свободный пятачок рядом, куда можно свернуть по прямой
   parking(q) {
@@ -806,7 +842,7 @@ export class Sim {
       if (alive.length && now < q.late) return;
       for (const u of alive) this.ents.delete(u.id); // не смог дойти — подобрали
       if (q.wreck) { this.squads.splice(this.squads.indexOf(q), 1); return; }
-      q.k = 'leave'; this.drivePath.survey(this.map.grid, this.rail); c.path = this.route([c.x, c.y], ...q.gate).path; c.v = 0; this.speak(c, any(TALK.swat.back));
+      q.k = 'leave'; this.drivePath.survey(this.map.grid, this.rail, this.iceOf); c.path = this.route([c.x, c.y], ...q.gate).path; c.v = 0; this.speak(c, any(TALK.swat.back));
     }
     if (this.drive(c)) { this.ents.delete(c.id); this.squads.splice(this.squads.indexOf(q), 1); }
   }
@@ -955,6 +991,7 @@ export class Sim {
   hurt(t, dmg, by) {
     if (t.hp <= 0 || !dmg || DEF[t.type].proof) return;
     t.hp -= t.ghost ? dmg * 2 : dmg;
+    if (this.ice.length) for (const u of [t, by]) { const i = u.s ? -1 : this.iceAt(u.x, u.y); if (i >= 0) this.ice[i].hit = this.tick; } // на льду дерутся
     if (t.squad && by.o < NONE) (t.squad.hit ||= new Set()).add(by.o);
     if (t.o < NONE && by.o !== t.o && this.tick - this.alarm[t.o] > 300) this.say(t.o, 'На вас напали!', t.s ? t.cx : t.x, t.s ? t.cy : t.y);
     if (t.o < NONE && by.o !== t.o) this.alarm[t.o] = this.tick;
@@ -1000,6 +1037,7 @@ export class Sim {
     for (const b of [...this.all('building')]) this.stepBuilding(b);
     if (this.tick % 4 === 0) this.stepFog();
     if (this.tick % 20 === 0) this.stepLost();
+    if (this.tick % 5 === 0) this.stepIce();
     this.separate(); this.stepTram(); for (const q of [...this.squads]) this.stepSquad(q); for (const q of this.pubs) this.stepPub(q); this.stepBonus();
     for (const o of this.players) if (!this.out[o] && !this.count('building', o)) this.knock(o, 1); // без зданий — проигрыш
   }
@@ -1033,7 +1071,8 @@ export class Sim {
     const m = this.mem[o], e = [], shown = new Set();
     for (const q of s.e) { const u = this.ents.get(q[0]); if (!this.sees(o, u)) continue; e.push(q); shown.add(u.id); if (u.s && u.o < NONE && u.o !== o) m.set(u.id, q); }
     for (const [id, q] of m) if (!shown.has(id)) { if (!this.ents.has(id) && this.litPlace(o, q[3], q[4], DEF[TYPES[q[1]]].size)) m.delete(id); else e.push(q); }
-    return { ...s, f: s.f.map((v, i) => i === o ? v : 0), e };
+    const i = s.i.map((v, k) => v > 0 && !this.lit(o, ...this.map.ponds[k]) ? 0 : v); // трещины видно только вблизи, полынью всем
+    return { ...s, f: s.f.map((v, i) => i === o ? v : 0), i, e };
   }
   // Какие события боя игрок замечает
   fxFor(o, l) {
@@ -1057,6 +1096,6 @@ export class Sim {
       else if (u.kind === 'resource') e.push([u.id, t, u.o, u.x, u.y, u.amount, w.get(u.id) || 0]);
       else e.push([u.id, t, u.o, u.x, u.y, Math.floor(u.prog * 100), u.q.map(k => TI[k]), u.q.length ? Math.floor(u.tp / DEF[u.q[0]].time * 100) : 0, u.rally ? [+u.rally.x.toFixed(1), +u.rally.y.toFixed(1)] : 0, w.get(u.id) || 0, Math.ceil(u.hp)]);
     }
-    return { k: 's', t: this.tick, f: this.food, w: this.over, g: this.gaveUp, d: this.out, r: this.tram ? Math.round(this.tram.s * 100) : -1, e };
+    return { k: 's', t: this.tick, f: this.food, w: this.over, g: this.gaveUp, d: this.out, r: this.tram ? Math.round(this.tram.s * 100) : -1, i: this.iceState(), e };
   }
 }

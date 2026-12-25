@@ -12,7 +12,7 @@ const MAX = 10; // звуков одновременно
 const BRAWL = { all: 3, same: 1, gap: .13, again: .3 }, DUCK = .45; // DUCK — насколько тише шумы, пока кто-то говорит
 const FIGHT = new Set(['bat', 'bottle', 'punch', 'brick', 'throw', 'card', 'magic', 'shot', 'fall'].map(k => 'fx.' + k));
 // Уведомления игры, у которых есть системный голос
-const SAY = [[/^На вас напали/, 'alarm'], [/^Менты/, 'cops'], [/^Мент (дозвонился|вызвал)|едет бобик/i, 'squad'], [/^На районе появился дошик/, 'bonus'], [/^Дошик ваш/, 'bonus_mine'], [/^Дошик достался/, 'bonus_lost'], [/^Гадалка/, 'thief'],
+const SAY = [[/^На вас напали/, 'alarm'], [/^Менты/, 'cops'], [/^Мент (дозвонился|вызвал)|едет бобик/i, 'squad'], [/^На районе появился дошик/, 'bonus'], [/^Дошик ваш/, 'bonus_mine'], [/^Дошик достался/, 'bonus_lost'], [/^Гадалка/, 'thief'], [/^Лёд трещит/, 'ice'],
   [/^Подмога разбита|^Трамвай снёс/, 'squad_beaten'], [/переехал трамвай/, 'tram'], [/выбывает|сдаётся/, 'out'], [/^Здесь строить нельзя|нет места/, 'no_place'], [/^Построек уже|^Очередь заполнена|^Больше .* нельзя/, 'limit'], [/не может дойти|^Некуда нести/, 'stuck']];
 const HIT = { gop_melee: 'bat', alco_melee: 'bottle', pal2: 'bottle' }, THROW = { goth_ranged: 'card', swat: 'shot' }, LAND = { gop_ranged: 'brick', alco_ranged: 'bottle', goth_ranged: 'magic' };
 const HORN = { ahead: 17, side: 1.6, gap: 6 }; // за сколько клеток до человека звонит трамвай (едет 6 клеток в секунду), как далеко человек от рельсов, секунд между звонками
@@ -100,7 +100,7 @@ export class Sound {
   // seen — это место сейчас на экране: о нападении, которое и так видно, не кричим
   notice(m, seen) {
     const k = SAY.find(([r]) => r.test(m))?.[1]; if (k === 'alarm' && seen) return; if (k) this.sys(k);
-    if (k === 'alarm') this.play('fx.attack', { gap: 5 }); else if (k === 'tram') this.play('fx.thud'); else if (['no_place', 'limit', 'stuck'].includes(k)) this.play('fx.error');
+    if (k === 'alarm') this.play('fx.attack', { gap: 5 }); else if (k === 'tram') this.play('fx.thud'); else if (k === 'ice') this.play('fx.attack', { gap: 5 }); else if (['no_place', 'limit', 'stuck'].includes(k)) this.play('fx.error');
     if (/^Не хватает/.test(m)) { this.play('fx.error'); this.reply('poor', 1); }
   }
   // Приказ отряду: отвечает один случайный из выделенных. Добывать и строить идут только рабочие, за них и ответ
@@ -144,6 +144,7 @@ export class Sound {
       if (f[1] === 'h') { let b = null, bd = 2.2; for (const e of list) if (e.kind === 'unit' && e.st === 4) { const d = Math.hypot(e.x - f[2], e.y - f[3]); if (d < bd && DEF[e.type].range < 2) { bd = d; b = e; } } this.play('fx.' + (HIT[b?.type] || 'punch'), { x: f[2], y: f[3] }); }
       else if (f[1] === 's') { const type = TYPES[f[2]]; this.play('fx.' + (THROW[type] || 'throw'), { x: f[5], y: f[6], vol: .7 }); const l = LAND[type]; if (l) setTimeout(() => this.play('fx.' + l, { x: f[5], y: f[6] }), f[7] * 50); }
       else if (f[1] === 'k') setTimeout(() => this.play('fx.brick', { x: f[2], y: f[3] }), f[4] * 50); // камень с неба
+      else if (f[1] === 'i') { for (const k of this.has('fx.ice') ? ['ice'] : ['brick', 'bottle']) this.play('fx.' + k, { x: f[2], y: f[3], gap: 0 }); this.play('fx.splash', { x: f[2], y: f[3] }); } // лёд проломился
       else if (f[1] === 'm') this.play('fx.magic', { x: f[2], y: f[3] });
       else if (f[1] === 'b' && f[4] === me) this.play('fx.doshik');
       else if (f[1] === 'e' && f[4] === me) this.play('fx.income', { x: f[2], y: f[3], vol: .5 });

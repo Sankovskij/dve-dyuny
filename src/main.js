@@ -116,7 +116,7 @@ class Game {
   }
   sendInit(i) {
     const m = this.map, s = this.seats[i]; if (!s.link) return; s.fx = [];
-    s.link.send({ k: 'i', me: i, names: this.names, N: m.N, seed: m.seed, grid: Array.from(m.grid).join(''), surf: Array.from(m.surf, v => v.toString(36)).join(''), kind: m.kind, rails: m.rails, props: m.props, starts: m.starts, roads: m.roads, tram: m.tram, tracks: m.tracks, facs: this.facs });
+    s.link.send({ k: 'i', me: i, names: this.names, N: m.N, seed: m.seed, grid: Array.from(m.grid).join(''), surf: Array.from(m.surf, v => v.toString(36)).join(''), kind: m.kind, rails: m.rails, ponds: m.ponds, props: m.props, starts: m.starts, roads: m.roads, tram: m.tram, tracks: m.tracks, facs: this.facs });
     s.link.send(this.sim.snapFor(i));
   }
   again() {
@@ -127,7 +127,7 @@ class Game {
   startGuest(link) {
     this.link = link; this.sim = this.seats = null; link.send({ k: 'h', f: this.fac, n: this.name, id: ME });
     link.on.msg = m => {
-      if (m.k === 'i') { this.map = { N: m.N, seed: m.seed, grid: Uint8Array.from(m.grid, Number), surf: Uint8Array.from(m.surf, v => parseInt(v, 36)), kind: m.kind, rails: m.rails, props: m.props, starts: m.starts, roads: m.roads, tram: m.tram, tracks: m.tracks }; this.facs = m.facs; this.names = m.names.map(cleanName); this.view = new View(170); this.r.setMap(this.map); this.enter(m.me, 'guest'); this.pause(null); }
+      if (m.k === 'i') { this.map = { N: m.N, seed: m.seed, grid: Uint8Array.from(m.grid, Number), surf: Uint8Array.from(m.surf, v => parseInt(v, 36)), kind: m.kind, rails: m.rails, ponds: m.ponds, props: m.props, starts: m.starts, roads: m.roads, tram: m.tram, tracks: m.tracks }; this.facs = m.facs; this.names = m.names.map(cleanName); this.view = new View(170); this.r.setMap(this.map); this.enter(m.me, 'guest'); this.pause(null); }
       else if (m.k === 's') { if (this.mode === 'guest') this.view.push(m, performance.now()); }
       else if (m.k === 'e') this.notice(m.m, m.x, m.y);
       else if (m.k === 'room') { if (this.mode === 'guest') { this.pause(null); this.leaveField(); } this.onRoom?.(m); }
@@ -350,7 +350,7 @@ class Game {
       else { const p = this.placeSpot(); if (p) { const g = r.ghost[this.place.type], c = p.ok && !this.poor(this.place.type) ? 0x8dff7a : 0xff5a4a; g.visible = true; g.position.set(p.x + p.s / 2, 0, p.y + p.s / 2); r.ghostMat.color.set(c); g.userData.plate.material.color.set(c); } }
     }
     r.rallyAt(this.own('building').filter(e => e.rally).map(e => e.rally));
-    r.live = this.view.ents; r.tramAt = this.view.tram;
+    r.live = this.view.ents; r.tramAt = this.view.tram; r.iceNow = this.view.ice;
     this.snd.frame(this, list, this.view.fx, this.view.gone, this.view.drops);
     for (const f of this.view.fx) r.effect(f, this.view.ents);
     for (const e of this.view.gone) { r.phase.delete(e.id); if (e.fx & 32) r.puff(e.x, .8, e.y, 14, 1.4, 0x6fb4ff); else if (e.s ? e.hp > 0 || e.prog > 0 : true) r.dead.push({ type: e.type, s: e.s, o: e.o, x: e.x, y: e.y, a: e.a, t: 0 }); }

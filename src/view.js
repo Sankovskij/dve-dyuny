@@ -20,6 +20,7 @@ export class View {
     if (this.fx.length > 200) this.fx.length = 0;
     const A = b[0], B = b[1] || A, k = B === A ? 1 : Math.min(1, Math.max(0, (t - A.at) / (B.at - A.at)));
     this.tram = A.r >= 0 && B.r >= 0 ? [A.r / 100, B.r / 100, k] : null;
+    this.ice = A.i; // лёд на прудах
     const list = [], ents = new Map();
     for (const q of B.e) {
       const type = TYPES[q[1]], d = DEF[type], e = this.ents.get(q[0]) || { id: q[0], type, role: d.role, kind: d.kind, o: q[2], s: d.size || 0, carry: 0 };

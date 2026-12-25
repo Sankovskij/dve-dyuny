@@ -6,6 +6,8 @@ import { DEF, HOMES, TYPES, FACS, FX, CARDS, SIGHT, STORM, MAX_PLAYERS, NONE } f
 import { noise2, rng } from './map.js';
 import { look } from './fog.js';
 import { Haze } from './haze.js';
+import { Ice } from './ice.js';
+import { shore, shoreK } from './shore.js';
 
 export const TEAM_CSS = ['#3f8cff', '#e8324a', '#33d45c', '#c45cff', '#8fae4e', '#f4f1ea']; // четыре игрока, ничьё, местные
 const TEAM = TEAM_CSS.map(c => new THREE.Color(c));
@@ -130,6 +132,7 @@ export class Renderer {
     const gp = geo.attributes.position;
     for (let i = 0; i < gp.count; i++) {
       const x = gp.getX(i), y = gp.getZ(i), cx = Math.min(N - 1, Math.floor(x)), cy = Math.min(N - 1, Math.floor(y));
+      const pond = map.ponds?.find(p => shoreK(p, x, y) < 1.03); if (pond) { gp.setY(i, -Math.min(.8, (1.03 - shoreK(pond, x, y)) * 4)); continue; }
       if (!low(cx, cy)) continue;
       let d = Math.min(2, Math.max(0, near[Math.round(y * 2) * M + Math.round(x * 2)] - ROAD_EDGE)); for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) if (!low(cx + a, cy + b)) d = Math.min(d, Math.hypot(Math.max(cx + a - x, x - cx - a - 1, 0), Math.max(cy + b - y, y - cy - b - 1, 0)));
       gp.setY(i, -Math.min(1, d * 1.2) * .8);
@@ -149,6 +152,8 @@ export class Renderer {
     }
     this.water = new THREE.Mesh(new THREE.PlaneGeometry(N - 2, N - 2), veiled(new THREE.MeshLambertMaterial({ color: V.water, emissive: kind === 'night' ? 0x060a12 : 0x0e1416, transparent: true, opacity: snow ? .97 : .85 })));
     this.water.rotation.x = -Math.PI / 2; this.water.position.set(N / 2, -.2, N / 2); sc.add(this.water);
+
+    this.ice?.free(); this.ice = map.ponds?.length ? new Ice(map.ponds, seed, veiled) : null; this.quake = 0; if (this.ice) sc.add(this.ice.obj);
 
     // Посёлок: дачи, панельки, деревья, заборы
     const list = {}, put = (t, x, z, ry, k, col, sy) => (list[t] ||= []).push([x, z, ry, k, col, sy]);
@@ -306,6 +311,7 @@ export class Renderer {
     if (f[1] === 'h') { this.puff(f[2], .9, f[3], 5, 1.4, 0xfff2b0); const i = this.cars.findIndex(q => Math.hypot(q[0] - f[2], q[1] - f[3]) < 2.6); if (i >= 0) this.alarm(i); } // подрались у машины — она орёт
     else if (f[1] === 'z') { this.puff(f[2], .8, f[3], 14, 1.5, 0xc08aff); this.onLoot?.(f[2], f[3], f[4], f[5]); }
     else if (f[1] === 'k') this.sky.push({ x: f[2], y: f[3], d: f[4] * .05, t: 0, r: Math.random() * 6 });
+    else if (f[1] === 'i') { this.quake = .7; for (let i = 0; i < 90; i++) { const a = Math.random() * 6.3, r = Math.sqrt(Math.random()) * 4.5; this.puff(f[2] + Math.cos(a) * r, .1, f[3] + Math.sin(a) * r, 1, 1.6, i % 3 ? 0xeaf6fb : 0x5f93ab); } } // лёд проломился
     else if (f[1] === 'm') this.puff(f[2], .8, f[3], 16, 1.6, 0x6fb4ff);
     else if (f[1] === 'w') this.onWord?.(f[2], f[3]);
     else if (f[1] === 'b') { this.puff(f[2], .5, f[3], 22, 1.8, 0xffd24a); this.onBonus?.(f[2], f[3], f[4]); }
@@ -364,6 +370,7 @@ export class Renderer {
     }
     g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(lo, 0, 0, S, S);
     for (const t of tracks) { line(t, 1.5, snow ? 'rgb(176 180 186 / .5)' : 'rgb(112 102 90 / .45)'); line(t, .9, snow ? 'rgb(160 160 162 / .7)' : 'rgb(126 116 102 / .7)'); }
+    for (const p of map.ponds || []) for (const [k, c] of [[1.12, 'rgb(244 248 252 / .55)'], [1.07, '#eef4f8'], [1, '#6f7f86'], [.9, '#33505c']]) { g.fillStyle = c; g.beginPath(); for (let a = 0; a < 6.28; a += .08) { const [x, y] = shore(p, a); g.lineTo((p[0] + (x - p[0]) * k) * K, (p[1] + (y - p[1]) * k) * K); } g.fill(); } // снежный берег и дно пруда
     cells(8, (x, y) => blob(x + .5, y + .5, .8, '#5d5349')); cells(8, (x, y) => { for (let i = 0; i < 3; i++) blob(x + R(), y + R(), .08 + R() * .1, i % 2 ? '#6f6357' : '#4c433b'); });
     cells(4, (x, y) => blob(x + .5, y + .5, .78, '#958b76')); cells(4, (x, y) => { for (let i = 0; i < 4; i++) blob(x + R(), y + R(), .05, '#857b67'); });
     cells(2, (x, y) => blob(x + .5, y + .5, .72, '#7e7a73')); cells(2, (x, y, X, Y) => { g.fillStyle = (x + y) % 2 ? '#84817a' : '#8f8c85'; g.fillRect(X + 1, Y + 1, K - 2, K - 2); });
@@ -457,7 +464,7 @@ export class Renderer {
   placeCam() {
     const a = .95, d = this.dist;
     this.cam.position.set(this.look.x, Math.sin(a) * d, this.look.z + Math.cos(a) * d);
-    this.cam.lookAt(this.look.x, 0, this.look.z); this.cam.updateMatrixWorld();
+    this.cam.lookAt(this.look.x, 0, this.look.z); if (this.quake > 0) { this.cam.position.x += Math.sin(this.quake * 70) * this.quake * .3; this.cam.position.y += Math.cos(this.quake * 90) * this.quake * .3; } this.cam.updateMatrixWorld(); // лёд проломился — всё вздрагивает
   }
   ground(sx, sy, h = 0) {
     this.ray.setFromCamera({ x: sx / this.w * 2 - 1, y: 1 - sy / this.h * 2 }, this.cam);
@@ -575,10 +582,15 @@ export class Renderer {
       }
     }
     // павшие: боец падает, дом оседает
-    this.dead = this.dead.filter(q => (q.t += dt) < 1.4);
+    this.ice?.update(this.iceNow, t, dt, (x, y, z, n, sp, c) => this.puff(x, y, z, n, sp, c));
+    for (const q of this.dead) if (!q.s && !q.wet && this.ice?.open(q.x, q.y)) { q.wet = true; q.t = 0; this.puff(q.x, .1, q.y, 6, 1.5, 0xcfe6f0); }
+    this.dead = this.dead.filter(q => (q.t += dt) < (q.wet ? 3.2 : 1.4));
     for (const q of this.dead) {
       const k = Math.min(1, q.t / .45), sink = Math.max(0, q.t - .8);
-      if (q.s) { B[q.type].add(q.x + q.s / 2 + Math.sin(q.t * 50) * .04, -q.t * 2.6, q.y + q.s / 2, 0, 1, TEAM[q.o]); if (Math.random() < .5) this.puff(q.x + Math.random() * q.s, .4, q.y + Math.random() * q.s, 2, 2); }
+      if (q.wet) { // тонет: барахтается по грудь в воде и уходит под лёд
+        const car = q.type === 'bobik', w = Math.sin(q.t * 15 + q.x * 9), deep = car ? .25 + q.t * .7 : .62 + Math.max(0, q.t - 1.8) * 1.2 + Math.sin(q.t * 6) * .07;
+        B[q.type].add(q.x, -deep, q.y, Math.PI / 2 - q.a + (car ? 0 : w * .15), UNIT_SCALE, TEAM[q.o], [w * .5, -w * .5, -2.7 + w * .5, -2.7 - w * .5, 0, 0, 0, 0, 0], UNIT_SCALE, car ? q.t * .25 : 0); if (Math.random() < dt * 14) this.puff(q.x, -.05, q.y, 2, .9, 0xcfe6f0);
+      } else if (q.s) { B[q.type].add(q.x + q.s / 2 + Math.sin(q.t * 50) * .04, -q.t * 2.6, q.y + q.s / 2, 0, 1, TEAM[q.o]); if (Math.random() < .5) this.puff(q.x + Math.random() * q.s, .4, q.y + Math.random() * q.s, 2, 2); }
       else B[q.type].add(q.x, .12 * k - sink * .8, q.y, Math.PI / 2 - q.a, UNIT_SCALE, TEAM[q.o], [-.3, .3, -2 * k, -1.6 * k, 0, 0, 0, 0, -.3], UNIT_SCALE, -k * k * 1.5);
     }
     // летящие кирпичи, бутылки и карты
@@ -606,7 +618,7 @@ export class Renderer {
     u.o.geometry.attributes.position.needsUpdate = u.o.geometry.attributes.color.needsUpdate = true;
     this.water.position.y = -.2 + Math.sin(t * 1.1) * .03;
 
-    this.ambience(dt, t);
+    this.quake = Math.max(0, this.quake - dt); this.ambience(dt, t);
     this.placeCam();
     const s = this.sun, e = Math.min(46, this.dist * .78), stp = e / 256; // шаг, чтобы тени не дрожали
     const sx = Math.round(this.look.x / stp) * stp, sz = Math.round((this.look.z - 2) / stp) * stp;

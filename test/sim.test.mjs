@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { genMap } from '../src/map.js';
 import { Sim as Game } from '../src/sim.js';
 import { MODELS } from '../src/models.js';
-import { AGGRO, BACK, MONU, ONLY, BIG, HOMES, BONUS, DEF, KINDS, STEAL, ROB, STORM, QUEUE_MAX, solid, SIGHT, SIZES, SWAT, GUARD, MATES, PUB, DUMP, FACS, INCOME, sideOf, LOCAL, NONE, NPC, TALK, WORDS } from '../src/defs.js';
+import { shoreK } from '../src/shore.js';
+import { ICE, ICE_SURF, AGGRO, BACK, MONU, ONLY, BIG, HOMES, BONUS, DEF, KINDS, STEAL, ROB, STORM, QUEUE_MAX, solid, SIGHT, SIZES, SWAT, GUARD, MATES, PUB, DUMP, FACS, INCOME, sideOf, LOCAL, NONE, NPC, TALK, WORDS } from '../src/defs.js';
 
 class Sim extends Game { constructor(map, facs, fog) { super(map, facs, fog, 0); } } // без стартовых рабочих: их каждая проверка нанимает сама
 
@@ -593,3 +594,31 @@ assert(SIGHT.unit * SIGHT.night > AGGRO && SIGHT.unit * SIGHT.night > DEF.gop_ra
 }
 }
 console.log('OK');
+// ледяной пруд: есть на каждой зимней карте, ломается только от драки в толпе, топит всех, кто на нём, и замерзает снова
+if (part('ice')) {
+  for (const [N, players] of [[80, 2], [90, 2], [100, 2], [100, 3], [120, 4]]) for (let seed = 1; seed <= 25; seed++) {
+    const m = genMap(seed, N, 'winter', players), id = `карта ${seed}, ${N}, игроков ${players}`; assert.equal(m.ponds.length, 2, id); assert.equal(genMap(seed, N, 'day', players).ponds.length, 0);
+    for (let c = 0; c < N * N; c++) { const on = m.ponds.some(p => shoreK(p, c % N + .5, (c / N | 0) + .5) < 1); assert.equal(m.surf[c] === ICE_SURF, on, id); if (on) assert.equal(m.grid[c], 3, 'лёд свободен, ' + id); }
+    const s = new Sim({ ...m, posts: [] }, ['gop', 'goth', 'alco', 'gop']); for (const q of s.ice) { assert(q.cells.length > 70); for (const c of q.cells) s.blocked[c] = 1; } // и с полыньями до всех свалок можно дойти
+    for (const [x, y] of m.starts) for (const r of m.res) { const q = s.path.find(...s.path.nearestFree(x + 1.5, y + 3.5), r[0] + 2, r[1] + 2, r[0] + 2, r[1] + 2, 0).at(-1); assert(q && Math.hypot(q[0] - r[0] - 2, q[1] - r[1] - 2) < 1.5, 'полынья не отрезает свалку, ' + id); }
+  }
+  // a и b — сколько бойцов у игроков на льду, fight — бьются ли; стоят на месте, здоровья много
+  const pond = (a, b, fight) => {
+    const s = new Sim({ ...genMap(4, 80, 'winter'), posts: [], tram: null }), [x, y] = s.map.ponds[0], l = [];
+    for (let i = 0; i < a + b; i++) { const o = i < a ? 0 : 1, u = s.addUnit(o ? 'goth_melee' : 'gop_melee', o, x + (i % 5 - 2) * .9, y + (Math.floor(i / 5) - 1) * .9); u.hp = 1e6; u.stun = 1e9; l.push(u); }
+    s.hit = () => { if (fight) s.hurt(l[0], 1, l.at(-1)); }; return { s, l, x, y };
+  }, go = (s, sec) => { for (let i = 0; i < sec * 20; i++) { if (i % 20 === 0) s.hit(); s.step(); } }, said = s => s.events.map(e => e[1]).join('|');
+  { const { s, l } = pond(5, 4, true); go(s, 15); assert(l.every(u => s.ents.has(u.id)), 'девятерых лёд держит'); assert(!/Лёд/.test(said(s))); assert.equal(s.snapshot().i[0], 0); }
+  { const { s, l } = pond(10, 10, false); go(s, 15); assert(l.every(u => s.ents.has(u.id)), 'без драки лёд держит'); }
+  { const { s, l, x, y } = pond(6, 6, true), dry = s.addUnit('gop_melee', 0, ...s.path.nearestFree(x + 8, y)), cop = s.addUnit('cop', LOCAL, x, y + 2); cop.stun = dry.stun = 1e9;
+    go(s, 1); assert.equal(s.events.filter(e => /^Лёд трещит/.test(e[1])).length, 2, 'предупредили обоих'); assert(s.snapshot().i[0] > 0); assert(l.every(u => s.ents.has(u.id)));
+    go(s, 3); assert(l.every(u => !s.ents.has(u.id)) && !s.ents.has(cop.id), 'утонули все'); assert(s.ents.has(dry.id), 'на берегу живы'); assert(/Утонули ваши люди: 6/.test(said(s))); assert(s.fx.some(f => f[1] === 'i'));
+    assert(!s.path.free(x, y) && s.snapshot().i[0] < 0 && s.snapshot().i[1] === 0); dry.stun = 0; s.command(0, { c: 'move', ids: [dry.id], x, y }); run(s, 10); assert(s.iceAt(dry.x, dry.y) < 0, 'в воду не идут');
+    run(s, ICE.back); assert(s.path.free(x, y) && s.snapshot().i[0] === 0, 'замёрз'); s.command(0, { c: 'move', ids: [dry.id], x, y }); run(s, 10); assert.equal(s.iceAt(dry.x, dry.y), 0, 'и снова держит'); }
+  { const { s, l } = pond(6, 6, true); go(s, 1.5); assert(/трещит/.test(said(s))); const [x, y] = s.path.nearestFree(s.map.ponds[0][0] + 9, s.map.ponds[0][1]); for (const u of l.slice(1, 5)) { u.x = x; u.y = y; } go(s, 20); assert(l.every(u => s.ents.has(u.id)), 'увели лишних — лёд выдержал'); assert.equal(s.snapshot().i[0], 0, 'трещины заросли'); }
+  { // в тумане трещин не видно, полынью видно всем
+    const { s } = pond(6, 6, true); s.fog = true; for (const u of [...s.all('unit')]) if (u.o === 1) u.o = 0; s.stepFog(); s.ice[0].crack = .5; assert(s.snapFor(0).i[0] > 0); assert.equal(s.snapFor(1).i[0], 0); s.breakIce(s.ice[0], 0, []); assert(s.snapFor(1).i[0] < 0); }
+  { // бобик на льду тонет вместе со всеми
+    const { s, x, y } = pond(4, 4, true), v = [...s.all('unit')][0], q = s.dispatch({ by: v }); q.k = 'fight'; q.car.x = x; q.car.y = y + 1.5; s.breakIce(s.ice[0], 0, []); assert(q.wreck && !s.ents.has(q.car.id)); run(s, 100); assert(!s.squads.length); }
+  console.log('ледяной пруд: проверен');
+}
