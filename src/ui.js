@@ -131,7 +131,7 @@ export class UI {
     if (b) {
       if (b.prog < 100) a.push({ k: 'KeyX', kn: 'X', label: 'Отменить стройку', hint: 'Вся еда вернётся', run: () => this.g.send({ c: 'cancel', t: b.id }) });
       else {
-        DEF[b.type].trains.forEach((t, i) => a.push({ k: KEYS[i], kn: KN[i], label: DEF[t].name, hint: DEF[t].hint, cost: DEF[t].cost, icon: t, run: () => this.g.send({ c: 'train', t: b.id, u: t }) }));
+        DEF[b.type].trains.forEach((t, i) => a.push({ k: KEYS[i], kn: KN[i], label: DEF[t].name, hint: DEF[t].hint, cost: DEF[t].cost, icon: t, full: () => this.g.sel[0]?.q?.length >= QUEUE_MAX, run: () => this.g.send({ c: 'train', t: b.id, u: t }) }));
         if (DEF[b.type].trains.length) a.push({ k: 'KeyX', kn: 'X', label: 'Отменить найм', hint: 'Последний в очереди', off: () => !this.g.sel[0]?.q?.length, run: () => this.g.send({ c: 'cancel', t: b.id }) });
       }
     }
@@ -139,7 +139,7 @@ export class UI {
     const type = own[0]?.type, many = own.length > 1 && own[0].kind === 'building' && DEF[type].trains.length && own.every(e => e.type === type);
     if (many && own.some(e => e.prog >= 100)) {
       const ready = () => this.g.own('building').filter(e => e.type === type && e.prog >= 100);
-      DEF[type].trains.forEach((t, i) => a.push({ k: KEYS[i], kn: KN[i], label: DEF[t].name, hint: `${DEF[t].hint}. По одному в каждое выделенное здание, а если денег мало — туда, где очередь короче`, cost: DEF[t].cost, icon: t, run: () => this.g.send({ c: 'train', ts: ready().map(e => e.id), u: t }) }));
+      DEF[type].trains.forEach((t, i) => a.push({ k: KEYS[i], kn: KN[i], label: DEF[t].name, hint: `${DEF[t].hint}. По одному в каждое выделенное здание, а если денег мало — туда, где очередь короче`, cost: DEF[t].cost, icon: t, full: () => ready().every(e => e.q.length >= QUEUE_MAX), run: () => this.g.send({ c: 'train', ts: ready().map(e => e.id), u: t }) }));
       a.push({ k: 'KeyX', kn: 'X', label: 'Отменить найм', hint: 'Последний в самой длинной очереди', off: () => !ready().some(e => e.q.length), run: () => { const e = ready().sort((p, q) => q.q.length - p.q.length)[0]; if (e?.q.length) this.g.send({ c: 'cancel', t: e.id }); } });
     }
     return a;
@@ -213,7 +213,7 @@ export class UI {
       for (const a of this.acts) {
         const b = el('button', a.icon ? 'act' : 'act plain'); b.title = a.hint;
         if (a.icon) b.append(this.icon(a.icon, me));
-        b.append(el('span', '', a.label)); if (a.cost) b.append(el('em', '', a.cost)); b.append(el('kbd', '', a.kn));
+        b.append(el('span', '', a.label)); if (a.cost) b.append(a.em = el('em', '', a.cost)); b.append(el('kbd', '', a.kn));
         b.onclick = () => { a.run(); b.blur(); }; a.el = b; acts.append(b);
       }
     }
@@ -222,6 +222,8 @@ export class UI {
     if (one?.q?.length && this.prog) this.prog.style.width = one.tp + '%';
     for (const a of this.acts) if (a.off) a.el.disabled = a.off();
     for (const a of this.acts) if (a.cost) a.el.classList.toggle('poor', food < a.cost);
+    // Очередь полна: кнопка гаснет, вместо цены написано почему. Нажать её можно, игра ответит «Очередь заполнена»
+    for (const a of this.acts) if (a.full) { const f = a.full(); if (f !== a.was) { a.was = f; a.el.classList.toggle('full', f); a.el.setAttribute('aria-disabled', f); a.em.textContent = f ? 'Очередь полна' : a.cost; } }
   }
   hotkey(code) { this.update(); const a = this.acts?.find(q => q.k === code); if (a && !a.el.disabled) { a.run(); a.el.classList.add('hit'); setTimeout(() => a.el.classList.remove('hit'), 120); } return !!a; }
 }
