@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { genMap } from '../src/map.js';
+import { genMap, packMap, unpackMap } from '../src/map.js';
+import { links } from '../src/roads.js';
 import { Sim as Game } from '../src/sim.js';
 import { BEACH, coast, seaAxes } from '../src/water.js';
 import { MODELS } from '../src/models.js';
@@ -40,6 +41,8 @@ if (part('kinds'))
   assert.equal(Object.keys(many).length, Object.keys(KINDS).length, 'без выбора выпадают все виды');
   for (const kind in KINDS) for (let seed = 1; seed <= 30; seed++) {
     const m = genMap(seed + kind.length * 1000 + kind.charCodeAt(0), 80, kind), { grid, surf, N } = m, kinds = new Set(m.props.map(p => p[0])); assert.equal(m.kind, kind); cards++;
+    const { posts, ...open } = m, got = unpackMap(JSON.parse(JSON.stringify({ k: 'i', me: 1, names: [], facs: [], ...packMap(m) }))); // карта, какой её получает гость
+    assert.deepEqual(got, JSON.parse(JSON.stringify(open), (k, v) => k === 'grid' ? grid : k === 'surf' ? surf : v), 'гость получает всю карту'); assert.deepEqual(links(got), links(m), 'заезды у гостя те же');
     for (let i = 0; i < N * N; i++) { assert.equal(grid[i], grid[N * N - 1 - i]); if (kind !== 'sea') assert.equal(surf[i], surf[N * N - 1 - i], 'покрытие симметрично'); }
     for (const k of kinds) seen.add(k); sets.add([...Object.keys(BIG), ...Object.keys(BACK), ...STATUES].filter(k => kinds.has(AS[k] || k)).join());
     for (const k in ONLY) assert(!kinds.has(k) || ONLY[k].includes(kind), `${k} не бывает на карте вида ${kind}`);
