@@ -681,13 +681,13 @@ if (part('ice')) {
     const m = genMap(seed, N, 'winter', players), id = `карта ${seed}, ${N}, игроков ${players}`; assert.equal(m.ponds.length, 2, id); assert.equal(genMap(seed, N, 'day', players).ponds.length, 0);
     for (let c = 0; c < N * N; c++) { const x = c % N + .5, y = (c / N | 0) + .5, on = m.ponds.some(p => shoreK(p, x, y) < 1), ice = m.surf[c] === ICE_SURF; if (on) assert(ice, id); if (ice) { if (Math.min(x, y, N - x, N - y) > 2) assert.equal(m.grid[c], 3, 'лёд свободен, ' + id); assert(on || m.water.some(l => { const [p, d] = nearest(l, x, y); return d < p[2] + .5; }), 'лёд только на пруду и на речке, ' + id); } }
     if (m.water.length) { rivers++; assert(!m.tram && !m.rails.length, 'рельсов через лёд нет, ' + id); assert(m.surf.some(v => v === 10), 'есть пешеходные мосты, ' + id); }
-    const s = new Sim({ ...m, posts: [] }, ['gop', 'goth', 'alco', 'gop']); assert.equal(s.ice.length > 2, m.water.length > 0); for (const q of s.ice) { if (!q.hold) assert(q.cells.length > 70); for (const c of q.cells) s.blocked[c] = 1; } // и с полыньями до всех свалок можно дойти
+    const s = new Sim({ ...m, posts: [] }, ['gop', 'goth', 'alco', 'gop']); assert.equal(s.ice.length > 2, m.water.length > 0); for (const q of s.ice) { if (!q.river) assert(q.cells.length > 70); for (const c of q.cells) s.blocked[c] = 1; } // и с полыньями до всех свалок можно дойти
     assert.equal(s.ice.reduce((n, q) => n + q.cells.length, 0), m.surf.filter((v, c) => v === ICE_SURF && m.grid[c] === 3).length, 'каждая клетка льда чья-то, ' + id);
     for (const [x, y] of m.starts) for (const r of m.res) { const q = s.path.find(...s.path.nearestFree(x + 1.5, y + 3.5), r[0] + 2, r[1] + 2, r[0] + 2, r[1] + 2, 0).at(-1); assert(q && Math.hypot(q[0] - r[0] - 2, q[1] - r[1] - 2) < 1.5, 'полынья не отрезает свалку, ' + id); }
   }
   // a и b — сколько бойцов у игроков на льду, fight — бьются ли; стоят на месте, здоровья много
   const pond = (a, b, fight) => {
-    const s = new Sim({ ...genMap(4, 80, 'winter'), posts: [], tram: null }), [x, y] = s.map.ponds[0], l = [];
+    const s = new Sim({ ...genMap(4, 80, 'winter'), posts: [], tram: null }), [x, y] = s.map.ponds[0], l = []; assert(s.ice.every(q => q.hold >= ICE.hold[0] && q.hold <= ICE.hold[1])); s.ice[0].hold = 14;
     for (let i = 0; i < a + b; i++) { const o = i < a ? 0 : 1, u = s.addUnit(o ? 'goth_melee' : 'gop_melee', o, x + (i % 5 - 2) * .9, y + (Math.floor(i / 5) - 1) * .9); u.hp = 1e6; u.stun = 1e9; l.push(u); }
     s.hit = () => { if (fight) s.hurt(l[0], 1, l.at(-1)); }; return { s, l, x, y };
   }, go = (s, sec) => { for (let i = 0; i < sec * 20; i++) { if (i % 20 === 0) s.hit(); s.step(); } }, said = s => s.events.map(e => e[1]).join('|');
@@ -700,7 +700,7 @@ if (part('ice')) {
     go(s, 1); assert(!/Лёд/.test(said(s)), 'о трещинах не предупреждают'); assert(s.snapshot().i[0] > 0); assert(l.every(u => s.ents.has(u.id)));
     go(s, 3); assert(l.every(u => !s.ents.has(u.id)) && !s.ents.has(cop.id), 'утонули все'); assert(s.ents.has(dry.id), 'на берегу живы'); assert(/Утонули ваши люди: 6/.test(said(s))); assert(s.fx.some(f => f[1] === 'i'));
     assert(!s.path.free(x, y) && s.snapshot().i[0] < 0 && s.snapshot().i[1] === 0); dry.stun = 0; s.command(0, { c: 'move', ids: [dry.id], x, y }); run(s, 10); assert(s.iceAt(dry.x, dry.y) < 0, 'в воду не идут');
-    run(s, ICE.back); assert(s.path.free(x, y) && s.snapshot().i[0] === 0, 'замёрз'); s.command(0, { c: 'move', ids: [dry.id], x, y }); run(s, 10); assert.equal(s.iceAt(dry.x, dry.y), 0, 'и снова держит'); }
+    run(s, ICE.back); assert(s.path.free(x, y) && s.snapshot().i[0] === 0, 'замёрз'); assert(s.ice[0].hold !== 14 && s.ice[0].hold >= ICE.hold[0], 'у нового льда новый запас'); s.command(0, { c: 'move', ids: [dry.id], x, y }); run(s, 10); assert.equal(s.iceAt(dry.x, dry.y), 0, 'и снова держит'); }
   { const { s, l } = pond(6, 6, true); go(s, 1.5); assert(s.snapshot().i[0] > 0 && !/Лёд/.test(said(s))); const [x, y] = s.path.nearestFree(s.map.ponds[0][0] + 9, s.map.ponds[0][1]); for (const u of l.slice(1, 5)) { u.x = x; u.y = y; } go(s, 20); assert(l.every(u => s.ents.has(u.id)), 'увели лишних — лёд выдержал'); assert.equal(s.snapshot().i[0], 0, 'трещины заросли'); }
   { // в тумане трещин не видно, полынью видно всем
     const { s } = pond(6, 6, true); s.fog = true; for (const u of [...s.all('unit')]) if (u.o === 1) u.o = 0; s.stepFog(); s.ice[0].crack = .5; assert(s.snapFor(0).i[0] > 0); assert.equal(s.snapFor(1).i[0], 0); s.breakIce(s.ice[0], 0, []); assert(s.snapFor(1).i[0] < 0); }
@@ -709,11 +709,11 @@ if (part('ice')) {
   assert(rivers > 30 && rivers < 95, `речка подо льдом бывает не всегда: ${rivers} из 125`);
   { // речка: хватает числа людей, драка не нужна; проламывается один кусок, соседние держат
     // нужна карта, где середина речки разрезана на куски, которые касаются друг друга: бывает, что куски разделяет мост
-    const mid = s => s.ice.findIndex(q => q.hold && q.cells.length > 35 && Math.min(q.x, q.y, 80 - q.x, 80 - q.y) > 10), next = (s, i) => s.ice.findIndex((o, j) => j !== i && o.cells.some(c => [1, -1, 80, -80].some(d => s.ice[i].cells.includes(c + d))));
+    const mid = s => s.ice.findIndex(q => q.river && q.cells.length > 35 && Math.min(q.x, q.y, 80 - q.x, 80 - q.y) > 10), next = (s, i) => s.ice.findIndex((o, j) => j !== i && o.cells.some(c => [1, -1, 80, -80].some(d => s.ice[i].cells.includes(c + d))));
     const fit = q => { const g = genMap(q, 80, 'winter'); if (!g.water.length) return false; const s = new Sim(g), i = mid(s); return i >= 0 && next(s, i) >= 0; }; let seed = 1; while (!fit(seed)) assert(++seed < 40);
     const m = { ...genMap(seed, 80, 'winter'), posts: [] }, list = iceList(m, FROST.len);
     const river = (n, hold) => {
-      const s = new Sim(m), i = mid(s), q = s.ice[i], l = []; assert(q.hold >= FROST.hold[0] && q.hold <= FROST.hold[1]); q.hold = hold;
+      const s = new Sim(m), i = mid(s), q = s.ice[i], l = []; assert(q.hold >= ICE.hold[0] && q.hold <= ICE.hold[1]); q.hold = hold;
       const near = [...q.cells].sort((a, b) => Math.hypot(a % 80 + .5 - q.x, (a / 80 | 0) + .5 - q.y) - Math.hypot(b % 80 + .5 - q.x, (b / 80 | 0) + .5 - q.y));
       for (let k = 0; k < n; k++) { const u = s.addUnit('gop_melee', k % 2, near[k] % 80 + .5, (near[k] / 80 | 0) + .5); u.hp = 1e6; u.stun = 1e9; l.push(u); } return { s, i, q, l };
     };
@@ -721,7 +721,7 @@ if (part('ice')) {
     { const { s, i, q, l } = river(12, 10), k = next(s, i);
       const c = s.ice[k].cells.find(c => !q.cells.includes(c)), dry = s.addUnit('goth_worker', 1, c % 80 + .5, (c / 80 | 0) + .5); dry.stun = 1e9; run(s, 2);
       assert(l.every(u => !s.ents.has(u.id)) && s.ents.has(dry.id), 'тонут только на своём куске'); const st = s.snapshot().i; assert(st[i] < 0 && st.every((v, j) => j === i || v === 0)); assert(/Утонули ваши люди: 6/.test(s.events.map(e => e[1]).join()));
-      assert(q.cells.every(c => s.blocked[c])); run(s, ICE.back + 1); assert(q.cells.every(c => !s.blocked[c]) && q.hold >= FROST.hold[0] && s.snapshot().i[i] === 0, 'снова замёрз'); }
+      assert(q.cells.every(c => s.blocked[c])); run(s, ICE.back + 1); assert(q.cells.every(c => !s.blocked[c]) && q.hold >= ICE.hold[0] && s.snapshot().i[i] === 0, 'снова замёрз'); }
     { const { s, l } = river(11, 18); for (let k = 0; k < 100; k++) { if (k % 20 === 0) s.hurt(l[0], 1, l[1]); s.step(); } assert(l.every(u => !s.ents.has(u.id)), 'в драке речка держит не больше пруда'); }
     { // мало людей переходят всегда, большая толпа почти никогда
       const { x, y, l } = list.find((q, i) => q.l && new Sim(m).ice[i].cells.length > 35 && Math.min(q.x, q.y, 80 - q.x, 80 - q.y) > 10), [, , , a, b] = l[l.length >> 1], sunk = n => { let k = 0; for (let t = 0; t < 12; t++) { const s = new Sim(m), ids = []; for (let j = 0; j < n; j++) ids.push(s.addUnit('gop_melee', 0, ...s.path.nearestFree(x + a * 7 + (j % 5 - 2) * .8, y + b * 7 + ((j / 5 | 0) - 1) * .8)).id); s.command(0, { c: 'move', ids, x: x - a * 8, y: y - b * 8 }); run(s, 12); if (ids.some(id => !s.ents.has(id))) k++; } return k; };
