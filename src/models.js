@@ -1,6 +1,6 @@
 // Все модели собираются из простых фигур прямо в коде, без внешних файлов.
 import * as THREE from 'three';
-import { box, cyl, ball, dome, cone, ring, H, seq, B, SKIN, PALE, RUDDY, BLACK, WHITE, RED, GOLD, CONC, CONC2, RUST, WOOD, STEEL, tyre, gable, star, foliage, win, bottle } from './shapes.js';
+import { box, cyl, ball, dome, cone, ring, H, seq, B, SKIN, PALE, RUDDY, BLACK, WHITE, RED, GOLD, CONC, CONC2, RUST, WOOD, STEEL, tyre, gable, star, foliage, win, bottle, rod } from './shapes.js';
 import { BEACH_MODELS } from './beach.js';
 import { LES_MODELS } from './les.js';
 import { AUTOS, SVETOFOR } from './autos.js';
@@ -11,9 +11,10 @@ import { GEO_MODELS, HOME_MODELS, SIGNS_HOMES } from './homes.js';
 
 const col = new THREE.Color();
 // Части тела: L — левая/правая нога, рука, голова, туловище. По ним работают анимации (poses.js).
+// 7–9 — детские площадки, их двигает сам шейдер: 7 качели (дальше высота подвеса и сдвиг), 8 карусель, 9 качалка-доска (дальше высота опоры).
 export const LEG_L = 1, LEG_R = 2, ARM_L = 3, ARM_R = 4, HEAD = 5, BODY = 6;
 function build(parts) {
-  const P = [], Nn = [], C = [], T = [], L = [];
+  const P = [], Nn = [], C = [], T = [], L = []; let wins = 0;
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
   for (const p of parts) {
     const g = p.g.index ? p.g.toNonIndexed() : p.g.clone();
@@ -21,10 +22,10 @@ function build(parts) {
     g.applyMatrix4(m.compose(new THREE.Vector3(...(p.p || [0, 0, 0])), q.setFromEuler(e.set(...(p.r || [0, 0, 0]))), new THREE.Vector3(...(typeof s === 'number' ? [s, s, s] : s))));
     g.computeVertexNormals();
     const pos = g.attributes.position, nor = g.attributes.normal;
-    col.set(p.c ?? 0xffffff);
+    col.set(p.c ?? 0xffffff); const f = p.f && !(p.glow > .5) ? ++wins : p.f || 0; // у каждого окна модели свой номер, иначе окна-двойники горят одинаково
     for (let i = 0; i < pos.count; i++) {
       P.push(pos.getX(i), pos.getY(i), pos.getZ(i)); Nn.push(nor.getX(i), nor.getY(i), nor.getZ(i));
-      C.push(col.r, col.g, col.b); T.push(p.team || 0, p.glow || 0, p.f || 0); L.push(...(p.l || [0, 0, 0]));
+      C.push(col.r, col.g, col.b); T.push(p.team || 0, p.glow || 0, f); L.push(...(p.l || [0, 0, 0]));
     }
   }
   const g = new THREE.BufferGeometry(), f = (a, n) => new THREE.Float32BufferAttribute(a, n);
@@ -419,8 +420,14 @@ const PROPS = {
   swan: () => [tyre(0, .16, 0, .3), { g: ring(.2, .075, 10, 5), p: [0, .3, -.02], r: [H, 0, 0], c: WHITE }, ...[-1, 1].map(k => B(k * .24, .38, -.05, .06, .26, .4, WHITE, { r: [0, 0, -k * .5] })), { g: cyl(.045, .06, .46, 6), p: [0, .52, .22], r: [-.25, 0, 0], c: WHITE }, { g: ball(.085, 0), p: [0, .77, .2], c: WHITE }, B(0, .75, .31, .05, .04, .13, 0xff8a2c), ...seq(3, i => ({ g: ball(.08, 0), p: [-.08 + i * .08, .34, -.04 + (i % 2) * .08], c: [0xff5fa8, GOLD, 0xff5a4a][i] }))],
   car: () => [B(0, .32, 0, 1.75, .32, .78, 0, { team: 1 }), B(-.05, .6, 0, .95, .3, .7, 0, { team: 1 }), B(-.05, .61, 0, .82, .2, .72, 0x9fc8d8), B(-.05, .61, 0, .97, .2, .58, 0x9fc8d8), ...[[-.55, .4], [.55, .4], [-.55, -.4], [.55, -.4]].map(([x, z]) => ({ g: cyl(.17, .17, .1, 9), p: [x, .17, z], r: [H, 0, 0], c: 0x26242c })), B(.88, .34, .25, .04, .1, .14, 0xfff0b8, { glow: .5 }), B(.88, .34, -.25, .04, .1, .14, 0xfff0b8, { glow: .5 }), B(0, .22, 0, 1.82, .06, .7, 0xc9ced6)],
   slide: () => [B(-.5, 1.0, -.5, .7, .07, .7, 0xe8b13a), ...[[-.8, -.8], [-.2, -.8], [-.8, -.2], [-.2, -.2]].map(([x, z]) => B(x, .65, z, .06, 1.3, .06, 0x3f86c4)), B(-.5, .56, .38, .55, .05, 1.35, 0xc9ced6, { r: [.68, 0, 0] }), ...[-.29, .29].map(d => B(-.5 + d, .64, .38, .05, .14, 1.35, 0xe0503c, { r: [.68, 0, 0] })), { g: cone(.55, .4, 4), p: [-.5, 1.55, -.5], r: [0, Math.PI / 4, 0], c: 0x4f9a52 }],
-  swing: () => [...[-1, 1].flatMap(k => [B(k * .85, .65, .2, .06, 1.35, .06, 0x4f9a52, { r: [-.3, 0, 0] }), B(k * .85, .65, -.2, .06, 1.35, .06, 0x4f9a52, { r: [.3, 0, 0] })]), B(0, 1.28, 0, 1.8, .07, .07, 0xe0503c), ...[-.4, .4].flatMap(x => [B(x - .14, .85, 0, .02, .85, .02, STEEL), B(x + .14, .85, 0, .02, .85, .02, STEEL), B(x, .42, 0, .34, .05, .22, 0xe8b13a)])],
-  carousel: () => [{ g: cyl(.8, .8, .08, 12), p: [0, .22, 0], c: 0xe0503c }, { g: cyl(.05, .05, .9, 6), p: [0, .5, 0], c: STEEL }, { g: ring(.35, .03, 10, 4), p: [0, .75, 0], r: [H, 0, 0], c: 0xe8b13a }, ...seq(4, i => B(Math.cos(i * H) * .6, .36, Math.sin(i * H) * .6, .26, .2, .26, i % 2 ? 0x3f86c4 : 0xe8b13a))],
+  swing: () => [...[-1, 1].flatMap(k => [B(k * .85, .65, .2, .06, 1.35, .06, 0x4f9a52, { r: [-.3, 0, 0] }), B(k * .85, .65, -.2, .06, 1.35, .06, 0x4f9a52, { r: [.3, 0, 0] })]), B(0, 1.28, 0, 1.8, .07, .07, 0xe0503c), ...[-.4, .4].flatMap(x => { const l = [7, 1.28, x * 4]; return [B(x - .14, .85, 0, .02, .85, .02, STEEL, { l }), B(x + .14, .85, 0, .02, .85, .02, STEEL, { l }), B(x, .42, 0, .34, .05, .22, 0xe8b13a, { l })]; })],
+  carousel: () => { const l = [8, 0, 0], C = [0xe0503c, 0x3f86c4, 0xe8b13a, 0x4f9a52]; return [{ g: cyl(.12, .16, .2, 7), p: [0, .1, 0], c: 0x5a5e62 }, { g: cyl(.8, .8, .08, 12), p: [0, .22, 0], c: 0xe0503c, l }, { g: cyl(.05, .05, .9, 6), p: [0, .6, 0], c: STEEL, l }, { g: ring(.35, .03, 10, 4), p: [0, .85, 0], r: [H, 0, 0], c: 0xe8b13a, l }, ...seq(4, i => { const x = Math.cos(i * H), z = Math.sin(i * H); return [B(x * .6, .36, z * .6, .26, .2, .26, C[i], { l }), B(x * .73, .58, z * .73, .05, .5, .05, C[i], { l })]; })]; },
+  // горка-ракета, балансир, лесенка-дуга и лошадка на пружине
+  rocketslide: () => { const r = 0xd8483a, b = 0x3f7fb8, y = 0xe8b13a; return [...seq(6, i => { const a = i * Math.PI / 3; return B(-.4 + Math.cos(a) * .4, 1.05, -.4 + Math.sin(a) * .4, .06, 2.1, .06, i % 2 ? r : y); }), ...[.4, .95, 1.5, 2.05].map((h, i) => ({ g: ring(.41, .035, 12, 4), p: [-.4, h, -.4], r: [H, 0, 0], c: i % 2 ? b : r })), { g: cyl(.38, .38, .06, 10), p: [-.4, 1.12, -.4], c: b }, { g: cone(.46, .8, 8), p: [-.4, 2.48, -.4], c: r }, { g: ball(.09, 0), p: [-.4, 2.92, -.4], c: y }, ...seq(3, i => { const a = i * Math.PI * 2 / 3 + Math.PI / 2 + Math.PI; return B(-.4 + Math.cos(a) * .52, .3, -.4 + Math.sin(a) * .52, .3, .6, .05, b, { r: [0, -a, 0] }); }),
+    B(-.1, .62, .4, .5, .05, 1.4, 0xc9ced6, { r: [.72, 0, 0] }), ...[-.27, .27].map(d => B(-.1 + d, .7, .4, .05, .14, 1.4, y, { r: [.72, 0, 0] })), B(-.1, .15, .92, .5, .05, .25, 0xc9ced6)]; },
+  seesaw: () => { const l = [9, .42, 0]; return [B(0, .2, 0, .12, .42, .34, 0x4f9a52), B(0, .45, 0, 1.8, .07, .2, 0xe0503c, { l }), ...[-1, 1].flatMap(k => [B(k * .8, .51, 0, .26, .05, .28, 0xe8b13a, { l }), B(k * .56, .63, 0, .04, .3, .04, STEEL, { l }), B(k * .56, .78, 0, .04, .04, .3, STEEL, { l })]), ...[-.82, .82].map(x => tyre(x, .06, 0, .2))]; },
+  climber: () => { const n = 9, at = i => { const a = Math.PI * i / (n - 1); return [-Math.cos(a) * .85, Math.sin(a) * 1.15]; }, C = [0xe0503c, 0xe8b13a, 0x3f86c4]; return [...[-.34, .34].flatMap(z => seq(n - 1, i => [rod([...at(i), z], [...at(i + 1), z], .035, 0x3f86c4, .035, 5)])), ...seq(n, i => i && i < n - 1 ? [B(...at(i), 0, .045, .045, .68, C[i % 3])] : [])]; },
+  horse: () => [...seq(3, i => ({ g: ring(.1, .02, 8, 4), p: [0, .06 + i * .07, 0], r: [H, 0, 0], c: 0x4a4e52 })), B(0, .38, 0, .16, .2, .5, 0xe8b13a), B(0, .55, .22, .1, .3, .12, 0xe8b13a, { r: [.3, 0, 0] }), B(0, .68, .33, .12, .12, .24, 0xe8b13a), B(0, .62, .15, .05, .26, .08, 0xe0503c), B(0, .5, -.05, .18, .04, .2, 0xe0503c), B(0, .56, .24, .34, .04, .04, STEEL)],
   sandbox: () => [B(0, .1, 0, 1.5, .1, 1.5, 0xf0dca0), ...[-.78, .78].flatMap(d => [B(d, .13, 0, .12, .24, 1.68, 0xe0503c), B(0, .13, d, 1.68, .24, .12, 0x3f86c4)]), { g: cone(.2, .22, 7), p: [.3, .24, -.2], c: 0xe6cf8c }, { g: cyl(.09, .07, .15, 7), p: [-.3, .22, .2], c: 0x4f9a52 }],
   // --- приметные здания ---
   soviet: () => PROPS.panel(), // та же панелька, на торцах серп и молот (MURAL)
@@ -644,8 +651,8 @@ export function makeSign(type) {
 }
 
 // grey — насколько приглушить цвета (для декораций; юниты и постройки остаются яркими)
-// Общее для всех моделей: time — часы для окон, lit — доля горящих окон, snow — снег на крышах, lift — подсветка юнитов ночью
-export const WORLD = { uTime: { value: 0 }, uLit: { value: .3 }, uSnow: { value: 0 }, uLift: { value: 0 } };
+// Общее для всех моделей: time — часы для окон, lit — доля горящих окон, snow — снег на крышах, lift — подсветка юнитов ночью, salt — случайное число партии: в каждой игре горят другие окна
+export const WORLD = { uTime: { value: 0 }, uLit: { value: .3 }, uSnow: { value: 0 }, uLift: { value: 0 }, uSalt: { value: 0 } };
 // leaf — непрозрачность частей с team: 1, то есть крон леса (см. les.js); у остального материала 1
 export function makeMaterial(extra = {}, grey = 0, leaf = 1) {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, ...extra });
@@ -653,19 +660,22 @@ export function makeMaterial(extra = {}, grey = 0, leaf = 1) {
     Object.assign(s.uniforms, WORLD);
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>
-        uniform float uTime, uLit, uSnow; attribute vec3 aTG; attribute vec3 aLimb; attribute vec4 aA; attribute vec4 aB; attribute float aC; attribute vec3 aTeam; varying float vGlow;
-        vec2 rot2(vec2 v, float a) { float c = cos(a), s = sin(a); return vec2(v.x * c - v.y * s, v.x * s + v.y * c); }`)
+        uniform float uTime, uLit, uSnow, uSalt; attribute vec3 aTG; attribute vec3 aLimb; attribute vec4 aA; attribute vec4 aB; attribute float aC; attribute vec3 aTeam; varying float vGlow;
+        vec2 rot2(vec2 v, float a) { float c = cos(a), s = sin(a); return vec2(v.x * c - v.y * s, v.x * s + v.y * c); }
+        float dice(vec3 p) { p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }`)
       .replace('#include <color_vertex>', `#include <color_vertex>
         vColor.rgb = mix(color.rgb, aTeam, aTG.x); vColor.rgb = mix(vColor.rgb, vec3(dot(vColor.rgb, vec3(.3, .59, .11))), ${grey.toFixed(2)}); vGlow = aTG.y;
         ${grey ? `if (uSnow > 0.0 && aTG.y < .05) vColor.rgb = mix(vColor.rgb, vec3(.86, .9, .96), uSnow * smoothstep(.45, .75, normal.y));` : ''}
         #ifdef USE_INSTANCING
         if (aTG.z > .5) { // окно: своё число у каждого, по нему оно горит, гаснет или мигает
-          float h = fract(sin(dot(vec3(aTG.z, instanceMatrix[3].x, instanceMatrix[3].z), vec3(12.9898, 7.233, 3.137))) * 43758.5453), q = fract(h * 91.7), on;
+          float house = dice(vec3(instanceMatrix[3].x, uSalt, instanceMatrix[3].z)) * 200.0, h = dice(vec3(aTG.z, house, uSalt)), q = dice(vec3(house, aTG.z, 7.0)), on;
           if (aTG.z > 39.5 && aTG.y > .5) on = step(.4, fract(uTime * .7 + aTG.z * .37)); // гирлянда
           else {
-            on = step(fract(h + floor(uTime / (14.0 + q * 30.0) + q) * .377), uLit);
-            if (q < .035) on = step(.35, fract(sin(floor(uTime * 9.0 + h * 50.0) * 12.99) * 437.5)) * step(.3, fract(uTime * .13 + h)); // лампочка барахлит
-            else if (q < .1) { on *= .65 + .35 * sin(uTime * 7.0 + sin(uTime * 3.1 + h * 9.0) * 4.0); vColor.rgb = mix(vColor.rgb, vec3(.35, .55, 1.0), .75); } // телевизор
+            // раз в 12–45 секунд, у каждого окна по-своему, жильцы заново решают, включать ли свет; в одних домах полуночников больше, чем в других
+            on = step(dice(vec3(aTG.z, floor(uTime / (12.0 + q * 33.0) + h), house)), uLit * (.5 + fract(house) * 1.1));
+            if (h > .86) vColor.rgb = mix(vColor.rgb, vec3(.8, .92, 1.0), .7); else if (h > .74) vColor.rgb = mix(vColor.rgb, vec3(1.0, .5, .3), .4); // холодная лампа, красные шторы
+            if (q < .02) on = step(.35, fract(sin(floor(uTime * 9.0 + h * 50.0) * 12.99) * 437.5)) * step(.3, fract(uTime * .13 + h)); // лампочка барахлит
+            else if (q < .08) { on *= .65 + .35 * sin(uTime * 7.0 + sin(uTime * 3.1 + h * 9.0) * 4.0); vColor.rgb = mix(vColor.rgb, vec3(.35, .55, 1.0), .75); } // телевизор
           }
           vGlow = max(aTG.y, .6) * on; vColor.rgb = mix(vec3(.12, .17, .22), vColor.rgb, on);
         }
@@ -681,7 +691,16 @@ export function makeMaterial(extra = {}, grey = 0, leaf = 1) {
             }
             transformed.xy = rot2(transformed.xy, aB.y);
             transformed.y += aB.w;
-          } }`);
+          }
+          #ifdef USE_INSTANCING
+          if (part > 6.5) { // площадки: качели, карусель и качалка шевелятся от ветра, каждая в своё время
+            float w = dot(instanceMatrix[3].xz, vec2(1.7, 2.3)), gust = .25 + .75 * smoothstep(-.2, .9, sin(uTime * .23 + w));
+            if (part < 7.5) transformed.yz = rot2(transformed.yz - vec2(aLimb.y, 0.0), sin(uTime * 2.3 + w + aLimb.z) * .42 * gust) + vec2(aLimb.y, 0.0);
+            else if (part < 8.5) transformed.xz = rot2(transformed.xz, uTime * .5 + sin(uTime * .23 + w) * 1.6);
+            else transformed.xy = rot2(transformed.xy - vec2(0.0, aLimb.y), sin(uTime * 1.1 + w) * .2 * gust) + vec2(0.0, aLimb.y);
+          }
+          #endif
+        }`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vGlow; uniform float uLift;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * (vGlow' + (grey ? '' : ' + uLift') + ');');

@@ -3,7 +3,7 @@ import { Batch, makeMaterial, makeSign, MODELS, WORLD } from './models.js';
 import { STELA } from './sights3.js';
 import { phone, pose } from './poses.js';
 import { paintWood, thicket } from './les.js';
-import { EDGE, WOOD_SURF, DEF, HOMES, TYPES, FACS, FX, CARDS, SIGHT, STORM, TRAIN, MAX_PLAYERS, NONE } from './defs.js';
+import { FROST, ICE_SURF, EDGE, WALK_SURF, WOOD_SURF, DEF, HOMES, TYPES, FACS, FX, CARDS, SIGHT, STORM, TRAIN, MAX_PLAYERS, NONE } from './defs.js';
 import { noise2, rng } from './map.js';
 import { look } from './fog.js';
 import { BEACH, coast, seaAxes, seaPlace, shoreField } from './water.js';
@@ -13,7 +13,7 @@ import { Ice } from './ice.js';
 import { lineOf, nearing, place } from './train.js';
 import { armsOf, BOX, signal, STOP } from './traffic.js';
 import { LENS } from './autos.js';
-import { shore, shoreK } from './shore.js';
+import { iceList, shore, shoreK } from './shore.js';
 
 export const TEAM_CSS = ['#3f8cff', '#e8324a', '#33d45c', '#c45cff', '#8fae4e', '#f4f1ea']; // четыре игрока, ничьё, местные
 const TEAM = TEAM_CSS.map(c => new THREE.Color(c));
@@ -29,7 +29,7 @@ const CARD_COL = [0xff8a2c, 0xe8f0e0, 0xff2c4a, 0x6fb4ff].map(c => new THREE.Col
 // lamp — сила фонарей, lift — подсветка юнитов, чтобы ночью их было видно, water — цвет воды
 const LOOK = {
   day:    { sky: 0x8d9296, hemi: [0xe2e8f0, 0x6c6862, 1.95], sun: [0xf2e6d6, 1.75], lit: .25, lamp: 1, lift: 0, water: 0x56676c },
-  winter: { sky: 0xb9c3cc, hemi: [0xe6eefa, 0x8d97a4, 1.75], sun: [0xffeed8, 1.5], lit: .35, lamp: .9, lift: 0, water: 0xa9c0cc, snow: 1 },
+  winter: { sky: 0xb9c3cc, hemi: [0xe6eefa, 0x8d97a4, 1.75], sun: [0xffeed8, 1.5], lit: .35, lamp: .9, lift: 0, water: 0x24475a, snow: 1 },
   night:  { sky: 0x0d1220, hemi: [0x8ea2d8, 0x1d2236, .95], sun: [0xa9bcff, .6], lit: .55, lamp: 1.9, lift: .16, water: 0x1c2c40 },
   prom:   { sky: 0x8f8877, hemi: [0xeae2d0, 0x6a6052, 1.85], sun: [0xf6dcb8, 1.7], lit: .3, lamp: 1.1, lift: 0, water: 0x5e6450 },
   river:  { sky: 0x97a5ac, hemi: [0xe6eef2, 0x6a7060, 2.0], sun: [0xf8ead2, 1.9], lit: .22, lamp: 1, lift: 0, water: 0x4d6a76 },
@@ -124,7 +124,7 @@ export class Renderer {
 
   setMap(map) {
     const { N, grid, surf, props, seed, sea, wood, kind = 'day' } = map, V = LOOK[kind], snow = kind === 'winter';
-    WORLD.uLit.value = V.lit; WORLD.uSnow.value = V.snow || 0; WORLD.uLift.value = V.lift; this.r.setClearColor(V.sky, 1);
+    WORLD.uLit.value = V.lit; WORLD.uSalt.value = Math.random() * 97; WORLD.uSnow.value = V.snow || 0; WORLD.uLift.value = V.lift; this.r.setClearColor(V.sky, 1);
     this.N = N; this.map = map;
     FOG.tVeil.value?.dispose(); this.lit = new Uint8Array(N * N); this.litK = new Float32Array(N * N); this.litAt = 0;
     FOG.tVeil.value = new THREE.DataTexture(new Uint8Array(N * N * 4), N, N); FOG.tVeil.value.magFilter = FOG.tVeil.value.minFilter = THREE.LinearFilter; FOG.veilN.value = N; FOG.veilOn.value = 0; FOG.veilSea.value.set(+(sea?.side === 'l'), +(sea?.side === 'r'), +(sea?.side === 't'));
@@ -166,7 +166,7 @@ export class Renderer {
     if (wet) { this.water = new THREE.Mesh(new THREE.PlaneGeometry(N, N), veiled(new THREE.MeshLambertMaterial({ color: V.water, emissive: kind === 'night' ? 0x060a12 : 0x0e1416, transparent: true, opacity: snow ? .97 : .85 })));
     this.water.rotation.x = -Math.PI / 2; this.water.position.set(N / 2, -.2, N / 2); sc.add(this.water); }
 
-    this.ice?.free(); this.ice = map.ponds?.length ? new Ice(map.ponds, seed, veiled) : null; this.quake = 0; if (this.ice) sc.add(this.ice.obj);
+    this.ice?.free(); { const l = iceList(map, FROST.len); this.ice = l.length ? new Ice(map, l, veiled) : null; } this.quake = 0; if (this.ice) sc.add(this.ice.obj);
 
     // Посёлок: дачи, панельки, деревья, заборы
     const list = {}, put = (t, x, z, ry, k, col, sy) => (list[t] ||= []).push([x, z, ry, k, col, sy]);
@@ -204,14 +204,15 @@ export class Renderer {
       else put(t, x + w / 2, y + h / 2, (rot + (t === 'car' && R() < .5 ? 2 : 0)) * Math.PI / 2, t === 'dacha' ? 1.05 : 1, COL[t] && pick(COL[t]), t === 'panel' || t === 'soviet' ? pick([1, 1, 1.22]) : undefined);
     }
     // перила там, где мост или дорога граничат с водой, и доски пешеходных мостов
-    const along = (x, y) => { let n = 0; for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) if (sf(x + i, y + j) === 10) n += (at(x + i, y + j - 1) === 2) + (at(x + i, y + j + 1) === 2) - (at(x + i - 1, y + j) === 2) - (at(x + i + 1, y + j) === 2); return n > 0; }; // мост идёт вдоль x
-    if (kind === 'river') for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) {
+    const flood = map.water?.length > 0, lie = (x, y) => at(x, y) === 2 || snow && sf(x, y) === ICE_SURF && !map.ponds.some(p => shoreK(p, x + .5, y + .5) < 1.1); // клетка речки, зимой — под льдом
+    const along = (x, y) => { let n = 0; for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) if (sf(x + i, y + j) === 10) n += lie(x + i, y + j - 1) + lie(x + i, y + j + 1) - lie(x + i - 1, y + j) - lie(x + i + 1, y + j); return n > 0; }; // мост идёт вдоль x
+    if (flood) for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) {
       if (sf(x, y) === 10) put('deck', x + .5, y + .5, along(x, y) ? Math.PI / 2 : 0, 1);
-      if (sf(x, y) === 10) for (const [i, j] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) if (at(x + i, y + j) === 2) put('railing', x + .5 + i * .46, y + .5 + j * .46, i ? Math.PI / 2 : 0, 1);
+      if (sf(x, y) === 10) for (const [i, j] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) if (lie(x + i, y + j)) put('railing', x + .5 + i * .46, y + .5 + j * .46, i ? Math.PI / 2 : 0, 1);
     }
-    if (kind === 'river') for (const r of map.roads) for (const s of [-1, 1]) { // перила мостов: по одной секции на клетку вдоль края дороги
+    if (flood) for (const r of map.roads) for (const s of [-1, 1]) { // перила мостов: по одной секции на клетку вдоль края дороги
       const side = w => r.map(([x, y], i) => { const a = r[Math.max(0, i - 1)], b = r[Math.min(r.length - 1, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [x - (b[1] - a[1]) / L * w * s, y + (b[0] - a[0]) / L * w * s]; });
-      const edge = side(ROAD_EDGE + .05), out = [2.8, 3.3].map(side), over = edge.map((p, i) => out.some(o => at(o[i][0] | 0, o[i][1] | 0) === 2));
+      const edge = side(ROAD_EDGE + .05), out = [2.8, 3.3].map(side), over = edge.map((p, i) => out.some(o => lie(Math.floor(o[i][0]), Math.floor(o[i][1]))));
       let p = null; // конец прошлой секции
       edge.forEach((q, i) => {
         if (!over[i] && !over[i - 1] && !over[i + 1] || map.roads.some(o => o !== r && o.some(c => Math.hypot(c[0] - q[0], c[1] - q[1]) < 2))) { p = null; return; }
@@ -431,9 +432,13 @@ export class Renderer {
     cells(11, (x, y, X, Y) => { g.fillStyle = x >> 1 & 1 ? '#4f6a42' : '#58744a'; g.fillRect(X - .5, Y - .5, K + 1, K + 1); });
     cells(11, (x, y) => { for (let i = 0; i < 5; i++) blob(x + R(), y + R(), .06, i % 2 ? '#64804f' : '#4a603e'); });
     for (const l of rails || []) { line(l, 2.6, '#6b645c'); line(l, 2.1, '#7d766c'); line(l, 1.7, '#4a3a2f', [.24, .36]); if (snow) line(l, 2.6, 'rgb(232 238 244 / .35)'); }
-    for (const [w, c] of [[.75, 'rgb(112 104 86 / .5)'], [.45, '#6b6355']]) for (const l of water) for (let i = 1; i < l.length; i++) for (const k of [0, .5]) { const [x, y, r] = l[i - 1], q = l[i]; blob(x + (q[0] - x) * k, y + (q[1] - y) * k, r + (q[2] - r) * k + w, c); } // сырая земля вдоль берега
+    for (const [w, c] of snow ? [[1.1, 'rgb(244 248 252 / .55)'], [.75, '#eef4f8'], [-.1, '#33505c']] : [[.75, 'rgb(112 104 86 / .5)'], [.45, '#6b6355']]) for (const l of water) for (let i = 1; i < l.length; i++) for (const k of [0, .5]) { const [x, y, r] = l[i - 1], q = l[i]; blob(x + (q[0] - x) * k, y + (q[1] - y) * k, r + (q[2] - r) * k + w, c); } // сырая земля вдоль берега, зимой снег и тёмное дно
     const ring = tram && [...tram.pts, ...tram.pts.slice(0, 2)];
     if (ring) { line(ring, 2.3, 'rgb(92 84 76 / .7)'); line(ring, 1.8, '#6e675f'); line(ring, 1.35, '#4a3c32', [.2, .3]); } // насыпь и шпалы
+    // тротуар у жилых домов: бордюр, старый асфальт со швами и заплатками
+    cells(WALK_SURF, (x, y, X, Y) => { g.fillStyle = '#a8a6a0'; g.fillRect(X - 3, Y - 3, K + 6, K + 6); });
+    cells(WALK_SURF, (x, y, X, Y) => { g.fillStyle = grey(110 + nz(x / 2 + 5, y / 2) * 16 | 0); g.fillRect(X - .5, Y - .5, K + 1, K + 1); });
+    cells(WALK_SURF, (x, y, X, Y) => { g.fillStyle = 'rgb(78 78 80 / .5)'; if (sf(x - 1, y) === WALK_SURF && x % 2) g.fillRect(X - .5, Y, 1, K); if (sf(x, y - 1) === WALK_SURF && y % 2) g.fillRect(X, Y - .5, K, 1); if (R() < .14) { g.fillStyle = 'rgb(84 85 88 / .7)'; g.fillRect(X + R() * K * .4, Y + R() * K * .4, K * (.3 + R() * .3), K * (.25 + R() * .3)); } });
     // асфальт: сначала бордюры, потом полотно
     const flat = [1, 5, 6];
     for (const s of flat) cells(s, (x, y, X, Y) => { g.fillStyle = '#9a9893'; g.fillRect(X - 3, Y - 3, K + 6, K + 6); });
@@ -466,7 +471,7 @@ export class Renderer {
     cells(7, (x, y, X, Y) => { for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) { g.fillStyle = grey(124 + R() * 16 | 0); g.fillRect(X + i * K / 2 + .8, Y + j * K / 2 + .8, K / 2 - 1.6, K / 2 - 1.6); } });
     if (snow) { // на асфальте снежная каша, по краям сугробы
       const M2 = N * 3, sl = document.createElement('canvas'); sl.width = sl.height = M2; const q2 = sl.getContext('2d'), im = q2.createImageData(M2, M2); // рисуем мелко и растягиваем: края мягкие
-      for (let y = 0; y < M2; y++) for (let x = 0; x < M2; x++) { const s = sf(x / 3 | 0, y / 3 | 0); const soft = [2, 3, 4, 7, 8, 11].includes(s); if (s === 9 || soft || flat.includes(s)) im.data.set([232, 238, 244, Math.min(235, Math.max(0, nz(x / 5 + 30, y / 5) * .7 + nz(x / 1.7, y / 1.7 + 50) * .5 - (soft ? .1 : .42)) * 230)], (y * M2 + x) * 4); }
+      for (let y = 0; y < M2; y++) for (let x = 0; x < M2; x++) { const s = sf(x / 3 | 0, y / 3 | 0); const soft = [2, 3, 4, 7, 8, 11, WALK_SURF].includes(s); if (s === 9 || soft || flat.includes(s)) im.data.set([232, 238, 244, Math.min(235, Math.max(0, nz(x / 5 + 30, y / 5) * .7 + nz(x / 1.7, y / 1.7 + 50) * .5 - (soft ? .1 : .42)) * 230)], (y * M2 + x) * 4); }
       q2.putImageData(im, 0, 0); g.drawImage(sl, 0, 0, S, S);
       for (const q of roads) for (const w of [-2.05, 2.05]) for (let i = 1; i < q.length; i++) { const [x, y] = q[i], dx = x - q[i - 1][0], dy = y - q[i - 1][1], L = Math.hypot(dx, dy) || 1, a = x - dy / L * w, b = y + dx / L * w; if (sf(a | 0, b | 0) === 7) continue; g.globalAlpha = .16; for (let k = 0; k < 7; k++) blob(a + (R() - .5) * .9, b + (R() - .5) * .9, .08 + R() * .3, '#eef3f8'); }
       g.globalAlpha = 1;

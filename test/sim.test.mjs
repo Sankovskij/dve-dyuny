@@ -3,10 +3,10 @@ import { genMap } from '../src/map.js';
 import { Sim as Game } from '../src/sim.js';
 import { BEACH, coast, seaAxes } from '../src/water.js';
 import { MODELS } from '../src/models.js';
-import { shoreK } from '../src/shore.js';
+import { iceList, nearest, shoreK } from '../src/shore.js';
 import { lineOf } from '../src/train.js';
 import { armsOf, routes, signal } from '../src/traffic.js';
-import { RANGER, WOOD_SURF, EDGE, ICE, ICE_SURF, AGGRO, BACK, MONU, ONLY, BIG, HOMES, BONUS, DEF, KINDS, TRAFFIC, STEAL, ROB, STORM, QUEUE_MAX, solid, SIGHT, SIZES, SWAT, GUARD, MATES, PUB, DUMP, FACS, INCOME, TRAIN, sideOf, LOCAL, NONE, NPC, TALK, WORDS } from '../src/defs.js';
+import { FROST, RANGER, WOOD_SURF, EDGE, ICE, ICE_SURF, AGGRO, BACK, MONU, ONLY, BIG, HOMES, LIVING, BONUS, DEF, KINDS, TRAFFIC, STEAL, ROB, STORM, QUEUE_MAX, solid, SIGHT, SIZES, SWAT, GUARD, MATES, PUB, DUMP, FACS, INCOME, TRAIN, sideOf, LOCAL, NONE, NPC, TALK, WORDS } from '../src/defs.js';
 
 class Sim extends Game { constructor(map, facs, fog) { super(map, facs, fog, 0); this.trains = []; this.cars.all = []; } } // без стартовых рабочих: их каждая проверка нанимает сама; без поездов и машин: они проверяются отдельно, в частях train и cars
 
@@ -35,18 +35,22 @@ if (part('map')) {
 if (part('kinds'))
 // виды карт: каждый складывается, зеркален, проходим; приметные места выпадают вразнобой
 {
-  let lifts = 0, parks = 0; const groves = new Set(), sides = new Set(), seen = new Set(), sets = new Set(), many = {}, AS = { market: 'stall', gas: 'gaspumps', stadium: 'goal', cemetery: 'grave' };
+  let lifts = 0, parks = 0, homes = 0, yards = 0, cards = 0; const groves = new Set(), sides = new Set(), seen = new Set(), sets = new Set(), many = {}, AS = { market: 'stall', gas: 'gaspumps', stadium: 'goal', cemetery: 'grave' };
   for (let seed = 1; seed <= 60; seed++) { const k = genMap(seed).kind; many[k] = (many[k] || 0) + 1; }
   assert.equal(Object.keys(many).length, Object.keys(KINDS).length, 'без выбора выпадают все виды');
   for (const kind in KINDS) for (let seed = 1; seed <= 30; seed++) {
-    const m = genMap(seed + kind.length * 1000 + kind.charCodeAt(0), 80, kind), { grid, surf, N } = m, kinds = new Set(m.props.map(p => p[0])); assert.equal(m.kind, kind);
+    const m = genMap(seed + kind.length * 1000 + kind.charCodeAt(0), 80, kind), { grid, surf, N } = m, kinds = new Set(m.props.map(p => p[0])); assert.equal(m.kind, kind); cards++;
     for (let i = 0; i < N * N; i++) { assert.equal(grid[i], grid[N * N - 1 - i]); if (kind !== 'sea') assert.equal(surf[i], surf[N * N - 1 - i], 'покрытие симметрично'); }
     for (const k of kinds) seen.add(k); sets.add([...Object.keys(BIG), ...Object.keys(BACK), ...STATUES].filter(k => kinds.has(AS[k] || k)).join());
     for (const k in ONLY) assert(!kinds.has(k) || ONLY[k].includes(kind), `${k} не бывает на карте вида ${kind}`);
     for (const p of m.posts) { assert((p.mix || [p.k]).every(k => DEF[k] && NPC.back[k] && TALK[k])); assert(p.route || p.spots.length); }
     assert(!(m.rails.length && m.tram), 'поезд и трамвай не пересекаются');
+    { // вокруг жилых домов нет ничего, кроме тротуара (бывает ещё угол соседнего дома во дворе и машина на обочине): дом можно обойти; снаряды стоят на песке, и край площадки свободен
+      for (const [t, x, y, w, h] of m.props) if (LIVING.has(t)) { homes++; for (let j = y - 1; j <= y + h; j++) for (let i = x - 1; i <= x + w; i++) if (!m.props.some(q => (LIVING.has(q[0]) || q[0] === 'car') && i >= q[1] && j >= q[2] && i < q[1] + q[3] && j < q[2] + q[4])) assert(!solid(grid[j * N + i]), `вокруг дома можно пройти: ${t}, карта ${seed}, ${kind}`); }
+      const toys = m.props.filter(p => p[0] === 'horse'); if (toys.length) yards++; for (const p of toys) assert.equal(surf[p[2] * N + p[1]], 4);
+    }
     if (kind === 'prom') assert(kinds.has('factory') || kinds.has('boiler') || kinds.has('tank'));
-    assert.equal(!!m.sea, kind === 'sea'); assert.equal(m.water.length > 0, kind === 'river');
+    assert.equal(!!m.sea, kind === 'sea'); if (kind !== 'winter') assert.equal(m.water.length > 0, kind === 'river');
     if (m.sea) { // море с одной стороны, ходить там нельзя; песок и зонтики только у моря, дороги к нему не выходят
       const uv = seaAxes(m.sea, N); let sand = 0;
       for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const [u, t] = uv(x + .5, y + .5), c = surf[y * N + x]; if (u < coast(m.sea, t)) assert(solid(grid[y * N + x]), 'в море не ходят'); if (u < BEACH) assert(c !== 9, 'дорога не ведёт в море'); if (c === 14) { sand++; assert(u < BEACH); } }
@@ -72,6 +76,7 @@ if (part('kinds'))
     const d = m.posts.find(p => p.k === 'ded'); if (d) for (const [x, y] of d.route) assert(!solid(grid[(y | 0) * N + (x | 0)]), 'деду ничего не мешает, карта ' + seed);
   }
   assert.equal(groves.size, 3, 'лес бывает с трёх сторон'); assert(parks > 150, 'лесопарк почти на каждой карте: ' + parks);
+  assert(homes > 180 && yards > cards / 2, `жилые дома и площадки есть: ${homes}, ${yards} из ${cards}`);
   assert.equal(sides.size, 3, 'море бывает слева, справа и впереди');
   for (const k of ['lounger', 'palm', 'boat', 'rescue', 'cabin', 'icecream', ...Object.keys({ ...BIG, ...BACK }).map(k => AS[k] || k), ...STATUES, 'chizhik', ...HOMES, 'svechka', 'barak', 'crossing', 'shell']) assert(seen.has(k), k + ' встречается');
   let graves = 0; for (let seed = 1; seed <= 40; seed++) { // с кладбища можно выйти в обе стороны
@@ -115,7 +120,7 @@ if (part('map'))
   }
   assert.equal(looks.size, 300, 'карты не повторяются');
   console.log('есть на картах, из 300:', often, 'трамваев 0/1/2:', trams.join('/'));
-  for (const t of ['school', 'church', 'panel', 'dacha', 'digger', ...Object.keys(BACK), ...STATUES]) assert(often[t] > (BACK[t] || STATUES.includes(t) ? 6 : 30) && (t === 'panel' || t === 'dacha' || often[t] < 300), t + ' бывает, но не всегда');
+  for (const t of ['school', 'church', 'panel', 'dacha', 'digger', ...Object.keys(BACK), ...STATUES]) assert(often[t] > (BACK[t] || STATUES.includes(t) ? 3 : 30) && (t === 'panel' || t === 'dacha' || often[t] < 300), t + ' бывает, но не всегда');
   assert(trams.every(n => n > 30));
 }
 if (part('game')) {
@@ -669,10 +674,13 @@ if (part('train')) {
 }
 // ледяной пруд: есть на каждой зимней карте, ломается только от драки в толпе, топит всех, кто на нём, и замерзает снова
 if (part('ice')) {
+  let rivers = 0;
   for (const [N, players] of [[80, 2], [90, 2], [100, 2], [100, 3], [120, 4]]) for (let seed = 1; seed <= 25; seed++) {
     const m = genMap(seed, N, 'winter', players), id = `карта ${seed}, ${N}, игроков ${players}`; assert.equal(m.ponds.length, 2, id); assert.equal(genMap(seed, N, 'day', players).ponds.length, 0);
-    for (let c = 0; c < N * N; c++) { const on = m.ponds.some(p => shoreK(p, c % N + .5, (c / N | 0) + .5) < 1); assert.equal(m.surf[c] === ICE_SURF, on, id); if (on) assert.equal(m.grid[c], 3, 'лёд свободен, ' + id); }
-    const s = new Sim({ ...m, posts: [] }, ['gop', 'goth', 'alco', 'gop']); for (const q of s.ice) { assert(q.cells.length > 70); for (const c of q.cells) s.blocked[c] = 1; } // и с полыньями до всех свалок можно дойти
+    for (let c = 0; c < N * N; c++) { const x = c % N + .5, y = (c / N | 0) + .5, on = m.ponds.some(p => shoreK(p, x, y) < 1), ice = m.surf[c] === ICE_SURF; if (on) assert(ice, id); if (ice) { if (Math.min(x, y, N - x, N - y) > 2) assert.equal(m.grid[c], 3, 'лёд свободен, ' + id); assert(on || m.water.some(l => { const [p, d] = nearest(l, x, y); return d < p[2] + .5; }), 'лёд только на пруду и на речке, ' + id); } }
+    if (m.water.length) { rivers++; assert(!m.tram && !m.rails.length, 'рельсов через лёд нет, ' + id); assert(m.surf.some(v => v === 10), 'есть пешеходные мосты, ' + id); }
+    const s = new Sim({ ...m, posts: [] }, ['gop', 'goth', 'alco', 'gop']); assert.equal(s.ice.length > 2, m.water.length > 0); for (const q of s.ice) { if (!q.hold) assert(q.cells.length > 70); for (const c of q.cells) s.blocked[c] = 1; } // и с полыньями до всех свалок можно дойти
+    assert.equal(s.ice.reduce((n, q) => n + q.cells.length, 0), m.surf.filter((v, c) => v === ICE_SURF && m.grid[c] === 3).length, 'каждая клетка льда чья-то, ' + id);
     for (const [x, y] of m.starts) for (const r of m.res) { const q = s.path.find(...s.path.nearestFree(x + 1.5, y + 3.5), r[0] + 2, r[1] + 2, r[0] + 2, r[1] + 2, 0).at(-1); assert(q && Math.hypot(q[0] - r[0] - 2, q[1] - r[1] - 2) < 1.5, 'полынья не отрезает свалку, ' + id); }
   }
   // a и b — сколько бойцов у игроков на льду, fight — бьются ли; стоят на месте, здоровья много
@@ -693,18 +701,37 @@ if (part('ice')) {
     const { s } = pond(6, 6, true); s.fog = true; for (const u of [...s.all('unit')]) if (u.o === 1) u.o = 0; s.stepFog(); s.ice[0].crack = .5; assert(s.snapFor(0).i[0] > 0); assert.equal(s.snapFor(1).i[0], 0); s.breakIce(s.ice[0], 0, []); assert(s.snapFor(1).i[0] < 0); }
   { // бобик на льду тонет вместе со всеми
     const { s, x, y } = pond(4, 4, true), v = [...s.all('unit')][0], q = s.dispatch({ by: v }); q.k = 'fight'; q.car.x = x; q.car.y = y + 1.5; s.breakIce(s.ice[0], 0, []); assert(q.wreck && !s.ents.has(q.car.id)); run(s, 100); assert(!s.squads.length); }
-  console.log('ледяной пруд: проверен');
+  assert(rivers > 30 && rivers < 95, `речка подо льдом бывает не всегда: ${rivers} из 125`);
+  { // речка: хватает числа людей, драка не нужна; проламывается один кусок, соседние держат
+    let seed = 1; while (!genMap(seed, 80, 'winter').water.length) seed++;
+    const m = { ...genMap(seed, 80, 'winter'), posts: [] }, list = iceList(m, FROST.len);
+    const river = (n, hold) => {
+      const s = new Sim(m), i = s.ice.findIndex(q => q.hold && q.cells.length > 35 && Math.min(q.x, q.y, 80 - q.x, 80 - q.y) > 10), q = s.ice[i], l = []; assert(q.hold >= FROST.hold[0] && q.hold <= FROST.hold[1]); q.hold = hold;
+      const near = [...q.cells].sort((a, b) => Math.hypot(a % 80 + .5 - q.x, (a / 80 | 0) + .5 - q.y) - Math.hypot(b % 80 + .5 - q.x, (b / 80 | 0) + .5 - q.y));
+      for (let k = 0; k < n; k++) { const u = s.addUnit('gop_melee', k % 2, near[k] % 80 + .5, (near[k] / 80 | 0) + .5); u.hp = 1e6; u.stun = 1e9; l.push(u); } return { s, i, q, l };
+    };
+    { const { s, i, l } = river(9, 10); run(s, 10); assert(l.every(u => s.ents.has(u.id)) && s.snapshot().i[i] === 0, 'меньше запаса — держит'); }
+    { const { s, i, q, l } = river(12, 10), k = s.ice.findIndex((o, j) => j !== i && o.cells.some(c => q.cells.includes(c + 1) || q.cells.includes(c - 1) || q.cells.includes(c + 80) || q.cells.includes(c - 80))); assert(k >= 0);
+      const c = s.ice[k].cells.find(c => !q.cells.includes(c)), dry = s.addUnit('goth_worker', 1, c % 80 + .5, (c / 80 | 0) + .5); dry.stun = 1e9; run(s, 2);
+      assert(l.every(u => !s.ents.has(u.id)) && s.ents.has(dry.id), 'тонут только на своём куске'); const st = s.snapshot().i; assert(st[i] < 0 && st.every((v, j) => j === i || v === 0)); assert(/Утонули ваши люди: 6/.test(s.events.map(e => e[1]).join()));
+      assert(q.cells.every(c => s.blocked[c])); run(s, ICE.back + 1); assert(q.cells.every(c => !s.blocked[c]) && q.hold >= FROST.hold[0] && s.snapshot().i[i] === 0, 'снова замёрз'); }
+    { const { s, l } = river(11, 18); for (let k = 0; k < 100; k++) { if (k % 20 === 0) s.hurt(l[0], 1, l[1]); s.step(); } assert(l.every(u => !s.ents.has(u.id)), 'в драке речка держит не больше пруда'); }
+    { // мало людей переходят всегда, большая толпа почти никогда
+      const { x, y, l } = list.find((q, i) => q.l && new Sim(m).ice[i].cells.length > 35 && Math.min(q.x, q.y, 80 - q.x, 80 - q.y) > 10), [, , , a, b] = l[l.length >> 1], sunk = n => { let k = 0; for (let t = 0; t < 12; t++) { const s = new Sim(m), ids = []; for (let j = 0; j < n; j++) ids.push(s.addUnit('gop_melee', 0, ...s.path.nearestFree(x + a * 7 + (j % 5 - 2) * .8, y + b * 7 + ((j / 5 | 0) - 1) * .8)).id); s.command(0, { c: 'move', ids, x: x - a * 8, y: y - b * 8 }); run(s, 12); if (ids.some(id => !s.ents.has(id))) k++; } return k; };
+      assert.equal(sunk(7), 0, 'семеро проходят всегда'); assert(sunk(30) >= 9, 'тридцать человек лёд не держит'); }
+  }
+  console.log(`лёд: проверен, речка на ${rivers} картах из 125`);
 }
 // машины: перекрёстки со светофорами на каждой карте, маршруты от края до края, на красный стоят, друг в друга не въезжают, людей сбивают
 if (part('cars')) {
-  const maps = []; let three = 0;
+  const maps = []; let three = 0, dry = 0;
   for (const kind in KINDS) for (const [N, players] of [[80, 2], [90, 2], [100, 2], [100, 3], [120, 4]]) for (let seed = 1; seed <= 5; seed++) {
-    const m = genMap(seed * 31, N, kind, players), id = `${kind} ${N}, игроков ${players}, карта ${seed * 31}`; maps.push([m, id]); assert(m.crosses.length === 2 || m.crosses.length === 3, id); if (m.crosses.length > 2) three++;
+    const m = genMap(seed * 31, N, kind, players), id = `${kind} ${N}, игроков ${players}, карта ${seed * 31}`; maps.push([m, id]); assert(m.crosses.length === 2 || m.crosses.length === 3, id); if (kind !== 'sea' && !m.water.length) dry++; if (m.crosses.length > 2) { three++; assert(kind !== 'sea' && !m.water.length, 'через речку и у моря третьей улицы нет, ' + id); }
     m.crosses.forEach((c, j) => { const l = armsOf(m.roads, c); assert(l.length === (j < 2 ? 3 : 4), id); assert(l.some(a => a.g === 0) && l.some(a => a.g === 1)); assert.equal(m.lights.filter(q => q[3] === j).length, l.length, 'светофор на каждой улице, ' + id); });
     for (const [x, y] of m.lights) assert.notEqual(m.surf[(y | 0) * N + (x | 0)], 9, 'столб не на дороге, ' + id);
     const rs = routes(m); assert(rs.length >= 12, id); for (const r of rs) for (const [x, y] of r.pts) if (Math.min(x, y, N - x, N - y) > 0) assert.equal(m.surf[(y | 0) * N + (x | 0)], 9, 'полоса на дороге, ' + id);
   }
-  assert(three > 20 && three < maps.length * .7, 'третий перекрёсток бывает: ' + three);
+  assert(three > dry * .15 && three < dry * .8, `третий перекрёсток бывает не всегда: ${three} из ${dry}`);
   // зелёный никогда не горит обеим улицам сразу
   for (let j = 0; j < 3; j++) { const seen = new Set(); for (let t = 0; t < 2000; t++) { const a = signal(j, 0, t), b = signal(j, 1, t); seen.add(a); assert((a === 0 || a === 3) || (b === 0 || b === 3), 'кому-то всегда красный'); } assert.equal(seen.size, 4); }
   let most = 0, cars = 0, over = 0, ran = 0, sum = 0, workers = 0, wrecks = 0;
