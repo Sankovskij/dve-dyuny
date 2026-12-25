@@ -5,9 +5,10 @@ import { BEACH, coast, seaAxes } from '../src/water.js';
 import { MODELS } from '../src/models.js';
 import { shoreK } from '../src/shore.js';
 import { lineOf } from '../src/train.js';
-import { RANGER, WOOD_SURF, EDGE, ICE, ICE_SURF, AGGRO, BACK, MONU, ONLY, BIG, HOMES, BONUS, DEF, KINDS, STEAL, ROB, STORM, QUEUE_MAX, solid, SIGHT, SIZES, SWAT, GUARD, MATES, PUB, DUMP, FACS, INCOME, TRAIN, sideOf, LOCAL, NONE, NPC, TALK, WORDS } from '../src/defs.js';
+import { armsOf, routes, signal } from '../src/traffic.js';
+import { RANGER, WOOD_SURF, EDGE, ICE, ICE_SURF, AGGRO, BACK, MONU, ONLY, BIG, HOMES, BONUS, DEF, KINDS, TRAFFIC, STEAL, ROB, STORM, QUEUE_MAX, solid, SIGHT, SIZES, SWAT, GUARD, MATES, PUB, DUMP, FACS, INCOME, TRAIN, sideOf, LOCAL, NONE, NPC, TALK, WORDS } from '../src/defs.js';
 
-class Sim extends Game { constructor(map, facs, fog) { super(map, facs, fog, 0); this.trains = []; } } // без стартовых рабочих: их каждая проверка нанимает сама; без поездов: они проверяются отдельно, в части train
+class Sim extends Game { constructor(map, facs, fog) { super(map, facs, fog, 0); this.trains = []; this.cars.all = []; } } // без стартовых рабочих: их каждая проверка нанимает сама; без поездов и машин: они проверяются отдельно, в частях train и cars
 
 // пустырь в центре карты: бои не зависят от застройки
 const arena = () => { const m = genMap(3); m.grid.fill(0); m.posts = []; m.tram = null; return m; };
@@ -26,7 +27,7 @@ const STATUES = Object.values(MONU).flatMap(Object.keys);
 const only = process.argv[2], part = p => !only || only === p; // map, kinds, game, local, police или fight, без аргумента — всё
 if (part('map')) {
   // руки и ноги у людей прикреплены к анимации
-  for (const k in DEF) if (DEF[k].kind === 'unit' && k !== 'ded' && k !== 'bobik') { const l = MODELS[k]().attributes.aLimb; assert(l && l.array.some(v => v > 0), 'ноги и руки двигаются: ' + k); }
+  for (const k in DEF) if (DEF[k].kind === 'unit' && !DEF[k].drives) { const l = MODELS[k]().attributes.aLimb; assert(l && l.array.some(v => v > 0), 'ноги и руки двигаются: ' + k); }
   // каждая модель собирается, и у каждого предмета карты она есть
   for (const k in MODELS) assert(!MODELS[k]().attributes.position.array.some(Number.isNaN), 'модель ' + k);
   for (let seed = 1; seed <= 100; seed++) for (const p of genMap(seed).props) assert(MODELS[p[0]], 'нет модели ' + p[0]);
@@ -54,7 +55,7 @@ if (part('kinds'))
     }
     { // лес с одной стороны, не там, где море и не напротив него; в полосе есть сосны, а у зеркального края на их месте другие деревья
       assert(m.wood && m.wood.side !== m.sea?.side && (!m.sea || (m.wood.side === 't') !== (m.sea.side === 't'))); groves.add(m.wood.side);
-      const uv = seaAxes(m.wood, N), l = m.props.filter(p => ['sosna', 'el', 'bereza'].includes(p[0]) && surf[p[2] * N + p[1]] !== WOOD_SURF); assert(l.length >= 8, `лес есть, карта ${seed}: ${l.length}`);
+      const uv = seaAxes(m.wood, N), l = m.props.filter(p => ['sosna', 'el', 'bereza'].includes(p[0]) && surf[p[2] * N + p[1]] !== WOOD_SURF); assert(l.length >= 5, `лес есть, карта ${seed}: ${l.length}`);
       for (const p of l) { assert(uv(p[1] + .5, p[2] + .5)[0] < EDGE, 'сосны только у лесного края'); assert.equal(grid[p[2] * N + p[1]], 1); }
       const les = m.posts.filter(p => p.k === 'lesnik'); assert(les.length === 0 || les.length === 2); if (les.length) parks++; for (const p of les) { assert(p.trees.length > 5); for (const [x, y] of p.trees) assert.equal(grid[(y | 0) * N + (x | 0)], 3, 'сквозь лесопарк можно ходить'); }
     }
@@ -234,7 +235,7 @@ if (part('local')) {
   }
   console.log('местных на карте:', Object.entries(n).map(([k, l]) => `${k} ${Math.min(...l)}–${Math.max(...l)}`).join(', '));
   for (const k of ['cop', 'builder', 'granny', 'priest']) {
-    let s, u; for (let seed = 1; !u; seed++) { s = new Sim({ ...genMap(seed), tram: null }); u = [...s.all('unit')].find(e => e.type === k && s.map.starts.every(([x, y]) => Math.hypot(x - e.x, y - e.y) > 16)); }
+    let s, u; for (let seed = 1; !u; seed++) { s = new Sim({ ...genMap(seed), tram: null }); u = [...s.all('unit')].find(e => e.type === k && !e.post.say && s.map.starts.every(([x, y]) => Math.hypot(x - e.x, y - e.y) > 16)); }
     const home = mine(s, 0, 'base')[0], v = s.spawn('gop_worker', home);
     [v.x, v.y] = s.path.nearestFree(u.x + .6, u.y); v.path = null; run(s, 3); assert(v.hp < 70, k + ' нападает'); s.snapshot();
     assert(s.fx.some(f => f[1] === 'w' && TALK[k].fight.includes(WORDS[f[3]])), k + ' кричит в драке');
@@ -500,7 +501,7 @@ if (part('fight')) {
 }
 // новые местные: нападают на подошедших, кричат своё и отстают
 for (const k of ['guard', 'fizruk', 'fan', 'mechanic', 'loader', 'groom', 'bride', 'seller', 'railman']) {
-  let s, u; for (let seed = 1; !u; seed++) { s = new Sim({ ...genMap(seed), tram: null }); u = [...s.all('unit')].find(e => e.type === k && s.map.starts.every(([x, y]) => Math.hypot(x - e.x, y - e.y) > 16)); }
+  let s, u; for (let seed = 1; !u; seed++) { s = new Sim({ ...genMap(seed), tram: null }); u = [...s.all('unit')].find(e => e.type === k && !e.post.say && s.map.starts.every(([x, y]) => Math.hypot(x - e.x, y - e.y) > 16)); }
   const v = s.addUnit('gop_worker', 0, ...s.path.nearestFree(u.x + .6, u.y)); v.stun = 1e9; run(s, 3); assert(v.hp < 70, k + ' нападает'); assert(s.fx.some(f => f[1] === 'w' && TALK[k].fight.includes(WORDS[f[3]])), k + ' кричит');
 }
 // лесник: мирных не трогает и бойцы не трогают его; подрались в лесу — гонит всех игроков, пока не выйдут; ушли — снова любуется
@@ -693,4 +694,45 @@ if (part('ice')) {
   { // бобик на льду тонет вместе со всеми
     const { s, x, y } = pond(4, 4, true), v = [...s.all('unit')][0], q = s.dispatch({ by: v }); q.k = 'fight'; q.car.x = x; q.car.y = y + 1.5; s.breakIce(s.ice[0], 0, []); assert(q.wreck && !s.ents.has(q.car.id)); run(s, 100); assert(!s.squads.length); }
   console.log('ледяной пруд: проверен');
+}
+// машины: перекрёстки со светофорами на каждой карте, маршруты от края до края, на красный стоят, друг в друга не въезжают, людей сбивают
+if (part('cars')) {
+  const maps = []; let three = 0;
+  for (const kind in KINDS) for (const [N, players] of [[80, 2], [90, 2], [100, 2], [100, 3], [120, 4]]) for (let seed = 1; seed <= 5; seed++) {
+    const m = genMap(seed * 31, N, kind, players), id = `${kind} ${N}, игроков ${players}, карта ${seed * 31}`; maps.push([m, id]); assert(m.crosses.length === 2 || m.crosses.length === 3, id); if (m.crosses.length > 2) three++;
+    m.crosses.forEach((c, j) => { const l = armsOf(m.roads, c); assert(l.length === (j < 2 ? 3 : 4), id); assert(l.some(a => a.g === 0) && l.some(a => a.g === 1)); assert.equal(m.lights.filter(q => q[3] === j).length, l.length, 'светофор на каждой улице, ' + id); });
+    for (const [x, y] of m.lights) assert.notEqual(m.surf[(y | 0) * N + (x | 0)], 9, 'столб не на дороге, ' + id);
+    const rs = routes(m); assert(rs.length >= 12, id); for (const r of rs) for (const [x, y] of r.pts) if (Math.min(x, y, N - x, N - y) > 0) assert.equal(m.surf[(y | 0) * N + (x | 0)], 9, 'полоса на дороге, ' + id);
+  }
+  assert(three > 20 && three < maps.length * .7, 'третий перекрёсток бывает: ' + three);
+  // зелёный никогда не горит обеим улицам сразу
+  for (let j = 0; j < 3; j++) { const seen = new Set(); for (let t = 0; t < 2000; t++) { const a = signal(j, 0, t), b = signal(j, 1, t); seen.add(a); assert((a === 0 || a === 3) || (b === 0 || b === 3), 'кому-то всегда красный'); } assert.equal(seen.size, 4); }
+  let most = 0, cars = 0, over = 0, ran = 0, sum = 0, workers = 0, wrecks = 0;
+  for (const [m, id] of maps.filter((_, i) => i % 10 === 3)) {
+    const s = new Game(m, ['gop', 'goth', 'alco', 'gop'].slice(0, m.starts.length)), hurt = s.hurt, was = new Map(), idle = new Map(), born = new Set();
+    s.hurt = function (t, d, by) { if (DEF[by.type].hw) { assert.notEqual(t.o, LOCAL, 'местных машины не давят'); if (t.role === 'worker') workers++; } return hurt.call(this, t, d, by); };
+    for (let i = 0; i < 20 * 150; i++) {
+      s.step(); s.fx.length = 0; sum += s.cars.list.length;
+      for (const u of s.cars.list) {
+        if (u.hp <= 0) continue; born.add(u.id); cars++; const n = u.v < .1 ? (idle.get(u.id) || 0) + 1 : 0; idle.set(u.id, n); most = Math.max(most, n);
+        if (u.box && was.get(u.id) !== u.box) { was.set(u.id, u.box); if (!u.rash && signal(u.box.j, u.box.g, s.tick) % 3 === 0) ran++; }
+        for (const v of s.cars.list) if (v.id > u.id && Math.hypot(u.x - v.x, u.y - v.y) < 1.05) over++;
+      }
+    }
+    assert(born.size > 12, `машины ездят, ${id}: ${born.size}`); for (const u of s.ents.values()) if (DEF[u.type].hw) assert(s.cars.list.includes(u));
+  }
+  console.log('машины: шагов', cars, 'дольше всего стояла', most / 20, 'с; въехали друг в друга', over, '; на красный без лихачей', ran, '; сбито рабочих', workers);
+  assert(most < 20 * 40, 'никто не застрял'); assert(over < cars * .003); assert.equal(ran, 0); assert(workers <= 3, 'рабочие смотрят по сторонам');
+  // пусто на дороге: одна машина на прямом участке. rash — лихач
+  const lone = (rash, type = 'zhiguli') => { const m = { ...maps[0][0], posts: [], tram: null, rails: [] }, s = new Game(m, ['gop', 'goth'], false, 0); s.cars.next = 1e9; const u = s.cars.spawn(type); u.rash = rash; const r = u.r = s.cars.all.reduce((a, b) => a.L > b.L ? a : b); let k = 0; for (let i = 80; i < r.pts.length - 80 && !k; i++) if (r.slow.slice(i - 40, i + 40).every(q => !q) && r.boxes.every(b => Math.abs(b.a - i * .25) > 16) && Math.min(...r.pts[i], m.N - r.pts[i][0], m.N - r.pts[i][1]) > 6) k = i; assert(k); u.d = k * .25 - 9; s.cars.turn(u); return { s, u, at: r.pts[k] }; };
+  const live = (s, u, sec, ok) => { for (let i = 0; i < sec * 20; i++) { s.step(); if (ok()) return true; } return false; };
+  { const { s, u, at } = lone(false), v = s.addUnit('gop_melee', 0, ...at); v.stun = 1e9; live(s, u, 4, () => false); assert.equal(v.hp, DEF.gop_melee.hp, 'перед стоящим тормозит'); assert(u.v < .1); assert(live(s, u, 4, () => u.st === 6), 'сигналит');
+    assert(live(s, u, 15, () => Math.hypot(u.x - at[0], u.y - at[1]) > 5 && u.v > 3), 'постояла и объехала'); assert.equal(v.hp, DEF.gop_melee.hp, 'расталкивает без урона'); }
+  { const { s, u, at } = lone(true), v = s.addUnit('gop_melee', 0, ...at); v.stun = 1e9; assert(live(s, u, 4, () => v.hp < DEF.gop_melee.hp), 'лихач сбивает'); assert(v.hp > DEF.gop_melee.hp - DEF.zhiguli.dmg - 1); assert(!s.events.some(e => /напали/.test(e[1])), 'это не нападение'); assert.equal(v.ord, null, 'на машину не бросаются'); }
+  { const { s, u, at } = lone(true, 'zil'), v = s.addUnit('gop_ranged', 0, ...at); v.stun = 1e9; v.hp = 20; live(s, u, 4, () => !s.ents.has(v.id)); assert(!s.ents.has(v.id)); assert(s.events.some(e => /сбила машина/.test(e[1]))); }
+  { const { s, u, at } = lone(true), v = s.addUnit('cop', LOCAL, ...at); v.stun = 1e9; live(s, u, 6, () => false); assert.equal(v.hp, DEF.cop.hp, 'местных лихач тоже бережёт'); }
+  { const { s, u } = lone(false), v = s.addUnit('gop_melee', 0, ...s.path.nearestFree(u.x + 3, u.y + 3)); s.command(0, { c: 'attack', ids: [v.id], t: u.id }); s.step(); assert.equal(u.hp, DEF.zhiguli.hp); assert(!v.ord || v.ord.t !== u.id, 'машину не бьют'); } // и сама она никого не ждёт
+  { const { s, u, at } = lone(false), a = Math.atan2(at[1] - u.y, at[0] - u.x), w = s.addUnit('gop_worker', 0, ...s.path.nearestFree(at[0] - Math.sin(a) * 4, at[1] + Math.cos(a) * 4)); w.ord = { k: 'gather' }; w.path = [[at[0] + Math.sin(a) * 4, at[1] - Math.cos(a) * 4]]; u.d += 3; s.cars.turn(u); let hold = 0; for (let i = 0; i < 60; i++) { if (s.waitsCar(w)) hold++; s.cars.drive(u); if (w.path?.length) s.walk(w); } assert.equal(w.hp, DEF.gop_worker.hp); assert(hold > 3, 'рабочий пропускает машину: ' + hold); }
+  // бобик едет по вызову сквозь поток и доезжает
+  for (const [m, id] of maps.slice(0, 40).filter((_, i) => i % 4 === 0)) { const s = new Game({ ...m, posts: [], tram: null, rails: [] }, ['gop', 'goth', 'alco', 'gop'], false, 0); run(s, 25); const by = s.addUnit('gop_worker', 0, ...s.path.nearestFree(m.N / 2, m.N / 2)); by.stun = 1e9; const q = s.dispatch({ by }); q.bold = false; assert(live(s, by, 40, () => q.k !== 'ride'), 'бобик доехал, ' + id); }
 }

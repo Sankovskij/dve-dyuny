@@ -14,7 +14,7 @@ for (const [k, v] of Object.entries(JSON.parse(process.env.TUNE || '{}'))) Objec
 const PAIRS = FACS.map((f, i) => [f, FACS[(i + 1) % 3]]), SUMS = [450, 900, 1500, 2500];
 const any = l => l[Math.random() * l.length | 0];
 // пустырь в центре карты: бои не зависят от застройки
-const arena = () => { const m = genMap(3); m.grid.fill(0); m.posts = []; m.tram = null; return m; };
+const arena = () => { const m = genMap(3); m.grid.fill(0); m.posts = []; m.tram = null; m.crosses = []; return m; };
 
 // 1 — победил A, 0 — победил B
 export const duel = (...a) => .5 + Math.sign(duelScore(...a)) / 2;
