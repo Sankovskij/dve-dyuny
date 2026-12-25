@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { genMap } from '../src/map.js';
 import { Sim as Game } from '../src/sim.js';
 import { MODELS } from '../src/models.js';
-import { AGGRO, BIG, BONUS, DEF, KINDS, STEAL, solid, SIGHT, SIZES, SWAT, GUARD, PUB, DUMP, FACS, INCOME, sideOf, LOCAL, NONE, NPC, TALK, WORDS } from '../src/defs.js';
+import { AGGRO, BIG, BONUS, DEF, KINDS, STEAL, ROB, STORM, QUEUE_MAX, solid, SIGHT, SIZES, SWAT, GUARD, PUB, DUMP, FACS, INCOME, sideOf, LOCAL, NONE, NPC, TALK, WORDS } from '../src/defs.js';
 
 class Sim extends Game { constructor(map, facs, fog) { super(map, facs, fog, 0); } } // без стартовых рабочих: их каждая проверка нанимает сама
 
@@ -102,6 +102,15 @@ for (const f of FACS) for (const seed of [7, 8, 9]) {
   for (let i = 0; i < 3; i++) s.command(0, { c: 'train', t: home.id, u: `${f}_worker` });
   assert.equal(home.q.length, 2); assert.equal(s.food[0], 0);
   run(s, 60); assert.equal(mine(s, 0, 'worker').length, 4); assert.equal(mine(s, 1, 'worker').length, 2); assert(s.food[0] >= 100 && s.food[1] >= 150, 'рабочие приносят добычу: ' + s.food);
+}
+// несколько выделенных зданий: по одному в каждое, а если денег мало — туда, где очередь короче
+{
+  const s = new Sim(arena()), h = mine(s, 0, 'base')[0], c = DEF.gop_worker.cost, add = (x, y) => { const b = s.addPlace('gop_base', 0, h.x + x, h.y + y); b.prog = 1; return b; }, a = add(8, 0), b = add(0, 8), all = [h, a, b], ts = ids(all), go = l => s.command(0, { c: 'train', ts: l, u: 'gop_worker' }), len = () => all.map(e => e.q.length);
+  s.food[0] = c * 3; go(ts); assert.deepEqual(len(), [1, 1, 1]); assert.equal(s.food[0], 0);
+  s.food[0] = c; go([h.id]); s.food[0] = c * 2 + 5; go(ts); assert.deepEqual(len(), [2, 2, 2]); assert.equal(s.food[0], 5);
+  h.q.push('gop_worker'); a.q.push('gop_worker'); s.food[0] = c; go(ts); assert.deepEqual(len(), [3, 3, 3], 'где короче');
+  s.food[0] = 1e4; for (let i = 0; i < 9; i++) go([...ts, ...ts]); assert.deepEqual(len(), [QUEUE_MAX, QUEUE_MAX, QUEUE_MAX]); assert.equal(s.food[0], 1e4 - c * 6);
+  s.food[1] = 1e4; s.command(1, { c: 'train', ts, u: 'gop_worker' }); s.command(1, { c: 'train', ts: [null, {}, 1e9], u: 'gop_worker' }); assert.equal(s.food[1], 1e4, 'чужими не командует');
 }
 // рабочий без дела сам идёт за добычей; куда послали — там немного ждёт; без базы стоит молча; к дальним свалкам не ходит
 {
@@ -463,6 +472,19 @@ for (const k of ['guard', 'fizruk', 'fan', 'mechanic', 'loader', 'groom', 'bride
   run(s, 6); assert.equal(s.food[0], 100 - STEAL.take, 'украла один раз'); assert.equal(v.hp, 70, 'но не бьёт'); assert.equal(u.loot, STEAL.take);
   assert.equal(s.fxFor(1, s.fx.filter(f => f[1] === 'z')).length, s.fog ? 0 : 1); const b = s.addUnit('goth_melee', 1, u.x, u.y); s.hurt(u, 1e4, b); assert.equal(s.food[1], 7 + STEAL.take, 'украденное досталось тому, кто побил');
   s.food[0] = 0; run(s, NPC.back.gadalka + 30); assert.equal(s.food[0], 0, 'в минус не уводит');
+}
+// жених и невеста: грабят на 50 или на сколько есть, оба вместе раз в ROB.rest секунд; деньги достаются тому, кто побил
+for (const have of [200, 30]) {
+  let s, us; for (let seed = 1; !us; seed++) { const m = genMap(seed), p = m.posts.find(p => p.mix?.includes('bride')); if (!p || m.starts.some(([x, y]) => Math.hypot(x - p.at[0], y - p.at[1]) < 22)) continue; s = new Sim({ ...m, posts: [p], tram: null }); us = [...s.all('unit')]; }
+  const v = s.addUnit('gop_melee', 0, ...s.path.nearestFree(us[0].x + .6, us[0].y)); v.stun = 1e9; v.hp = 1e6; s.food[0] = have; s.food[1] = 0; const n = Math.min(have, ROB.take);
+  run(s, 6); assert.equal(s.food[0], have - n); assert(v.hp < 1e6); assert.equal(us.reduce((a, u) => a + (u.loot || 0), 0), n); assert(s.events.some(e => e[0] === 0 && e[1].includes(`у вас ${n}.`)));
+  const b = s.addUnit('goth_melee', 1, us[0].x, us[0].y); for (const u of us) s.hurt(u, 1e4, b); assert.equal(s.food[1], n, 'добыча победителю');
+}
+// поп: огненный дождь бьёт людей игроков рядом, но не местных и не здания; от него можно отойти; оглушённый поп не колдует
+{
+  const make = (n, stun = true) => { let s, u; for (let seed = 1; !u; seed++) { const m = genMap(seed), p = m.posts.find(p => p.k === 'priest'); if (!p || m.starts.some(([x, y]) => Math.hypot(x - p.at[0], y - p.at[1]) < 24)) continue; s = new Sim({ ...m, posts: [p], tram: null }); u = [...s.all('unit')][0]; } const vs = Array.from({ length: n }, (_, i) => { const v = s.addUnit('gop_worker', 0, ...s.path.nearestFree(u.x + 3 + i % 2, u.y + (i >> 1))); if (stun) v.stun = 1e9; v.hp = 1e6; return v; }); return [s, u, vs]; };
+  { const [s, u, vs] = make(4), g = s.addUnit('granny', LOCAL, vs[0].x, vs[0].y); run(s, 8); const k = s.fx.filter(f => f[1] === 'k'); assert.equal(k.length, STORM.n); assert(s.fx.some(f => f[1] === 'w' && TALK.priest.storm.includes(WORDS[f[3]]))); assert(vs.filter(v => 1e6 - v.hp >= STORM.dmg).length >= 3, 'достаёт толпу'); assert.equal(g.hp, DEF.granny.hp); assert.equal(u.hp, DEF.priest.hp); }
+  { const [s, u] = make(2); run(s, STORM.first + 1.5); const n = s.fx.filter(f => f[1] === 'k').length; assert(n > 0 && n < STORM.n); u.stun = 1e9; run(s, 5); assert.equal(s.fx.filter(f => f[1] === 'k').length, n); }
 }
 // дед: проезжает весь круг, местных не давит, людей игрока сбивает
 {
