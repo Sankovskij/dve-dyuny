@@ -428,7 +428,7 @@ function attempt(seed, N, kind, players) {
         let t = Math.atan2(a[1] - b[1], b[0] - a[0]); if (Math.abs(t) > Math.PI / 2) t -= Math.sign(t) * Math.PI; // одним бортом всегда к игроку
         const dx = Math.cos(t), dy = -Math.sin(t), x = Math.round(p[0] * 2) / 2, y = Math.round(p[1] * 2) / 2;
         const wet = [-4.2, -3.5, -2.5, -1.5, -.5, .5, 1.5, 2.5, 3.5, 4.2].every(u => (Math.abs(u) > 4 ? [0] : [-.75, 0, .75]).every(v => { const i = Math.floor(x + dx * u - dy * v), j = Math.floor(y + dy * u + dx * v); return inside(i, j) && grid[j * N + i] === 2; }));
-        if (!wet) continue;
+        if (!wet || [-4.2, 0, 4.2].some(u => near(allRoads, x + dx * u, y + dy * u) < 3.6)) continue; // и не упирается в мост
         const rot = +(t / (Math.PI / 2)).toFixed(3); props.push(['avrora', x - 4, y - 4, 8, 8, rot], ['avrora', N - x - 4, N - y - 4, 8, 8, rot]); return true;
       }
       return false;
