@@ -5,7 +5,7 @@ import { BEACH, coast, seaAxes } from '../src/water.js';
 import { MODELS } from '../src/models.js';
 import { shoreK } from '../src/shore.js';
 import { lineOf } from '../src/train.js';
-import { RANGER, WOOD_SURF, EDGE, ICE, ICE_SURF, AGGRO, BACK, MONU, ONLY, BIG, HOMES, BONUS, DEF, KINDS, STEAL, ROB, STORM, QUEUE_MAX, solid, SIGHT, SIZES, SWAT, GUARD, MATES, PUB, DUMP, FACS, INCOME, TRAIN, sideOf, LOCAL, NONE, NPC, TALK, WORDS } from '../src/defs.js';
+import { RANGER, WOOD_SURF, EDGE, ICE, ICE_SURF, AGGRO, BACK, MONU, ONLY, BIG, HOMES, LIVING, BONUS, DEF, KINDS, STEAL, ROB, STORM, QUEUE_MAX, solid, SIGHT, SIZES, SWAT, GUARD, MATES, PUB, DUMP, FACS, INCOME, TRAIN, sideOf, LOCAL, NONE, NPC, TALK, WORDS } from '../src/defs.js';
 
 class Sim extends Game { constructor(map, facs, fog) { super(map, facs, fog, 0); this.trains = []; } } // без стартовых рабочих: их каждая проверка нанимает сама; без поездов: они проверяются отдельно, в части train
 
@@ -34,16 +34,20 @@ if (part('map')) {
 if (part('kinds'))
 // виды карт: каждый складывается, зеркален, проходим; приметные места выпадают вразнобой
 {
-  let lifts = 0, parks = 0; const groves = new Set(), sides = new Set(), seen = new Set(), sets = new Set(), many = {}, AS = { market: 'stall', gas: 'gaspumps', stadium: 'goal', cemetery: 'grave' };
+  let lifts = 0, parks = 0, homes = 0, yards = 0, cards = 0; const groves = new Set(), sides = new Set(), seen = new Set(), sets = new Set(), many = {}, AS = { market: 'stall', gas: 'gaspumps', stadium: 'goal', cemetery: 'grave' };
   for (let seed = 1; seed <= 60; seed++) { const k = genMap(seed).kind; many[k] = (many[k] || 0) + 1; }
   assert.equal(Object.keys(many).length, Object.keys(KINDS).length, 'без выбора выпадают все виды');
   for (const kind in KINDS) for (let seed = 1; seed <= 30; seed++) {
-    const m = genMap(seed + kind.length * 1000 + kind.charCodeAt(0), 80, kind), { grid, surf, N } = m, kinds = new Set(m.props.map(p => p[0])); assert.equal(m.kind, kind);
+    const m = genMap(seed + kind.length * 1000 + kind.charCodeAt(0), 80, kind), { grid, surf, N } = m, kinds = new Set(m.props.map(p => p[0])); assert.equal(m.kind, kind); cards++;
     for (let i = 0; i < N * N; i++) { assert.equal(grid[i], grid[N * N - 1 - i]); if (kind !== 'sea') assert.equal(surf[i], surf[N * N - 1 - i], 'покрытие симметрично'); }
     for (const k of kinds) seen.add(k); sets.add([...Object.keys(BIG), ...Object.keys(BACK), ...STATUES].filter(k => kinds.has(AS[k] || k)).join());
     for (const k in ONLY) assert(!kinds.has(k) || ONLY[k].includes(kind), `${k} не бывает на карте вида ${kind}`);
     for (const p of m.posts) { assert((p.mix || [p.k]).every(k => DEF[k] && NPC.back[k] && TALK[k])); assert(p.route || p.spots.length); }
     assert(!(m.rails.length && m.tram), 'поезд и трамвай не пересекаются');
+    { // вокруг жилых домов нет ничего, кроме тротуара (бывает ещё угол соседнего дома во дворе и машина на обочине): дом можно обойти; снаряды стоят на песке, и край площадки свободен
+      for (const [t, x, y, w, h] of m.props) if (LIVING.has(t)) { homes++; for (let j = y - 1; j <= y + h; j++) for (let i = x - 1; i <= x + w; i++) if (!m.props.some(q => (LIVING.has(q[0]) || q[0] === 'car') && i >= q[1] && j >= q[2] && i < q[1] + q[3] && j < q[2] + q[4])) assert(!solid(grid[j * N + i]), `вокруг дома можно пройти: ${t}, карта ${seed}, ${kind}`); }
+      const toys = m.props.filter(p => p[0] === 'horse'); if (toys.length) yards++; for (const p of toys) assert.equal(surf[p[2] * N + p[1]], 4);
+    }
     if (kind === 'prom') assert(kinds.has('factory') || kinds.has('boiler') || kinds.has('tank'));
     assert.equal(!!m.sea, kind === 'sea'); assert.equal(m.water.length > 0, kind === 'river');
     if (m.sea) { // море с одной стороны, ходить там нельзя; песок и зонтики только у моря, дороги к нему не выходят
@@ -71,6 +75,7 @@ if (part('kinds'))
     const d = m.posts.find(p => p.k === 'ded'); if (d) for (const [x, y] of d.route) assert(!solid(grid[(y | 0) * N + (x | 0)]), 'деду ничего не мешает, карта ' + seed);
   }
   assert.equal(groves.size, 3, 'лес бывает с трёх сторон'); assert(parks > 150, 'лесопарк почти на каждой карте: ' + parks);
+  assert(homes > 180 && yards > cards / 2, `жилые дома и площадки есть: ${homes}, ${yards} из ${cards}`);
   assert.equal(sides.size, 3, 'море бывает слева, справа и впереди');
   for (const k of ['lounger', 'palm', 'boat', 'rescue', 'cabin', 'icecream', ...Object.keys({ ...BIG, ...BACK }).map(k => AS[k] || k), ...STATUES, 'chizhik', ...HOMES, 'svechka', 'barak', 'crossing', 'shell']) assert(seen.has(k), k + ' встречается');
   let graves = 0; for (let seed = 1; seed <= 40; seed++) { // с кладбища можно выйти в обе стороны
