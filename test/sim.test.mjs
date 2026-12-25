@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { genMap } from '../src/map.js';
 import { Sim as Game } from '../src/sim.js';
 import { MODELS } from '../src/models.js';
-import { AGGRO, BIG, BONUS, DEF, KINDS, STEAL, ROB, STORM, QUEUE_MAX, solid, SIGHT, SIZES, SWAT, GUARD, PUB, DUMP, FACS, INCOME, sideOf, LOCAL, NONE, NPC, TALK, WORDS } from '../src/defs.js';
+import { AGGRO, BIG, BONUS, DEF, KINDS, STEAL, ROB, STORM, QUEUE_MAX, solid, SIGHT, SIZES, SWAT, GUARD, MATES, PUB, DUMP, FACS, INCOME, sideOf, LOCAL, NONE, NPC, TALK, WORDS } from '../src/defs.js';
 
 class Sim extends Game { constructor(map, facs, fog) { super(map, facs, fog, 0); } } // без стартовых рабочих: их каждая проверка нанимает сама
 
@@ -460,6 +460,12 @@ const start = () => { const s = new Sim({ ...genMap(5), posts: [], tram: null })
 { const [s, b, v, ws] = start(); s.remove(v); s.food[0] = 1e3; const h = spot(s, 'gop_eco', 0, b), u = ws.find(u => u.ord?.k === 'build'); run(s, 4); const w = s.addUnit('goth_worker', 1, ...s.path.nearestFree(b.cx, b.y + 3.6)); w.hp = 60; s.command(1, { c: 'attack', ids: [w.id], t: b.id }); run(s, 40); assert(h.prog >= 1, 'строитель вернулся и достроил'); }
 }
 if (part('fight')) {
+// бьют своего — свободные бойцы рядом вступаются, даже если обидчик дальше AGGRO; дальние, рабочие и посланные игроком нет
+{
+  const s = new Sim(arena()), c = s.N / 2, add = (t, o, x, y = 0) => s.addUnit(t, o, c + x, c + y), v = add('gop_melee', 0, 0), near = [add('gop_melee', 0, -3), add('gop_ranged', 0, -4, 2)], far = add('gop_melee', 0, -MATES - 3), w = add('gop_worker', 0, -2, 2), sent = add('gop_melee', 0, -3, 3), foe = add('goth_ranged', 1, 6.4);
+  assert(near.every(u => Math.hypot(u.x - foe.x, u.y - foe.y) > AGGRO)); s.command(0, { c: 'move', ids: [sent.id], x: c - 3, y: c + 15 });
+  s.hurt(v, 5, foe); assert(near.every(u => u.ord?.k === 'attack' && u.ord.t === foe.id), 'вступились'); assert(!far.ord && !w.ord && sent.ord.k === 'move'); run(s, 10); assert(!s.ents.has(foe.id), 'обидчик наказан');
+}
 // новые местные: нападают на подошедших, кричат своё и отстают
 for (const k of ['guard', 'fizruk', 'fan', 'mechanic', 'loader', 'groom', 'bride', 'seller', 'railman']) {
   let s, u; for (let seed = 1; !u; seed++) { s = new Sim({ ...genMap(seed), tram: null }); u = [...s.all('unit')].find(e => e.type === k && s.map.starts.every(([x, y]) => Math.hypot(x - e.x, y - e.y) > 16)); }
