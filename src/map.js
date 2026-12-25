@@ -1,7 +1,7 @@
 // Генератор посёлка. Каждый seed даёт свою карту: дороги, дворы, свалки и углы игроков.
 // Карта симметрична поворотом на 180° вокруг центра, чтобы игроки были в равных условиях.
 // Втроём и вчетвером заняты и два других угла: вторая пара баз тоже зеркальна. Втроём один угол пустой.
-import { solid, sideOf, ALWAYS, BIG, BIG_N, DEF, DUMP, KINDS, NPC, CHANCE, TRAM, SIZES } from './defs.js';
+import { solid, sideOf, ALWAYS, BACK, BACK_EARLY, BACK_N, BIG, BIG_N, DEF, DUMP, KINDS, MONU, MONU_N, NPC, ONLY, CHANCE, TRAM, SIZES } from './defs.js';
 
 export function rng(seed) {
   let a = seed >>> 0;
@@ -394,14 +394,25 @@ function attempt(seed, N, kind, players) {
       sites.push([x - 1, y - 1, 10, 6, [x + 3, y + 2]]);
     }, true),
     parking: () => { const w = int(6, 10); return place(w, 4, (x, y) => parking(x, y, w), true); },
-    // памятники стоят на своих площадях рядом с дорогой, а не посреди неё
-    plane: () => place(8, 8, (x, y) => {
-      area(surf, x, y, 8, 8, 7); area(grid, x, y, 8, 8, 3); add('plane', x + 2, y + 2, 4, 4, 0, { road: true });
-      for (const i of [0, 7]) { add('bench', x + i, y + 3, 1, 1, i ? 3 : 1, { road: true, pass: true }); add('lamp', x + i, y + 5, 1, 1, 0, { road: true, pass: true }); }
+    vysotka: () => place(10, 9, (x, y) => {
+      area(surf, x, y + 7, 10, 2, 7, lawn); add('vysotka', x + 1, y, 8, 7);
+      for (const i of [0, 9]) add('lamp', x + i, y + 7, 1, 1, 0, P); for (const i of [2, 7]) add('bench', x + i, y + 8, 1, 1, 2, P);
+    }),
+    sovetov: () => place(12, 8, (x, y) => {
+      area(surf, x, y + 5, 12, 3, 7, lawn); add('sovetov', x, y, 12, 5);
+      for (const i of [0, 11]) add('lamp', x + i, y + 6, 1, 1, 0, P); for (const i of [2, 9]) add('flowerbed', x + i - (i > 5 ? 1 : 0), y + 6, 2, 2);
+    }),
+    // вход в метро, по бокам ларьки
+    metro: () => place(11, 8, (x, y) => {
+      area(surf, x, y, 11, 8, 1, lawn); add('metro', x + 3, y, 5, 5);
+      for (const [i, j] of [[0, 1], [0, 4], [9, 1], [9, 4]]) if (R() < .85) add(pick(['kiosk', 'kiosk', 'kiosk2']), x + i, y + j, 2, 1);
+      add('bin', x + 2, y + 6, 1, 1, 0, P); add('bags', x + 8, y + 5, 1, 1, 0, P); for (const i of [0, 10]) add('lamp', x + i, y + 7, 1, 1, 0, P);
     }, true),
-    lenin: () => place(6, 6, (x, y) => {
-      area(surf, x, y, 6, 6, 7); area(grid, x, y, 6, 6, 3); add('lenin', x + 2, y + 2, 2, 2, 0, { road: true });
-      for (const i of [0, 5]) { add('bench', x + i, y + 2, 1, 1, i ? 3 : 1, { road: true, pass: true }); add('lamp', x + i, y + 4, 1, 1, 0, { road: true, pass: true }); }
+    // казино в бывшем детском саду: качели остались, у входа машины
+    casino: () => place(11, 9, (x, y) => {
+      area(surf, x, y + 5, 11, 4, 1, lawn); add('casino', x + 1, y, 9, 5);
+      add('slide', x, y + 6, 2, 2); add('sandbox', x + 2, y + 7, 2, 2, 0, P);
+      for (const i of [5, 8]) if (R() < .85) add('car', x + i, y + 7, 2, 1); add('lamp', x + 10, y + 5, 1, 1, 0, P);
     }, true),
     // --- Москва и Питер ---
     petr: () => plaza('petr', 8, 8, 4, 4),
@@ -434,11 +445,17 @@ function attempt(seed, N, kind, players) {
       return false;
     },
   };
-  // приметные места: случайный набор, у каждой карты свой. Просторные ставим раньше дальних свалок, пока есть место
-  const bag = Object.entries(BIG).map(([k, w]) => [k, R() ** (1 / w)]).sort((a, b) => b[1] - a[1]).map(q => q[0]);
-  const set = [...new Set([...ALWAYS[kind] || [], ...bag])].slice(0, BIG_N[N] ?? 6), ROOM = ['stadium', 'school', 'factory', 'market', 'station', 'cemetery', 'dk'];
+  // Площадь с памятником рядом с дорогой, а не посреди неё. a и b — памятники с одинаковым постаментом s×s: один здесь, другой на зеркальной площади
+  const plaza = (s, a, b) => place(s + 4, s + 4, (x, y) => {
+    const w = s + 4, m = w >> 1, on = { road: true, pass: true }; area(surf, x, y, w, w, 7); area(grid, x, y, w, w, 3);
+    if (add(a, x + 2, y + 2, s, s, 0, { road: true })) props.at(-1)[0] = b;
+    for (const i of [0, w - 1]) { add('bench', x + i, y + m - 1, 1, 1, i ? 3 : 1, on); add('lamp', x + i, y + m + 1, 1, 1, 0, on); }
+  }, true);
+  // Случайный порядок имён из таблицы { имя: вес }: чем больше вес, тем ближе к началу
+  const draw = o => Object.entries(o).filter(([k]) => !ONLY[k] || ONLY[k].includes(kind)).map(([k, w]) => [k, R() ** (1 / w)]).sort((a, b) => b[1] - a[1]).map(q => q[0]);
+  // места с людьми: просторные ставим раньше дальних свалок, пока есть место
+  const must = ALWAYS[kind] || { big: [], back: [] }, set = [...new Set([...must.big, ...draw(BIG)])].slice(0, BIG_N[N]), ROOM = ['stadium', 'school', 'factory', 'market', 'station', 'cemetery', 'dk'];
   for (const k of ROOM) if (set.includes(k)) LOTS[k]();
-
   // --- остальные свалки: далеко и почти поровну от игроков ---
   if (!findRes(DUMP.center, 6, (x, y) => Math.hypot(x - C, y - C) < 13 && fair(x, y) > .68)) return null;
   if (many) {
@@ -468,12 +485,23 @@ function attempt(seed, N, kind, players) {
   for (const b of banks) trail(b[0], b[1], closest(...b));
 
   // --- застройка ---
-  if (!LOTS.lenin()) return null;
-  if (R() < .3) LOTS.plane();
-  // большое ставим первым, пока есть место; дача с бабкой есть всегда
+  // памятники берём парами с одинаковым постаментом: на зеркальных площадях они разные
+  const size = {}; for (const w in MONU) for (const k in MONU[w]) size[k] = +w;
+  let left = draw(Object.assign({}, ...Object.values(MONU))), plazas = 0;
+  const statues = n => { while (left.length && plazas < n) { const a = left.shift(), b = left.find(k => size[k] === size[a]) || a; left = left.filter(k => k !== b); if (plaza(size[a], a, b)) plazas++; } };
+  statues(1); // одну площадь ставим сразу, остальные после мест с людьми
+  // здания для вида: часть, BACK_EARLY, ставим сейчас, до мест с людьми поменьше, иначе большим места не достанется никогда
+  const scenery = [...new Set([...must.back, ...draw(BACK)])]; let backs = 0;
+  const build = n => { while (backs < n && scenery.length) if (LOTS[scenery.shift()]()) backs++; };
+  build(BACK_EARLY[N]);
+  // дача с бабкой есть всегда, дальше по важности: места с людьми, памятники, здания для вида, жилые дома
   if (!LOTS.dachas() && !LOTS.dachas(1)) return null;
   for (const k of set) if (!ROOM.includes(k)) LOTS[k]();
-  for (const k in CHANCE) if (R() < CHANCE[k]) LOTS[k]();
+  const crews = ['site', 'trench'], more = k => R() < CHANCE[k] && LOTS[k](); crews.forEach(more);
+  statues(MONU_N[N]);
+  if (!plazas) return null;
+  build(BACK_N[N]);
+  for (const k in CHANCE) if (!crews.includes(k)) more(k);
   LOTS.pipe(); LOTS.garages(); if (kind === 'prom') { LOTS.containers(); LOTS.pipe(); }
   for (let k = 0; k < 16 * K * K; k++) LOTS[pick(kind === 'prom' ? ['containers', 'containers', 'tanks', 'garages', 'pipe', 'pipe', 'slab', 'parking', 'trench', 'dachas'] : ['slab', 'slab', 'row', 'block', 'dachas', 'dachas', 'garages', 'park', 'pipe', 'parking', 'trench'])]();
 

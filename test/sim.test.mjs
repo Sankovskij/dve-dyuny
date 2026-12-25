@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { genMap } from '../src/map.js';
 import { Sim as Game } from '../src/sim.js';
 import { MODELS } from '../src/models.js';
-import { AGGRO, BIG, BONUS, DEF, KINDS, STEAL, ROB, STORM, QUEUE_MAX, solid, SIGHT, SIZES, SWAT, GUARD, MATES, PUB, DUMP, FACS, INCOME, sideOf, LOCAL, NONE, NPC, TALK, WORDS } from '../src/defs.js';
+import { AGGRO, BACK, MONU, ONLY, BIG, BONUS, DEF, KINDS, STEAL, ROB, STORM, QUEUE_MAX, solid, SIGHT, SIZES, SWAT, GUARD, MATES, PUB, DUMP, FACS, INCOME, sideOf, LOCAL, NONE, NPC, TALK, WORDS } from '../src/defs.js';
 
 class Sim extends Game { constructor(map, facs, fog) { super(map, facs, fog, 0); } } // без стартовых рабочих: их каждая проверка нанимает сама
 
@@ -19,6 +19,7 @@ const spot = (s, type, o, near) => {
   }
 };
 const hire = (s, n) => { for (const o of [0, 1]) for (let i = 0; i < n; i++) { const b = mine(s, o, 'base')[0], u = s.spawn(`${s.facs[o]}_worker`, b); s.orderGather(u, b.rally.f); } };
+const STATUES = Object.values(MONU).flatMap(Object.keys);
 const only = process.argv[2], part = p => !only || only === p; // map, kinds, game, local, police или fight, без аргумента — всё
 if (part('map')) {
   // руки и ноги у людей прикреплены к анимации
@@ -36,7 +37,8 @@ if (part('kinds'))
   for (const kind in KINDS) for (let seed = 1; seed <= 30; seed++) {
     const m = genMap(seed + kind.length * 1000 + kind.charCodeAt(0), 80, kind), { grid, surf, N } = m, kinds = new Set(m.props.map(p => p[0])); assert.equal(m.kind, kind);
     for (let i = 0; i < N * N; i++) { assert.equal(grid[i], grid[N * N - 1 - i]); assert.equal(surf[i], surf[N * N - 1 - i], 'покрытие симметрично'); }
-    for (const k of kinds) seen.add(k); sets.add(Object.keys(BIG).filter(k => kinds.has(AS[k] || k)).join());
+    for (const k of kinds) seen.add(k); sets.add([...Object.keys(BIG), ...Object.keys(BACK), ...STATUES].filter(k => kinds.has(AS[k] || k)).join());
+    for (const k in ONLY) assert(!kinds.has(k) || ONLY[k].includes(kind), `${k} не бывает на карте вида ${kind}`);
     for (const p of m.posts) { assert((p.mix || [p.k]).every(k => DEF[k] && NPC.back[k] && TALK[k])); assert(p.route || p.spots.length); }
     assert(!(m.rails.length && m.tram), 'поезд и трамвай не пересекаются');
     if (kind === 'prom') assert(kinds.has('factory') || kinds.has('boiler') || kinds.has('tank'));
@@ -48,7 +50,7 @@ if (part('kinds'))
     }
     const d = m.posts.find(p => p.k === 'ded'); if (d) for (const [x, y] of d.route) assert(!solid(grid[(y | 0) * N + (x | 0)]), 'деду ничего не мешает, карта ' + seed);
   }
-  for (const k of [...Object.keys(BIG).map(k => AS[k] || k), 'loco', 'crossing', 'plane', 'shell']) assert(seen.has(k), k + ' встречается');
+  for (const k of [...Object.keys({ ...BIG, ...BACK }).map(k => AS[k] || k), ...STATUES, 'loco', 'crossing', 'shell']) assert(seen.has(k), k + ' встречается');
   let graves = 0; for (let seed = 1; seed <= 40; seed++) { // с кладбища можно выйти в обе стороны
     const m = genMap(seed), l = m.posts.filter(p => p.say === 'grave'); if (!l.length) continue;
     const p = new Sim({ ...m, posts: [], tram: null }).path, to = p.nearestFree(m.starts[0][0] + 1.5, m.starts[0][1] + 3.5);
@@ -58,7 +60,7 @@ if (part('kinds'))
     }
   }
   assert(graves > 0, 'кладбища бывают');
-  console.log('разных наборов приметных мест:', sets.size, 'из', 30 * Object.keys(KINDS).length); assert(sets.size > 75);
+  console.log('разных наборов приметных мест:', sets.size, 'из', 30 * Object.keys(KINDS).length); assert(sets.size > 140);
 }
 if (part('map'))
 // карта: равные условия, далёкие свалки, всё обязательное на месте, повторов нет
@@ -79,8 +81,9 @@ if (part('map'))
       if (i < 2) assert(lo < 14 && r[2] === DUMP.home, 'домашняя свалка рядом'); else assert(lo > 16, `ничья свалка далеко: ${lo}, карта ${seed}`);
     });
     assert(m.posts.some(p => p.k === 'granny'), 'бабка есть на карте ' + seed);
-    for (const t of ['lenin', 'bare', 'lamp', 'dacha']) assert(has(t), `${t} есть на карте ${seed}`);
-    for (const t of ['school', 'church', 'ruin', 'hotel', 'brutal', 'panel', 'dacha', 'digger']) if (has(t)) often[t] = (often[t] || 0) + 1;
+    for (const t of ['bare', 'lamp', 'dacha']) assert(has(t), `${t} есть на карте ${seed}`); assert(STATUES.some(has), 'памятник есть на карте ' + seed);
+    for (const [w, l] of Object.entries(MONU)) for (const p of m.props) if (l[p[0]]) assert(p[3] === +w && p[4] === +w, 'постамент по размеру: ' + p[0]);
+    for (const t of ['school', 'church', 'panel', 'dacha', 'digger', ...Object.keys(BACK), ...STATUES]) if (has(t)) often[t] = (often[t] || 0) + 1;
     trams[m.tram?.n || 0]++;
     // рельсы: замкнуты, зеркальны, ничем не загорожены, далеко от баз
     if (m.tram) { const p = m.tram.pts, h = p.length / 2; assert(m.tram.stops.length >= 1);
@@ -89,7 +92,7 @@ if (part('map'))
   }
   assert.equal(looks.size, 300, 'карты не повторяются');
   console.log('есть на картах, из 300:', often, 'трамваев 0/1/2:', trams.join('/'));
-  for (const t of ['school', 'church', 'ruin', 'hotel', 'brutal', 'panel', 'dacha', 'digger']) assert(often[t] > 30 && (t === 'panel' || t === 'dacha' || often[t] < 300), t + ' бывает, но не всегда');
+  for (const t of ['school', 'church', 'panel', 'dacha', 'digger', ...Object.keys(BACK), ...STATUES]) assert(often[t] > (BACK[t] || STATUES.includes(t) ? 6 : 30) && (t === 'panel' || t === 'dacha' || often[t] < 300), t + ' бывает, но не всегда');
   assert(trams.every(n => n > 30));
 }
 if (part('game')) {
@@ -335,7 +338,7 @@ const cops = s => [...s.all('unit')].filter(u => u.type === 'cop'), gone = s => 
 for (const { N } of SIZES) for (let seed = 1; seed <= 25; seed++) {
   const m = genMap(seed, N), l = m.posts.filter(p => p.k === 'cop'); assert.equal(l.length, NPC.patrols[N]);
   l.forEach((p, i) => { if (i % 2) p.route.forEach(([x, y], j) => assert(Math.hypot(N - x - l[i - 1].route[j][0], N - y - l[i - 1].route[j][1]) < .01, 'патрули зеркальны')); });
-  for (const [t, x, y, w, h] of m.props) if (t === 'lenin' || t === 'plane') for (let j = y - 2; j < y + h + 2; j++) for (let i = x - 2; i < x + w + 2; i++) assert(m.surf[j * N + i] !== 9 && !m.roads.some(r => r.some(p => Math.hypot(p[0] - i - .5, p[1] - j - .5) < 1.5)), `${t} не на дороге, карта ${seed}, ${N}`);
+  for (const [t, x, y, w, h] of m.props) if (STATUES.includes(t)) for (let j = y - 2; j < y + h + 2; j++) for (let i = x - 2; i < x + w + 2; i++) assert(m.surf[j * N + i] !== 9 && !m.roads.some(r => r.some(p => Math.hypot(p[0] - i - .5, p[1] - j - .5) < 1.5)), `${t} не на дороге, карта ${seed}, ${N}`);
 }
 // рушат здание: ближайший патруль бежит откуда угодно, бьёт и потом уходит
 for (let seed = 1, n = 0; n < 8; seed++) {
