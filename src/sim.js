@@ -150,7 +150,7 @@ export class Sim {
   parked(c) { return this.squads.some(q => q.car === c && (q.k === 'fight' || q.k === 'back')); }
   // --- лёд: пруды и речка зимой ---
   // l — список из iceList. crack — насколько лёд треснул (1 — проломился), hit — когда на нём последний раз дрались, back — на каком шаге полынья замёрзнет,
-  // hold — сколько человек держит кусок речки, у пруда его нет: там ломает только драка
+  // hold — сколько человек держит кусок речки, у пруда его нет: там предел один на все, ICE.crowd
   setIce(l) {
     const { N } = this; this.iceOf = new Int8Array(N * N).fill(-1); this.ice = l.map(q => ({ x: q.x, y: q.y, cells: [], crack: 0, hit: -1e9, back: 0, hold: q.l && thick() }));
     if (l.length) for (let c = 0; c < N * N; c++) if (this.map.surf[c] === ICE_SURF && this.map.grid[c] === 3) {
@@ -165,7 +165,7 @@ export class Sim {
     const crowd = this.ice.map(() => 0), dt = DT * 5; for (const u of this.all('unit')) { const i = u.ghost ? -1 : this.iceAt(u.x, u.y); if (i >= 0) crowd[i] += u.type === 'bobik' ? ICE.car : 1; }
     this.ice.forEach((q, i) => {
       if (q.back) { if (this.tick >= q.back) { q.back = 0; q.crack = 0; if (q.hold) q.hold = thick(); for (const c of q.cells) this.blocked[c] = 0; } return; }
-      const fight = this.tick - q.hit < ICE.calm / DT, limit = Math.min(fight ? ICE.limit : 1e9, q.hold || 1e9), n = crowd[i];
+      const fight = this.tick - q.hit < ICE.calm / DT, limit = Math.min(fight ? ICE.limit : 1e9, q.hold || ICE.crowd), n = crowd[i];
       if (n < limit) { q.crack = Math.max(0, q.crack - dt / ICE.heal); return; }
       if ((q.crack += dt / (q.hold ? FROST.time : ICE.time) * Math.min(2, n / limit)) >= 1) this.breakIce(q, i);
     });

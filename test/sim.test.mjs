@@ -692,7 +692,10 @@ if (part('ice')) {
     s.hit = () => { if (fight) s.hurt(l[0], 1, l.at(-1)); }; return { s, l, x, y };
   }, go = (s, sec) => { for (let i = 0; i < sec * 20; i++) { if (i % 20 === 0) s.hit(); s.step(); } }, said = s => s.events.map(e => e[1]).join('|');
   { const { s, l } = pond(5, 4, true); go(s, 15); assert(l.every(u => s.ents.has(u.id)), 'девятерых лёд держит'); assert(!/Лёд/.test(said(s))); assert.equal(s.snapshot().i[0], 0); }
-  { const { s, l } = pond(10, 10, false); go(s, 15); assert(l.every(u => s.ents.has(u.id)), 'без драки лёд держит'); }
+  { const { s, l } = pond(13, 0, false); go(s, 15); assert(l.every(u => s.ents.has(u.id)) && s.snapshot().i[0] === 0, 'без драки тринадцать человек лёд держит'); }
+  { const { s, l } = pond(14, 0, false); go(s, 1); assert(s.snapshot().i[0] > 0 && !/Лёд/.test(said(s))); go(s, 3); assert(l.every(u => !s.ents.has(u.id)), 'толпа проваливается и без драки'); }
+  { // то же приказом, как у игрока: послал 14 человек на середину пруда
+    const { s, x, y } = pond(0, 0, false), ids = Array.from({ length: 14 }, (_, i) => s.addUnit('gop_melee', 0, ...s.path.nearestFree(x + 10 + i % 4, y - 1 + (i >> 2))).id); s.command(0, { c: 'move', ids, x, y }); run(s, 15); assert(s.snapshot().i[0] < 0 && ids.some(i => !s.ents.has(i)), 'послали 14 человек на пруд'); }
   { const { s, l, x, y } = pond(6, 6, true), dry = s.addUnit('gop_melee', 0, ...s.path.nearestFree(x + 8, y)), cop = s.addUnit('cop', LOCAL, x, y + 2); cop.stun = dry.stun = 1e9;
     go(s, 1); assert(!/Лёд/.test(said(s)), 'о трещинах не предупреждают'); assert(s.snapshot().i[0] > 0); assert(l.every(u => s.ents.has(u.id)));
     go(s, 3); assert(l.every(u => !s.ents.has(u.id)) && !s.ents.has(cop.id), 'утонули все'); assert(s.ents.has(dry.id), 'на берегу живы'); assert(/Утонули ваши люди: 6/.test(said(s))); assert(s.fx.some(f => f[1] === 'i'));
