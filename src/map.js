@@ -252,19 +252,23 @@ function attempt(seed, N, kind, players) {
     for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) { const c = j * N + i; if (grid[c] || keep[c] || used[c]) return false; }
     return true;
   };
-  const place = (w, h, fn, byRoad = false) => {
+  // air — сколько клеток слева и справа (сверху и снизу на одну меньше) должно остаться без препятствий: дороги и дворы годятся, дома и деревья нет
+  const roomy = (x, y, w, h, air) => { for (let j = y - air + 1; j < y + h + air - 1; j++) for (let i = x - air; i < x + w + air; i++) if (Math.min(i, j, N - 1 - i, N - 1 - j) < 2 || solid(grid[j * N + i])) return false; return true; };
+  const place = (w, h, fn, byRoad = false, air = 0) => {
     let best = null, bd = 1e9;
     for (let k = 0; k < 260; k++) {
-      const x = int(3, N - 3 - w), y = int(3, N - 3 - h); if (!fits(x, y, w, h)) continue;
+      const x = int(3, N - 3 - w), y = int(3, N - 3 - h); if (!fits(x, y, w, h) || air && !roomy(x, y, w, h, air)) continue;
       const d = byRoad ? near(allRoads, x + w / 2, y + h / 2) : 0;
       if (d < bd) { bd = d; best = [x, y]; } if (!byRoad) break;
     }
     if (!best) { // наугад не попали — перебираем все места подряд, начиная со случайного
       const n = N * N, from = int(0, n - 1);
-      for (let k = 0; k < n && !best; k++) { const c = (from + k) % n; if (fits(c % N, c / N | 0, w, h)) best = [c % N, c / N | 0]; }
+      for (let k = 0; k < n && !best; k++) { const c = (from + k) % n; if (fits(c % N, c / N | 0, w, h) && (!air || roomy(c % N, c / N | 0, w, h, air))) best = [c % N, c / N | 0]; }
     }
     if (!best) return false;
-    area(used, best[0] - 1, best[1] - 1, w + 2, h + 2, 1); fn(...best); return true;
+    area(used, best[0] - 1, best[1] - 1, w + 2, h + 2, 1); fn(...best);
+    if (air) area(keep, best[0] - air, best[1] - air + 1, w + air * 2, h + air * 2 - 2, 1); // и потом тут ничего не вырастет
+    return true;
   };
   const tree = (x, y) => add(pick(['birch', 'poplar', 'apple', 'bare', 'bare']), x, y);
   const parking = (x, y, w) => { // ряд мест и проезд перед ним
@@ -403,7 +407,7 @@ function attempt(seed, N, kind, players) {
       area(surf, x, y, 7, 8, 8, lawn); add('pub', x + 1, y + 3, 5, 2); pubs.push([x, y]); area(keep, x + 2, y + 5, 2, 2, 1); area(keep, x + 2, y + 1, 2, 2, 1); // перед дверью пусто
       for (const [i, j] of [[5, 5], [1, 2]]) add('bench', x + i, y + j, 1, 1, 0, P); // вторая точка каждой пары достаётся двору зеркального бара
       for (const [i, j] of [[6, 6], [0, 1]]) add('spool', x + i, y + j); add('crates', x + 6, y + 3); add('bin', x + 1, y + 5, 1, 1, 0, P); add('bush', x, y + 7, 1, 1, 0, P);
-    }),
+    }, false, 2),
     // ремонт водопровода: раскопанная траншея с трубой
     trench: () => place(8, 4, (x, y) => {
       area(surf, x, y, 8, 4, 8, lawn); add('trench', x + 1, y + 1, 4, 2); add('digger', x + 5, y + 1, 3, 2);
