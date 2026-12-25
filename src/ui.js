@@ -28,10 +28,10 @@ export class UI {
   setMap(map) {
     const c = this.base = document.createElement('canvas'); c.width = c.height = map.N;
     const x = c.getContext('2d'), im = x.createImageData(map.N, map.N), home = [156, 142, 132];
-    const SF = { 10: [150, 118, 84], 11: [92, 124, 78], 13: [112, 104, 96] };
-    const pal = [{ winter: [186, 194, 202], river: [96, 106, 80], prom: [98, 92, 80] }[map.kind] || [96, 98, 82], [70, 78, 62], [78, 96, 104], [122, 121, 116]], road = [176, 176, 178]; // трава, деревья и заборы, вода, стоянки
+    const SF = { 10: [150, 118, 84], 11: [92, 124, 78], 13: [112, 104, 96] }, SHORE = { 12: [70, 130, 150], 14: [206, 186, 142] }; // море и пляж видно и у самого края
+    const pal = [{ winter: [186, 194, 202], river: [96, 106, 80], prom: [98, 92, 80], sea: [112, 116, 82] }[map.kind] || [96, 98, 82], [70, 78, 62], [78, 96, 104], [122, 121, 116]], road = [176, 176, 178]; // трава, деревья и заборы, вода, стоянки
     const built = new Uint8Array(map.N * map.N); for (const [t, px, py, w, h] of map.props) if (['dacha', ...HOMES, 'svechka', 'barak', 'garage', 'church', 'dk', 'station', 'factory', 'tank', 'gashouse', 'gaspumps', 'shell', 'container', 'stall', 'tribune', 'wagon', 'loco', 'kiosk', 'kiosk2', ...Object.keys(BACK).filter(k => k !== 'avrora'), ...Object.values(MONU).flatMap(Object.keys)].includes(t)) for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) built[(py + j) * map.N + px + i] = 1;
-    map.grid.forEach((v, i) => im.data.set([...(built[i] ? home : map.surf[i] === 9 ? road : v !== 1 && SF[map.surf[i]] || pal[v]), 255], i * 4)); x.putImageData(im, 0, 0);
+    map.grid.forEach((v, i) => im.data.set([...(built[i] ? home : map.surf[i] === 9 ? road : map.sea && SHORE[map.surf[i]] ? SHORE[map.surf[i]] : v !== 1 && SF[map.surf[i]] || pal[v]), 255], i * 4)); x.putImageData(im, 0, 0);
     for (const [t, px, py] of map.props) if (t === 'school') { x.fillStyle = `rgb(${home})`; for (const q of [[0, 0, 3, 9], [8, 0, 3, 9], [3, 3, 5, 3]]) x.fillRect(px + q[0], py + q[1], q[2], q[3]); }
     this.key = ''; this.akey = null; this.pings = []; this.pkey = '';
     const f = FACTIONS[this.g.facs[this.g.me]]; $('#cur').textContent = f.cur; $('#curi').src = this.g.r.icons[this.g.facs[this.g.me]];
