@@ -51,6 +51,13 @@ if (part('kinds'))
     }
     if (kind === 'prom') assert(kinds.has('factory') || kinds.has('boiler') || kinds.has('tank'));
     assert.equal(!!m.sea, kind === 'sea'); if (kind !== 'winter') assert.equal(m.water.length > 0, kind === 'river');
+    for (const r of m.roads) { // мосты прямые: над водой дорога почти не гнётся и пересекает речку поперёк
+      const dir = (l, i) => { const a = l[Math.max(0, i - 2)], b = l[Math.min(l.length - 1, i + 2)]; return Math.atan2(b[1] - a[1], b[0] - a[0]); }, turn = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))); let first = null;
+      r.forEach(([x, y], i) => {
+        const [d, l, k] = m.water.flatMap(l => l.map((q, k) => [Math.hypot(q[0] - x, q[1] - y) - q[2], l, k])).reduce((a, b) => b[0] < a[0] ? b : a, [9]); if (d > 1.5) { first = null; return; }
+        first ??= dir(r, i); assert(turn(first, dir(r, i)) < .45, `мост не изгибается, ${kind}, карта ${seed}`); assert(Math.abs(Math.sin(dir(r, i) - dir(l, k))) > .8, `мост идёт поперёк речки, ${kind}, карта ${seed}`);
+      });
+    }
     if (m.sea) { // море с одной стороны, ходить там нельзя; песок и зонтики только у моря, дороги к нему не выходят
       const uv = seaAxes(m.sea, N); let sand = 0;
       for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const [u, t] = uv(x + .5, y + .5), c = surf[y * N + x]; if (u < coast(m.sea, t)) assert(solid(grid[y * N + x]), 'в море не ходят'); if (u < BEACH) assert(c !== 9, 'дорога не ведёт в море'); if (c === 14) { sand++; assert(u < BEACH); } }
