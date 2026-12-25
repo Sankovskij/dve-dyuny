@@ -22,7 +22,7 @@ export const UNIT_SCALE = 1.22;
 // здание бьют: красный кружок мигает, пока удары идут, и ещё две с половиной секунды
 export const raided = (e, now) => e.kind === 'building' && now - (e.hitAt ?? -1e9) < 2500, blinkOn = now => now % 500 < 300;
 // Цвета машин на дорогах: какой у кого, решает номер машины
-const AUTO_COL = { zhiguli: [0xa8382e, 0xd8d2c0, 0x3f6a94, 0x5a7a4c, 0xc8a040, 0x6a4a6a, 0xe0dcd0], volga: [0xe0b02c], gazel: [0xe8e4d8, 0xe0b840, 0xd8dcde], zil: [0x3f78a8, 0x5a7050, 0x7a8a94] };
+const AUTO_COL = { zhiguli: [0xa8382e, 0xd8d2c0, 0x3f6a94, 0x5a7a4c, 0xc8a040, 0x6a4a6a, 0xe0dcd0], volga: [0xe0b02c], gazel: [0xe8e4d8, 0xe0b840, 0xd8dcde], zil: [0x3f78a8, 0x5a7050, 0x7a8a94], pazik: [0x3f7aa4, 0x3f7aa4, 0xa8483a, 0x5a7a4c] };
 for (const k in AUTO_COL) AUTO_COL[k] = AUTO_COL[k].map(c => new THREE.Color(c));
 const tint = e => AUTO_COL[e.type]?.[e.id * 5 % AUTO_COL[e.type].length] || TEAM[e.o];
 const CARD_COL = [0xff8a2c, 0xe8f0e0, 0xff2c4a, 0x6fb4ff].map(c => new THREE.Color(c));

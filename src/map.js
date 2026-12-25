@@ -3,7 +3,7 @@
 // Втроём и вчетвером заняты и два других угла: вторая пара баз тоже зеркальна. Втроём один угол пустой.
 import { BEACH, coast, seaAxes, seaPlace } from './water.js';
 import { mirror, shoreK } from './shore.js';
-import { armsOf, LANE, STOP } from './traffic.js';
+import { armsOf, curve, DEPOT, driveway, LANE, STOP } from './traffic.js';
 import { FROST, ICE, ICE_SURF, WOOD_SURF, EDGE, solid, sideOf, ALWAYS, BACK, BACK_EARLY, BACK_N, BIG, BIG_N, CHIZHIK, HOMES, LIVING, WALK_SURF, YARD, DEF, DUMP, KINDS, MONU, MONU_N, NPC, ONLY, CHANCE, TRAM, SIZES } from './defs.js';
 
 export function rng(seed) {
@@ -32,24 +32,6 @@ export function noise2(seed) {
 
 const FACING = new Set(['svetofor', 'razvod', 'lamp', 'tramstop', 'crossing']); // у зеркальной копии этих предметов разворачиваем лицо
 
-// Сглаживает углы ломаной (Чайкин) и расставляет точки через равные промежутки
-function curve(pts, step = .5) {
-  for (let k = 0; k < 3; k++) {
-    const q = [pts[0]];
-    for (let i = 0; i + 1 < pts.length; i++) {
-      const [a, b] = pts[i], [c, d] = pts[i + 1], L = Math.hypot(c - a, d - b) || 1, t = Math.min(.25, 5 / L); // длинные участки остаются прямыми
-      q.push([a + (c - a) * t, b + (d - b) * t], [c - (c - a) * t, d - (d - b) * t]);
-    }
-    q.push(pts.at(-1)); pts = q;
-  }
-  const out = [pts[0]]; let left = step;
-  for (let i = 0; i + 1 < pts.length; i++) {
-    let [x, y] = pts[i]; const [c, d] = pts[i + 1]; let L = Math.hypot(c - x, d - y);
-    while (L >= left) { x += (c - x) * left / L; y += (d - y) * left / L; L -= left; left = step; out.push([x, y]); }
-    left -= L;
-  }
-  return out;
-}
 const near = (l, x, y) => { let b = 1e9; for (const p of l) b = Math.min(b, Math.hypot(p[0] - x, p[1] - y)); return b; };
 
 // Что возвращает genMap:
@@ -60,6 +42,7 @@ const near = (l, x, y) => { let b = 1e9; for (const p of l) b = Math.min(b, Math
 //   roads, tracks — кривые дорог и тропинок [[x, y], …], только для вида
 //   props  — предметы [тип, x, y, ширина, высота, поворот в четвертях оборота]
 //   crosses — перекрёстки [x, y], всё остальное о них считает traffic.js; lights — светофоры [x, y, поворот, номер перекрёстка, чей зелёный]
+//   depots — автостанции { x, y, flip, side, drive }: угол площадки, повёрнута ли она на 180°, с какой стороны въезд (l, r, b) и съезд от площадки до дороги; пути автобусов считает traffic.js
 //   tram   — кольцо рельсов: pts — точки через равные промежутки (вторая половина — зеркало первой), L — длина, stops — остановки на первой половине
 //   posts  — места местных (полиция, рабочие, бабки), нужны только симуляции: по сети не идут
 //   res    — свалки [x, y, запас], первые две — домашние; starts — углы стартовых зданий
@@ -94,7 +77,7 @@ function attempt(seed, N, kind, players) {
   const inner = new Uint16Array(N * N); // то же без полосы
   const living = []; // жилые дома, у которых ещё не искали место для площадки: [x, y, w, h, участок]
   const posts = [], sites = [], gardens = [], churches = [], pubs = [], woods = [], crowd = []; // стройки [x, y, ширина, высота, куда смотреть] и огороды [x, y]
-  const props = [], res = [], roads = [], tracks = [], ponds = [];
+  const props = [], depots = [], res = [], roads = [], tracks = [], ponds = [];
   const int = (a, b) => a + Math.floor(R() * (b - a + 1)), rnd = (a, b) => a + R() * (b - a), pick = a => a[int(0, a.length - 1)];
   const inside = (x, y) => x >= 0 && y >= 0 && x < N && y < N;
   const both = (arr, x, y, v) => { if (inside(x, y)) { arr[y * N + x] = v; arr[N * N - 1 - y * N - x] = v; } };
@@ -496,11 +479,35 @@ function attempt(seed, N, kind, players) {
       for (let j = 1; j < 9; j += 2) for (const i of [1, 3, 8, 10]) if (R() < .85) add(pick(['grave', 'grave', 'cross']), x + i, y + j); else add('bare', x + i, y + j);
       crowd.push({ k: 'granny', say: 'grave', n: 2, box: [x + 1, y + 1, 10, 8], at: [x + 6, y + 5] });
     }),
-    station: () => place(14, 9, (x, y) => {
-      area(surf, x, y, 14, 9, 1, lawn); add('station', x + 1, y, 7, 3); area(surf, x + 1, y + 3, 7, 1, 2); for (const i of [2, 6]) add('bench', x + i, y + 3, 1, 1, 0, P);
-      add('paz', x + 1, y + 5, 4, 2, 0); if (R() < .8) add('paz', x + 9, y + 1, 4, 2); if (R() < .6) add('car', x + 7, y + 5, 2, 1); add('bags', x + 5, y + 4, 1, 1, 0, P); add('lamp', x + 13, y + 8, 1, 1, 0, P);
-      crowd.push({ k: pick(['mechanic', 'loader']), n: 2, box: [x, y + 3, 13, 6], at: [x + 6, y + 6] });
-    }, true),
+    station: () => { // площадка соединена с дорогой, автобусы на ней настоящие: приезжают и уезжают
+      const [w, h] = DEPOT; let best = null;
+      const clean = (x, y) => { const c = Math.floor(y) * N + Math.floor(x); return x > 3 && y > 3 && x < N - 3 && y < N - 3 && !grid[c] && !surf[c] && !keep[c] && !used[c] && !belt[c]; };
+      const spots = allRoads.filter(([x, y], i) => i % 3 === 0 && Math.min(x, y, N - x, N - y) > 9 && near(crosses, x, y) > 11); // где съезд может примкнуть к дороге
+      for (let k = 0; k < 500; k++) {
+        const x = int(3, N - 3 - w), y = int(3, N - 3 - h); if (!fits(x, y, w, h)) continue;
+        for (const side of ['l', 'r', 'b']) {
+          const g = driveway({ x, y, side }), to = spots.filter(p => (p[0] - g[0]) * g[2] + (p[1] - g[1]) * g[3] > 2.2).sort((a, b) => Math.hypot(a[0] - g[0], a[1] - g[1]) - Math.hypot(b[0] - g[0], b[1] - g[1]))[0]; if (!to) continue;
+          const D = Math.hypot(to[0] - g[0], to[1] - g[1]); if (D < 3.6 || D > 13 || best && D >= best.D) continue;
+          // к дороге съезд подходит под прямым углом
+          const road = roads.find(r => r.includes(to)), i = road.indexOf(to), a = road[i - 4], b = road[i + 4], L = Math.hypot(b[0] - a[0], b[1] - a[1]); let nx = -(b[1] - a[1]) / L, ny = (b[0] - a[0]) / L; if ((g[0] - to[0]) * nx + (g[1] - to[1]) * ny < 0) { nx = -nx; ny = -ny; }
+          const q = D * .42, p = [[g[0] - g[2] * .4, g[1] - g[3] * .4], [g[0] + g[2] * q, g[1] + g[3] * q], [to[0] + nx * q, to[1] + ny * q], to];
+          const drive = Array.from({ length: Math.ceil(D * 2.4) + 1 }, (_, i, n = Math.ceil(D * 2.4)) => { const t = i / n, s = 1 - t; return [0, 1].map(k => s * s * s * p[0][k] + 3 * s * s * t * p[1][k] + 3 * s * t * t * p[2][k] + t * t * t * p[3][k]); });
+          const dir = i => Math.atan2(drive[i + 1][1] - drive[i][1], drive[i + 1][0] - drive[i][0]), sharp = drive.some((_, i) => i + 4 < drive.length && Math.abs(Math.sin(dir(i + 3) - dir(i))) > .55); if (sharp) continue;
+          const ok = drive.every(([cx, cy], i) => { for (let v = -2.3; v < 2.4; v += .65) for (let u = -2.3; u < 2.4; u += .65) { const X = cx + u, Y = cy + v; if (Math.hypot(u, v) > 2.5 || X >= x && Y >= y && X < x + w && Y < y + h || Math.hypot(X - to[0], Y - to[1]) < 4.4 && surf[Math.floor(Y) * N + Math.floor(X)] === 9) continue; if (!clean(X, Y)) return false; } return true; });
+          if (ok && Math.hypot(to[0] - N + g[0], to[1] - N + g[1]) > 6 && Math.hypot(to[0] * 2 - N, to[1] * 2 - N) > 14) best = { x, y, side, drive, D };
+        }
+        if (best && k > 160) break;
+      }
+      if (!best) return false; const { x, y, side, drive } = best;
+      area(used, x - 1, y - 1, w + 2, h + 2, ++lot); area(inner, x, y, w, h, lot);
+      area(surf, x, y, w, h, 1, lawn); add('station', x + 1, y, 7, 3); area(surf, x + 1, y + 3, 7, 1, 2); for (const i of [2, 5]) add('bench', x + i, y + 3, 1, 1, 0, P);
+      add('bags', x + 7, y + 3, 1, 1, 0, P); add('lamp', side === 'r' ? x : x + 13, y + 8, 1, 1, 0, P); area(keep, x, y, w, h, 1);
+      for (const [a, b] of drive.slice(1)) if (!(a >= x && b >= y && a < x + w && b < y + h)) for (let j = Math.floor(b - 2.05); j <= b + 2.05; j++) for (let i = Math.floor(a - 2.05); i <= a + 2.05; i++) if (Math.hypot(i + .5 - a, j + .5 - b) < 2.05 && !surf[j * N + i]) { both(grid, i, j, 3); both(surf, i, j, 9); }
+      for (const p of drive) disc(keep, ...p, 2.3, 1);
+      depots.push({ x, y, side, drive }, { x: N - x - w, y: N - y - h, flip: 1, side, drive: turn(drive) });
+      crowd.push({ k: pick(['mechanic', 'loader']), n: 2, box: [x + 1, y + 3, 9, 1], at: [x + 6.5, y + 3.5] }); // ждут на платформе: на площадке ездят
+      return true;
+    },
     tower: () => place(5, 4, (x, y) => { area(surf, x, y, 5, 4, 8, lawn); add('tower', x + 1, y, 3, 3); add('bush', x, y + 3, 1, 1, 0, P); }),
     pigeons: () => place(5, 4, (x, y) => { add('pigeons', x + 1, y, 2, 2); add('bench', x + 3, y + 1, 1, 1, 3, P); add('tyres', x, y + 3, 1, 1, 0, P); tree(x + 4, y + 2); }),
     // --- промзона ---
@@ -770,5 +777,5 @@ function attempt(seed, N, kind, players) {
     const box = [a, b + 5, 7, 3], spots = cells(...box); if (spots.length) posts.push({ k: 'drunk', n: 1, spots, at: [a + 3, b + 6.5], box, door: [a + 2.95, b + 5.4] });
   }
   const short = l => l.map(p => p.map(n => +n.toFixed(2)));
-  return { N, seed, kind, rails, water: water.map(short), sea, wood, ponds, gates, crosses: short(crosses), lights, grid, surf, props, posts, res, starts, roads: roads.map(short), tram: !loop ? null : { n: trams, pts: short(loop.pts), L: +loop.L.toFixed(3), stops: loop.stops.map(s => +s.toFixed(2)) }, tracks: tracks.map(short) };
+  return { N, seed, kind, rails, water: water.map(short), sea, wood, ponds, gates, crosses: short(crosses), lights, depots: depots.map(d => ({ ...d, drive: short(d.drive) })), grid, surf, props, posts, res, starts, roads: roads.map(short), tram: !loop ? null : { n: trams, pts: short(loop.pts), L: +loop.L.toFixed(3), stops: loop.stops.map(s => +s.toFixed(2)) }, tracks: tracks.map(short) };
 }

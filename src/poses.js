@@ -137,7 +137,7 @@ STYLE.lesnik = {
   walk(p) { const w = walk(p, .6, .4); return [w[0], w[1], w[2], -.25 + w[3] * .3, .05, sin(p) * .06, sin(p) * .12, abs(cos(p)) * .04, 0]; },
   hit(s) { const r = bump(s, 0, .35); return [.2, -.25, -1.3, -1.55 - r * .5, -r * .16, 0, .12, 0, .08]; }, // с двух рук, отдача сильная
 };
-for (const k of ['bobik', 'zhiguli', 'volga', 'gazel', 'zil']) STYLE[k] = STYLE.ded;
+for (const k of ['bobik', 'zhiguli', 'volga', 'gazel', 'zil', 'pazik']) STYLE[k] = STYLE.ded;
 const work = t => [0, 0, -.7 - .5 * sin(t * 7), -1.3 - .9 * sin(t * 7), .22, 0, sin(t * 7) * .1, 0, .15]; // добыча и стройка
 const mix = (a, b, k) => k <= 0 ? a : k >= 1 ? b : a.map((v, i) => v + (b[i] - v) * k);
 
