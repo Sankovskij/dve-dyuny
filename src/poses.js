@@ -116,6 +116,17 @@ STYLE.seller = {
 };
 STYLE.railman = { ...STYLE.builder, idle(t) { return [0, 0, .1, -.6 - bump(t % 1.7, 0, .7) * .7, .18, 0, sin(t * .5) * .1, 0, .25]; } }; // простукивает рельс
 STYLE.ded = { idle(t) { return [0, 0, 0, 0, 0, sin(t * 30) * .008, 0, abs(sin(t * 24)) * .012, 0]; }, walk(p) { return [0, 0, 0, 0, sin(p * .7) * .02, sin(p * .5) * .025, 0, abs(sin(p)) * .03, 0]; }, hit() { return [0, 0, 0, 0, 0, 0, 0, 0, 0]; } }; // машина трясётся
+STYLE.drunk = {
+  idle(t) { const c = bump(t % 6, 2, 4.4), a = sin(t * 1.2); return [a * .12, -a * .12, -.35 + a * .4, -.35 - c * 2, .1 + sin(t * .8) * .2 - c * .3, a * .26, sin(t * .55) * .4, 0, .3 - c * .7]; }, // еле стоит, пьёт из горла
+  walk(p) { const w = walk(p, .5, .4); return [w[0], w[1], -.7 + w[2], -.5 + w[3], .22 + sin(p * .5) * .18, sin(p * .5) * .34, sin(p * .5 + 1) * .4, 0, .2]; }, // его мотает из стороны в сторону
+  hit(s) { return [.2, -.3, swing(1 - s, .4, -1.7), swing(s, .6, -1.9), swing(s, -.2, .5), .3 * sin(s * PI * 2), swing(s, .9, -1), 0, 0]; },
+};
+STYLE.pal = {
+  idle(t) { return [0, 0, .1, -.5 + sin(t * 2) * .1, .05, sin(t * 1.3) * .12, sin(t * .8) * .3, 0, bump(t % 4, 1, 2) * .3]; },
+  walk(p) { const w = walk(p, .75, .4); return [w[0], w[1], w[2], -2.3 + sin(p) * .2, .14, sin(p * .5) * .16, sin(p) * .15, abs(cos(p)) * .05, 0]; }, // бежит с табуреткой над головой
+  hit(s) { return [-.3, .4, -.7, swing(s, -2.9, .1), swing(s, -.3, .5), .1 * sin(s * PI * 2), swing(s, .5, -.5), 0, 0]; },
+};
+STYLE.pal2 = { ...STYLE.alco_melee, idle(t) { return [0, 0, -1.9 * bump(t % 5, 1, 3.4), -.3, .04, sin(t * 1.4) * .14, sin(t * .9) * .25, 0, -.4 * bump(t % 5, 1, 3.4)]; } }; // допивает кружку на ходу
 STYLE.swat = {
   idle(t) { return [.1, -.1, -.5, -.7, .06, 0, sin(t * 1.3) * .5, 0, 0]; }, // держит пистолет и осматривается
   walk(p) { const w = walk(p, .9, .3); return [w[0], w[1], -.7 + w[2], -.9 + w[3], .16, 0, sin(p) * .08, abs(cos(p)) * .06, 0]; },
