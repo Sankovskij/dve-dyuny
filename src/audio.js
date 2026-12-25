@@ -13,7 +13,7 @@ const BRAWL = { all: 3, same: 1, gap: .13, again: .3 }, DUCK = .45; // DUCK — 
 const FIGHT = new Set(['bat', 'bottle', 'punch', 'brick', 'throw', 'card', 'magic', 'shot', 'fall'].map(k => 'fx.' + k));
 // Уведомления игры, у которых есть системный голос
 const SAY = [[/^На вас напали/, 'alarm'], [/^Менты/, 'cops'], [/^Мент (дозвонился|вызвал)|едет бобик/i, 'squad'], [/^На районе появился дошик/, 'bonus'], [/^Дошик ваш/, 'bonus_mine'], [/^Дошик достался/, 'bonus_lost'], [/^Гадалка/, 'thief'], [/^Лёд трещит/, 'ice'],
-  [/^Подмога разбита|^Трамвай снёс/, 'squad_beaten'], [/переехал трамвай/, 'tram'], [/выбывает|сдаётся/, 'out'], [/^Здесь строить нельзя|нет места/, 'no_place'], [/^Построек уже|^Очередь заполнена|^Больше .* нельзя/, 'limit'], [/не может дойти|^Некуда нести/, 'stuck']];
+  [/^Подмога разбита|^(Трамвай|Поезд) снёс/, 'squad_beaten'], [/переехал трамвай/, 'tram'], [/выбывает|сдаётся/, 'out'], [/^Здесь строить нельзя|нет места/, 'no_place'], [/^Построек уже|^Очередь заполнена|^Больше .* нельзя/, 'limit'], [/не может дойти|^Некуда нести/, 'stuck']];
 const HIT = { gop_melee: 'bat', alco_melee: 'bottle', pal2: 'bottle' }, THROW = { goth_ranged: 'card', swat: 'shot' }, LAND = { gop_ranged: 'brick', alco_ranged: 'bottle', goth_ranged: 'magic' };
 const HORN = { ahead: 17, side: 1.6, gap: 6 }; // за сколько клеток до человека звонит трамвай (едет 6 клеток в секунду), как далеко человек от рельсов, секунд между звонками
 const pickOne = (l, last) => l.length < 2 ? l[0] : (l = l.filter(x => x !== last))[Math.random() * l.length | 0];
@@ -39,7 +39,7 @@ export class Sound {
   }
   change(d) { Object.assign(this.set, d); try { localStorage.sound = JSON.stringify(this.set); } catch {} this.apply(); }
   apply() { if (this.ctx) this.out.gain.setTargetAtTime(this.set.sfx ** 2, this.ctx.currentTime, .03); this.music.level(); }
-  hush() { for (const s of [...this.live]) if (!s.sys) s.stop(); for (const k in this.loops) this.loop(k, null); }
+  hush() { for (const s of [...this.live]) if (!s.sys) s.stop(); for (const k in this.loops) this.loop(k, null); this.rumble(0); }
 
   // --- загрузка: системные, шумы, своя фракция, местные; одна пачка за раз ---
   async load() {
@@ -101,7 +101,7 @@ export class Sound {
   // seen — это место сейчас на экране: о нападении, которое и так видно, не кричим
   notice(m, seen) {
     const k = SAY.find(([r]) => r.test(m))?.[1]; if (k === 'alarm' && seen) return; if (k) this.sys(k);
-    if (k === 'alarm') this.play('fx.attack', { gap: 5 }); else if (k === 'tram') this.play('fx.thud'); else if (k === 'ice') this.play('fx.attack', { gap: 5 }); else if (['no_place', 'limit', 'stuck'].includes(k)) this.play('fx.error');
+    if (k === 'alarm') this.play('fx.attack', { gap: 5 }); else if (k === 'tram' || /сбил поезд/.test(m)) this.play('fx.thud'); else if (k === 'ice') this.play('fx.attack', { gap: 5 }); else if (['no_place', 'limit', 'stuck'].includes(k)) this.play('fx.error');
     if (/^Не хватает/.test(m)) { this.play('fx.error'); this.reply('poor', 1); }
   }
   // Приказ отряду: отвечает один случайный из выделенных. Добывать и строить идут только рабочие, за них и ответ
@@ -157,9 +157,33 @@ export class Sound {
     const close = l => l.reduce((a, b) => !a || Math.hypot(b[0] - r.look.x, b[1] - r.look.z) < Math.hypot(a[0] - r.look.x, a[1] - r.look.z) ? b : a, null), tram = close(r.tramCars.map(c => [c.x, c.y]));
     this.loop('fx.siren', bobik && [bobik.x, bobik.y], .7); this.loop('fx.engine', ded && [ded.x, ded.y], .5); this.loop('fx.tram', tram, .5);
     this.loop('fx.brawl', fight > 7 ? [r.look.x, r.look.z] : null, .4); this.loop('fx.night', this.kind === 'night' ? [r.look.x, r.look.z] : null, .3); this.loop('fx.wind', this.kind === 'winter' ? [r.look.x, r.look.z] : null, .3);
-    this.horn(r, list.filter(e => e.kind === 'unit' && e.o === me && !(e.fx & FX.ghost)));
+    this.railway(r, t, g.paused); this.horn(r, list.filter(e => e.kind === 'unit' && e.o === me && !(e.fx & FX.ghost)));
     if (ded && list.some(e => e.kind === 'unit' && e.o === me && Math.hypot(e.x - ded.x, e.y - ded.y) < 3.5)) this.play('fx.car', { x: ded.x, y: ded.y, gap: 7 });
-    if (t > (this.airAt ||= t + 15)) { this.airAt = t + 25 + Math.random() * 35; const c = g.map.props.find(p => p[0] === 'church' && near(p[1], p[2])), x = close(r.xing.map(q => [q[0], q[2]])); if (c && Math.random() < .6) this.play('fx.church', { x: c[1], y: c[2], vol: .7 }); else if (x && near(...x)) this.play('fx.crossing', { x: x[0], y: x[1], vol: .5 }); else this.play(Math.random() < .5 ? 'fx.dogs' : 'fx.crows', { vol: .25 }); }
+    if (t > (this.airAt ||= t + 15)) { this.airAt = t + 25 + Math.random() * 35; const c = g.map.props.find(p => p[0] === 'church' && near(p[1], p[2]));
+      if (c && Math.random() < .6) this.play('fx.church', { x: c[1], y: c[2], vol: .7 }); else this.play(Math.random() < .5 ? 'fx.dogs' : 'fx.crows', { vol: .25 }); }
+  }
+  // --- поезд и переезд: записей нет, звук складываем из простых тонов ---
+  railway(r, t, paused) {
+    const near = r.gates.filter(g => g.on && !paused).map(g => [this.spot(g.x, g.y), g]).sort((a, b) => b[0].v - a[0].v)[0];
+    if (near && near[0].v > .05 && t > (this.dingAt || 0)) { this.dingAt = t + .55; for (const [f, v] of [[1180, .1], [2790, .035]]) this.tone('sine', f, t, .45, near[0], v); } // звонок переезда
+    // гудок: тепловоз подъезжает к переезду
+    for (const c of r.trainCars) if (!c.i && !paused) for (const g of r.gates) if (g.line === c.line) { const d = (g.x - c.x) * c.dx + (g.y - c.y) * c.dy; if (d > 22 && d < 30 && t > (this.hornAt || 0)) { const p = this.spot(g.x, g.y); this.hornAt = t + 6; if (p.v > .03) for (const [at, n] of [[0, .9], [1.15, .5]]) for (const f of [311, 370, 466]) this.tone('sawtooth', f, t + at, n, p, .05, 1100, true); } }
+    const v = paused ? null : r.trainCars.map(c => this.spot(c.x, c.y)).sort((a, b) => b.v - a.v)[0]; this.rumble(v ? v.v * .5 : 0, v?.p);
+  }
+  tone(type, f, at, len, pos, vol, cut, hold) { // hold — держит ровно, иначе затухает, как колокол
+    if (!this.set.sfx) return; const c = this.ctx, o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.value = f; g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol * pos.v, at + (hold ? .06 : .004)); let n = g;
+    if (hold) { g.gain.setValueAtTime(vol * pos.v, at + len); g.gain.linearRampToValueAtTime(0, at + len + .15); } else g.gain.exponentialRampToValueAtTime(.0001, at + len);
+    if (cut) { const q = c.createBiquadFilter(); q.type = 'lowpass'; q.frequency.value = cut; g.connect(q); n = q; }
+    if (c.createStereoPanner) { const p = c.createStereoPanner(); p.pan.value = pos.p; n.connect(p); n = p; } o.connect(g); n.connect(this.fx); o.start(at); o.stop(at + len + .2);
+  }
+  // Стук колёс: глухой шум, который каждые полсекунды дважды усиливается
+  rumble(v, p = 0) {
+    if (!this.ctx || !v && !this.roll) return; const c = this.ctx, t = c.currentTime;
+    if (!this.roll) {
+      const n = c.sampleRate, b = c.createBuffer(1, n, n), d = b.getChannelData(0); for (let i = 0; i < n; i++) { const k = i / n % .5; d[i] = (Math.random() * 2 - 1) * (.35 + Math.exp(-k * 38) + (k > .13 ? Math.exp(-(k - .13) * 38) : 0)); }
+      const s = c.createBufferSource(), q = c.createBiquadFilter(), g = c.createGain(), w = c.createStereoPanner?.(); s.buffer = b; s.loop = true; q.type = 'lowpass'; q.frequency.value = 260; g.gain.value = 0; s.connect(q); q.connect(g); if (w) { g.connect(w); w.connect(this.fx); } else g.connect(this.fx); s.start(); this.roll = { s, g, w };
+    }
+    this.roll.g.gain.setTargetAtTime(v, t, .08); this.roll.w?.pan.setTargetAtTime(p, t, .08); if (!v) { this.roll.s.stop(t + .5); this.roll = null; }
   }
   // Звонок трамвая — предупреждение: звонит, пока состав ещё едет к нашему человеку у рельсов, а не когда проехал
   horn(r, mine) {
