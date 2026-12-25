@@ -21,7 +21,7 @@ export const UNIT_SCALE = 1.22;
 // здание бьют: красный кружок мигает, пока удары идут, и ещё две с половиной секунды
 export const raided = (e, now) => e.kind === 'building' && now - (e.hitAt ?? -1e9) < 2500, blinkOn = now => now % 500 < 300;
 // Цвета машин на дорогах: какой у кого, решает номер машины
-const AUTO_COL = { zhiguli: [0xa8382e, 0xd8d2c0, 0x3f6a94, 0x5a7a4c, 0xc8a040, 0x6a4a6a, 0xe0dcd0], volga: [0xe0b02c], gazel: [0xe8e4d8, 0xe0b840, 0xd8dcde], zil: [0x3f78a8, 0x5a7050, 0x7a8a94] };
+const AUTO_COL = { zhiguli: [0xa8382e, 0xd8d2c0, 0x3f6a94, 0x5a7a4c, 0xc8a040, 0x6a4a6a, 0xe0dcd0], volga: [0xe0b02c], gazel: [0xe8e4d8, 0xe0b840, 0xd8dcde], zil: [0x3f78a8, 0x5a7050, 0x7a8a94], pazik: [0x3f7aa4, 0x3f7aa4, 0xa8483a, 0x5a7a4c] };
 for (const k in AUTO_COL) AUTO_COL[k] = AUTO_COL[k].map(c => new THREE.Color(c));
 const tint = e => AUTO_COL[e.type]?.[e.id * 5 % AUTO_COL[e.type].length] || TEAM[e.o];
 const CARD_COL = [0xff8a2c, 0xe8f0e0, 0xff2c4a, 0x6fb4ff].map(c => new THREE.Color(c));
@@ -404,7 +404,7 @@ export class Renderer {
   }
   // Рисуем землю: вытоптанная трава, тропинки, асфальт с заплатками, стоянки, плитка, лужи и мусор
   paint(map, nz, R) {
-    const { N, grid, surf, roads, tracks, tram, rails, kind, sea, wood, water = [] } = map;
+    const { N, grid, surf, roads, tracks, tram, rails, kind, sea, wood, water = [] } = map, paved = [...roads, ...(map.depots || []).map(d => d.drive)]; // дороги и съезды к автостанциям
     const snow = kind === 'winter';
     const S = Math.round(25.6 * N), K = S / N, cv = document.createElement('canvas'); cv.width = cv.height = S; const g = cv.getContext('2d');
     const sf = (x, y) => x < 0 || y < 0 || x >= N || y >= N ? -1 : surf[y * N + x];
@@ -442,10 +442,10 @@ export class Renderer {
     // асфальт: сначала бордюры, потом полотно
     const flat = [1, 5, 6];
     for (const s of flat) cells(s, (x, y, X, Y) => { g.fillStyle = '#9a9893'; g.fillRect(X - 3, Y - 3, K + 6, K + 6); });
-    for (const r of roads) line(r, 4.7, 'rgb(98 91 82 / .6)');
-    for (const r of roads) line(r, 4.2, '#94928d');
+    for (const r of paved) line(r, 4.7, 'rgb(98 91 82 / .6)');
+    for (const r of paved) line(r, 4.2, '#94928d');
     for (const s of flat) cells(s, (x, y, X, Y) => { g.fillStyle = grey(84 + nz(x / 2, y / 2) * 12 | 0); g.fillRect(X - .5, Y - .5, K + 1, K + 1); });
-    for (const r of roads) line(r, 3.8, '#5a5b5f');
+    for (const r of paved) line(r, 3.8, '#5a5b5f');
     const onRoad = (x, y) => sf(x | 0, y | 0) === 9;
     for (const r of roads) for (const [x, y] of r) { // пятна, заплатки, трещины
       const px = x + (R() - .5) * 2.8, py = y + (R() - .5) * 2.8; if (!onRoad(px, py)) continue;
