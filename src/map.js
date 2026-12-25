@@ -1,7 +1,7 @@
 // Генератор посёлка. Каждый seed даёт свою карту: дороги, дворы, свалки и углы игроков.
 // Карта симметрична поворотом на 180° вокруг центра, чтобы игроки были в равных условиях.
 // Втроём и вчетвером заняты и два других угла: вторая пара баз тоже зеркальна. Втроём один угол пустой.
-import { solid, sideOf, ALWAYS, BIG, BIG_N, DEF, DUMP, KINDS, NPC, CHANCE, TRAM, SIZES } from './defs.js';
+import { solid, sideOf, ALWAYS, BACK, BACK_EARLY, BACK_N, BIG, BIG_N, CHIZHIK, HOMES, DEF, DUMP, KINDS, MONU, MONU_N, NPC, ONLY, CHANCE, TRAM, SIZES } from './defs.js';
 
 export function rng(seed) {
   let a = seed >>> 0;
@@ -27,7 +27,7 @@ export function noise2(seed) {
   };
 }
 
-const FACING = new Set(['lamp', 'tramstop', 'crossing']); // у зеркальной копии этих предметов разворачиваем лицо
+const FACING = new Set(['razvod', 'lamp', 'tramstop', 'crossing']); // у зеркальной копии этих предметов разворачиваем лицо
 
 // Сглаживает углы ломаной (Чайкин) и расставляет точки через равные промежутки
 function curve(pts, step = .5) {
@@ -169,7 +169,7 @@ function attempt(seed, N, kind, players) {
   if (loop && !loop.stops.length) return null;
 
   // --- речка: течёт поперёк, между игроками. Там, где её пересекают дороги, получаются мосты, ещё два моста пешеходные ---
-  const banks = []; // концы пешеходных мостов
+  const banks = [], stream = []; // концы пешеходных мостов; середина речки по точкам, на одной половине карты
   if (kind === 'river') {
     const D = Math.hypot(Z[0] - A[0], Z[1] - A[1]), dx = many ? vert ? 0 : 1 : (Z[0] - A[0]) / D, dy = many ? vert ? -1 : 0 : (Z[1] - A[1]) / D; let half = null; // углы заняты все — течёт поперёк главной дороги, между парами баз
     for (let t = 0; t < 60 && !half; t++) {
@@ -179,6 +179,7 @@ function attempt(seed, N, kind, players) {
       half = on;
     }
     if (!half) return null;
+    stream.push(...half);
     const riv = new Uint8Array(N * N), wet = (x, y) => inside(x, y) && riv[y * N + x];
     half.forEach(([x, y], i) => disc(riv, x, y, 1.9 + nz(i / 9, 4) * .9, 1));
     for (let c = 0; c < N * N; c++) if (riv[c] && !grid[c]) { grid[c] = 2; surf[c] = 12; }
@@ -193,6 +194,17 @@ function attempt(seed, N, kind, players) {
       for (const b of [lo - 1.5, hi + 2.5]) { const e = at(a + 1, b); disc(keep, ...e, 2, 1); banks.push(e); }
     }
     if (!banks.length) return null;
+    // разводной мост: две половины на берегах, крылья подняты, пройти по нему нельзя
+    if (R() < .7) for (let k = 0, done = false; k < half.length && !done; k++) {
+      const i = (from + 17 + k) % half.length, p = half[i], q = half[Math.min(half.length - 1, i + 4)], o = half[i - 4]; if (!o) continue;
+      const hor = Math.abs(q[0] - o[0]) > Math.abs(q[1] - o[1]), a = Math.floor(hor ? p[0] : p[1]) - 1, m = Math.floor(hor ? p[1] : p[0]), cols = [a, a + 1, a + 2], at = (i, j) => hor ? [i, j] : [j, i], row = b => cols.some(i => wet(...at(i, b)));
+      if (Math.min(p[0], p[1], N - p[0], N - p[1]) < 9 || Math.hypot(p[0] - C, p[1] - C) < 9 || away(...p) < 15 || near(allRoads, ...p) < 7 || near(banks, ...p) < 9) continue;
+      let lo = m, hi = m; while (row(lo - 1)) lo--; while (row(hi + 1)) hi++;
+      if (hi - lo < 3 || hi - lo > 8 || [1, 2, 3, 4].some(d => [lo - d, hi + d].some(b => cols.some(i => { const [x, y] = at(i, b), c = y * N + x; return !inside(x, y) || grid[c] || keep[c]; })))) continue;
+      done = add('razvod', ...at(a, lo - 3), 3, 3, hor ? 0 : 1) && add('razvod', ...at(a, hi + 1), 3, 3, hor ? 2 : 3);
+      for (const [b, h] of [[lo - 5, 2], [hi + 4, 2]]) area(surf, ...at(a, b), hor ? 3 : h, hor ? h : 3, 1, lawn); // подъезды
+      for (let b = lo - 5; b <= hi + 5; b++) for (const i of cols) both(keep, ...at(i, b), 1);
+    }
   }
 
   // --- железная дорога от края до края: вагоны, переезды. Только там, где нет трамвая ---
@@ -270,21 +282,24 @@ function attempt(seed, N, kind, players) {
     add('bench', x + 3, y + 5, 1, 1, 0, P); add('bin', x + 6, y + 5, 1, 1, 0, P);
   };
   const doors = (x, y) => { area(surf, x, y + 3, 10, 1, 2, lawn); for (const i of [1, 4, 6, 8]) add(i === 4 ? 'lamp' : i === 8 ? 'bin' : 'bench', x + i, y + 4, 1, 1, 0, P); };
+  // какой дом стоит на месте 10×3: перетасованная колода, поэтому на карте всегда несколько разных. Свой генератор случайных чисел: остальная карта от выбора домов не меняется
+  const hr = rng(seed + 77), deck = [], home = () => { if (!deck.length) deck.push(...HOMES.map(t => [t, hr()]).sort((a, b) => a[1] - b[1]).map(q => q[0])); return deck.pop(); };
+  const small = hr() < .5 ? 'svechka' : 'barak'; // на одной карте «свечки», на другой бараки
   const LOTS = {
     // двор-колодец: дом сверху и по бокам
     court: () => place(17, 14, (x, y) => {
-      add('panel', x + 4, y, 10, 3); doors(x + 4, y);
-      const s = int(0, 2); if (s !== 1) add('panel', x, y + 3, 3, 10, 1); if (s !== 0) add('panel', x + 14, y + 3, 3, 10, 1);
+      const t = home(); add(t, x + 4, y, 10, 3); doors(x + 4, y); // весь двор одной серии
+      const s = int(0, 2); if (s !== 1) add(t, x, y + 3, 3, 10, 1); if (s !== 0) add(t, x + 14, y + 3, 3, 10, 1);
       if (R() < .55) playground(x + 5, y + 7); else { parking(x + 5, y + 7, 7); add('carpet', x + 5, y + 12, 2, 1); add('bench', x + 9, y + 12, 1, 1, 0, P); }
       for (let i = 0; i < 5; i++) tree(x + int(3, 13), y + int(5, 13));
     }),
     block: () => place(12, 9, (x, y) => {
-      add('panel', x + 1, y, 10, 3); doors(x + 1, y);
+      add(home(), x + 1, y, 10, 3); doors(x + 1, y);
       if (R() < .6) parking(x + int(1, 3), y + 5, 8); else { add('carpet', x + 2, y + 6, 2, 1); add('swing', x + 6, y + 6, 2, 1); tree(x + 5, y + 7); tree(x + 9, y + 6); }
     }),
-    // один дом: торцом к игроку (там бывает серп с молотом) или вдоль
-    slab: () => place(5, 11, (x, y) => { add('panel', x, y, 3, 10, 1); for (const j of [2, 5, 8]) add(j === 5 ? 'lamp' : 'bench', x + 3, y + j, 1, 1, 1, P); tree(x + 4, y + int(0, 9)); }),
-    row: () => place(10, 5, (x, y) => { add('panel', x, y, 10, 3); doors(x, y); }),
+    // один дом торцом к игроку (там бывает серп с молотом) или вдоль; иногда вместо него две «свечки» или барак
+    slab: () => place(5, 11, (x, y) => { if (small === 'svechka' && hr() < .25) for (const j of [0, 6]) add('svechka', x, y + j, 4, 4); else add(home(), x, y, 3, 10, 1); for (const j of [2, 5, 8]) add(j === 5 ? 'lamp' : 'bench', x + 3, y + j, 1, 1, 1, P); tree(x + 4, y + int(0, 9)); }),
+    row: () => place(10, 5, (x, y) => { if (small === 'barak' && hr() < .3) add('barak', x + 1, y, 7, 3); else add(home(), x, y, 10, 3); doors(x, y); }),
     dachas: (k = int(1, 3)) => { return place(k * 7, 7, (x0, y) => {
       for (let q = 0; q < k; q++) {
         const x = x0 + q * 7;
@@ -379,6 +394,14 @@ function attempt(seed, N, kind, players) {
     ruin: () => place(8, 7, (x, y) => { area(surf, x, y, 8, 7, 8, lawn); add('ruin', x + 1, y + 1, 6, 4); if (R() < .6) add('tyres', x, y + 6, 1, 1, 0, P); add('bush', x + 7, y + 5, 1, 1, 0, P); add('bare', x + 7, y); }),
     brutal: () => place(8, 8, (x, y) => { area(surf, x, y + 5, 8, 3, 7, lawn); add('brutal', x + 1, y, 6, 5); for (const i of [0, 7]) add('lamp', x + i, y + 6, 1, 1, 0, P); }),
     hotel: () => place(8, 8, (x, y) => { area(surf, x, y + 6, 8, 2, 1, lawn); add('hotel', x + 1, y, 6, 6); add('car', x + 1, y + 7, 2, 1); add('lamp', x + 7, y + 6, 1, 1, 0, P); }),
+    // дома поменьше: помещаются там, куда длинный уже не встаёт
+    svechka: () => place(5, 5, (x, y) => { add('svechka', x, y, 4, 4); area(surf, x, y + 4, 5, 1, 2, lawn); add('bench', x + 3, y + 4, 1, 1, 0, P); add('lamp', x + 4, y + 3, 1, 1, 0, P); tree(x + 4, y + 1); }),
+    barak: () => place(8, 4, (x, y) => { add('barak', x, y, 7, 3); area(surf, x, y + 3, 7, 1, 2, lawn); add('bench', x + 4, y + 3, 1, 1, 0, P); tree(x + 7, y + 1); }),
+    // --- Грузия, институт робототехники и элеватор ---
+    avtodor: () => place(9, 8, (x, y) => { area(surf, x, y + 6, 9, 2, 1, lawn); add('avtodor', x, y, 8, 6); add('bush', x + 8, y + 3, 1, 1, 0, P); add('lamp', x, y + 6, 1, 1, 0, P); add('lamp', x + 7, y + 6, 1, 1, 0, P); if (R() < .7) add('car', x + int(2, 4), y + 7, 2, 1); }),
+    dyrka: () => place(11, 7, (x, y) => { area(surf, x, y + 5, 11, 2, 7, lawn); add('dyrka', x, y, 10, 5); add('bench', x + 2, y + 6, 1, 1, 2, P); add('bench', x + 5, y + 6, 1, 1, 2, P); add('bin', x + 6, y + 5, 1, 1, 0, P); add('lamp', x + 10, y + 5, 1, 1, 0, P); tree(x + 10, y + 2); }, true),
+    robot: () => place(7, 7, (x, y) => { area(surf, x, y + 5, 7, 2, 7, lawn); add('robot', x + 1, y, 5, 5); for (const i of [0, 6]) { tree(x + i, y + 1); add('bush', x + i, y + 4, 1, 1, 0, P); add('lamp', x + i, y + 6, 1, 1, 0, P); } }),
+    silos: () => place(10, 7, (x, y) => { area(surf, x, y + 5, 10, 2, 8, lawn); add('silos', x, y, 9, 5); add('bare', x + 9, y + 1); add('bare', x + 9, y + 4); add('tyres', x + 1, y + 6, 1, 1, 0, P); if (R() < .5) add('car', x + 5, y + 5, 2, 1); }),
     // бар «Бабьи слёзы»: сарай 5×2 посередине, двор спереди и сзади одинаковый — зеркальная копия тоже смотрит дверью на игрока
     pub: () => place(7, 8, (x, y) => {
       area(surf, x, y, 7, 8, 8, lawn); add('pub', x + 1, y + 3, 5, 2); pubs.push([x, y]); area(keep, x + 2, y + 5, 2, 2, 1); area(keep, x + 2, y + 1, 2, 2, 1); // перед дверью пусто
@@ -392,21 +415,76 @@ function attempt(seed, N, kind, players) {
       sites.push([x - 1, y - 1, 10, 6, [x + 3, y + 2]]);
     }, true),
     parking: () => { const w = int(6, 10); return place(w, 4, (x, y) => parking(x, y, w), true); },
-    // памятники стоят на своих площадях рядом с дорогой, а не посреди неё
-    plane: () => place(8, 8, (x, y) => {
-      area(surf, x, y, 8, 8, 7); area(grid, x, y, 8, 8, 3); add('plane', x + 2, y + 2, 4, 4, 0, { road: true });
-      for (const i of [0, 7]) { add('bench', x + i, y + 3, 1, 1, i ? 3 : 1, { road: true, pass: true }); add('lamp', x + i, y + 5, 1, 1, 0, { road: true, pass: true }); }
+    vysotka: () => place(10, 9, (x, y) => {
+      area(surf, x, y + 7, 10, 2, 7, lawn); add('vysotka', x + 1, y, 8, 7);
+      for (const i of [0, 9]) add('lamp', x + i, y + 7, 1, 1, 0, P); for (const i of [2, 7]) add('bench', x + i, y + 8, 1, 1, 2, P);
+    }),
+    sovetov: () => place(12, 8, (x, y) => {
+      area(surf, x, y + 5, 12, 3, 7, lawn); add('sovetov', x, y, 12, 5);
+      for (const i of [0, 11]) add('lamp', x + i, y + 6, 1, 1, 0, P); for (const i of [2, 9]) add('flowerbed', x + i - (i > 5 ? 1 : 0), y + 6, 2, 2);
+    }),
+    // вход в метро, по бокам ларьки
+    metro: () => place(11, 8, (x, y) => {
+      area(surf, x, y, 11, 8, 1, lawn); add('metro', x + 3, y, 5, 5);
+      for (const [i, j] of [[0, 1], [0, 4], [9, 1], [9, 4]]) if (R() < .85) add(pick(['kiosk', 'kiosk', 'kiosk2']), x + i, y + j, 2, 1);
+      add('bin', x + 2, y + 6, 1, 1, 0, P); add('bags', x + 8, y + 5, 1, 1, 0, P); for (const i of [0, 10]) add('lamp', x + i, y + 7, 1, 1, 0, P);
     }, true),
-    lenin: () => place(6, 6, (x, y) => {
-      area(surf, x, y, 6, 6, 7); area(grid, x, y, 6, 6, 3); add('lenin', x + 2, y + 2, 2, 2, 0, { road: true });
-      for (const i of [0, 5]) { add('bench', x + i, y + 2, 1, 1, i ? 3 : 1, { road: true, pass: true }); add('lamp', x + i, y + 4, 1, 1, 0, { road: true, pass: true }); }
+    // третья десятка
+    stela: () => place(6, 3, (x, y) => { add('stela', x, y, 6, 2); for (const i of [0, 2, 3, 5]) add(i % 5 ? 'bush' : 'lamp', x + i, y + 2, 1, 1, 0, P); }, true),
+    kresty: () => place(11, 10, (x, y) => { add('kresty', x, y, 11, 9); area(surf, x + 4, y + 9, 3, 1, 1, lawn); for (const i of [2, 8]) add('lamp', x + i, y + 9, 1, 1, 0, P); }),
+    video: () => place(6, 5, (x, y) => { area(surf, x, y + 3, 6, 2, 7, lawn); add('video', x, y, 5, 3); add('bin', x + 5, y + 2, 1, 1, 0, P); add('bench', x + 1, y + 4, 1, 1, 2, P); add('lamp', x + 5, y + 4, 1, 1, 0, P); }, true),
+    rumka: () => place(7, 5, (x, y) => { area(surf, x, y + 3, 7, 2, 8, lawn); add('rumka', x, y, 5, 3); add('crates', x + 5, y + 1); add('spool', x + 5, y + 3); add('bench', x + 1, y + 4, 1, 1, 2, P); add('bin', x + 4, y + 3, 1, 1, 0, P); }, true),
+    obmen: () => place(4, 4, (x, y) => { area(surf, x, y, 4, 4, 1, lawn); add('obmen', x, y, 2, 2); if (R() < .7) add('car', x + 2, y + 2, 1, 2, 1); add('bin', x + 2, y, 1, 1, 0, P); }, true),
+    // недострой: забор только сзади и по бокам, спереди кирпич и песок
+    cottage: () => place(8, 7, (x, y) => {
+      area(surf, x, y + 1, 8, 6, 8, lawn); for (let i = 0; i < 8; i++) add('wall', x + i, y); for (let j = 1; j < 5; j++) { add('wall', x, y + j, 1, 1, 1); add('wall', x + 7, y + j, 1, 1, 1); }
+      add('cottage', x + 1, y + 1, 6, 5); add('pipes', x, y + 5, 2, 2) || add('barrels', x, y + 6); add('tyres', x + 7, y + 6, 1, 1, 0, P);
+    }),
+    // казино в бывшем детском саду: качели остались, у входа машины
+    casino: () => place(11, 9, (x, y) => {
+      area(surf, x, y + 5, 11, 4, 1, lawn); add('casino', x + 1, y, 9, 5);
+      add('slide', x, y + 6, 2, 2); add('sandbox', x + 2, y + 7, 2, 2, 0, P);
+      for (const i of [5, 8]) if (R() < .85) add('car', x + i, y + 7, 2, 1); add('lamp', x + 10, y + 5, 1, 1, 0, P);
     }, true),
+    // --- Москва и Питер ---
+    ostankino: () => place(5, 5, (x, y) => { area(surf, x, y, 5, 5, 7, lawn); add('ostankino', x + 1, y + 1, 3, 3); for (const [i, j] of [[0, 4], [4, 0]]) add('bush', x + i, y + j, 1, 1, 0, P); add('lamp', x + 4, y + 4, 1, 1, 0, P); }),
+    kosmos: () => place(10, 8, (x, y) => {
+      area(surf, x, y + 5, 10, 3, 1, lawn); add('kosmos', x + 1, y, 8, 5); for (const i of [0, 9]) add('lamp', x + i, y + 5, 1, 1, 0, P);
+      for (const i of [1, 4, 7]) if (R() < .6) add(i === 4 ? 'bench' : 'car', x + i, y + 7, i === 4 ? 1 : 2, 1, 0, { pass: i === 4 });
+    }),
+    knizhka: () => place(9, 6, (x, y) => { area(surf, x, y + 4, 9, 2, 7, lawn); add('knizhka', x + 1, y, 7, 4); add('lamp', x, y + 4, 1, 1, 0, P); add('bench', x + 3, y + 5, 1, 1, 2, P); add('bin', x + 5, y + 5, 1, 1, 0, P); if (R() < .6) add('car', x + 7, y + 5, 2, 1); }),
+    kolodec: () => place(9, 8, (x, y) => { area(surf, x, y + 6, 9, 2, 1, lawn); add('kolodec', x + 1, y, 7, 6); add('lamp', x, y + 6, 1, 1, 0, P); add('bin', x + 7, y + 6, 1, 1, 0, P); if (R() < .6) add('car', x + int(1, 6), y + 7, 2, 1); }),
+    // Чижик-Пыжик прячется у воды, а где её нет — в траве
+    chizhik: () => {
+      const l = []; for (let y = 3; y < N - 3; y++) for (let x = 3; x < N - 3; x++) { const c = y * N + x; if (lawn(x, y) && !keep[c] && !used[c] && [1, -1, N, -N].some(d => grid[c + d] === 2)) l.push([x, y]); }
+      return l.length ? add('chizhik', ...pick(l)) : place(2, 2, (x, y) => add('chizhik', x, y));
+    },
+    // «Аврора» стоит вдоль речки там, где помещается целиком: клетки под ней и так вода, ходить там нельзя
+    avrora: () => {
+      const from = int(0, Math.max(0, stream.length - 1)), lifts = props.filter(p => p[0] === 'razvod').map(p => [p[1] + 1.5, p[2] + 1.5]);
+      for (let k = 0; k < stream.length; k++) {
+        const i = (from + k) % stream.length, p = stream[i], a = stream[i - 8], b = stream[i + 8]; if (!a || !b || Math.hypot(p[0] - C, p[1] - C) < 8 || Math.min(p[0], p[1], N - p[0], N - p[1]) < 7) continue;
+        let t = Math.atan2(a[1] - b[1], b[0] - a[0]); if (Math.abs(t) > Math.PI / 2) t -= Math.sign(t) * Math.PI; // одним бортом всегда к игроку
+        const dx = Math.cos(t), dy = -Math.sin(t), x = Math.round(p[0] * 2) / 2, y = Math.round(p[1] * 2) / 2;
+        const wet = Array.from({ length: 18 }, (_, i) => i / 2 - 4.25).every(u => (Math.abs(u) > 3.5 ? [0] : [-.75, 0, .75]).every(v => { const i = Math.floor(x + dx * u - dy * v), j = Math.floor(y + dy * u + dx * v); return inside(i, j) && grid[j * N + i] === 2; }));
+        if (!wet || [-4.2, 0, 4.2].some(u => near(allRoads, x + dx * u, y + dy * u) < 3.6)) continue; // и не упирается в мост
+        if (lifts.some(q => [-4.2, -2.1, 0, 2.1, 4.2].some(u => Math.hypot(x + dx * u - q[0], y + dy * u - q[1]) < 5.5))) continue; // и не задевает поднятые крылья
+        const rot = +(t / (Math.PI / 2)).toFixed(3); props.push(['avrora', x - 4, y - 4, 8, 8, rot], ['avrora', N - x - 4, N - y - 4, 8, 8, rot]); return true;
+      }
+      return false;
+    },
   };
-  // приметные места: случайный набор, у каждой карты свой. Просторные ставим раньше дальних свалок, пока есть место
-  const bag = Object.entries(BIG).map(([k, w]) => [k, R() ** (1 / w)]).sort((a, b) => b[1] - a[1]).map(q => q[0]);
-  const set = [...new Set([...ALWAYS[kind] || [], ...bag])].slice(0, BIG_N[N] ?? 6), ROOM = ['stadium', 'school', 'factory', 'market', 'station', 'cemetery', 'dk'];
+  // Площадь с памятником рядом с дорогой, а не посреди неё. a и b — памятники с одинаковым постаментом s×s: один здесь, другой на зеркальной площади
+  const plaza = (s, a, b) => place(s + 4, s + 4, (x, y) => {
+    const w = s + 4, m = w >> 1, on = { road: true, pass: true }; area(surf, x, y, w, w, 7); area(grid, x, y, w, w, 3);
+    if (add(a, x + 2, y + 2, s, s, 0, { road: true })) props.at(-1)[0] = b;
+    for (const i of [0, w - 1]) { add('bench', x + i, y + m - 1, 1, 1, i ? 3 : 1, on); add('lamp', x + i, y + m + 1, 1, 1, 0, on); }
+  }, true);
+  // Случайный порядок имён из таблицы { имя: вес }: чем больше вес, тем ближе к началу
+  const draw = o => Object.entries(o).filter(([k]) => !ONLY[k] || ONLY[k].includes(kind)).map(([k, w]) => [k, R() ** (1 / w)]).sort((a, b) => b[1] - a[1]).map(q => q[0]);
+  // места с людьми: просторные ставим раньше дальних свалок, пока есть место
+  const must = ALWAYS[kind] || { big: [], back: [] }, set = [...new Set([...must.big, ...draw(BIG)])].slice(0, BIG_N[N]), ROOM = ['stadium', 'school', 'factory', 'market', 'station', 'cemetery', 'dk'];
   for (const k of ROOM) if (set.includes(k)) LOTS[k]();
-
   // --- остальные свалки: далеко и почти поровну от игроков ---
   if (!findRes(DUMP.center, 6, (x, y) => Math.hypot(x - C, y - C) < 13 && fair(x, y) > .68)) return null;
   if (many) {
@@ -436,14 +514,28 @@ function attempt(seed, N, kind, players) {
   for (const b of banks) trail(b[0], b[1], closest(...b));
 
   // --- застройка ---
-  if (!LOTS.lenin()) return null;
-  if (R() < .3) LOTS.plane();
-  // большое ставим первым, пока есть место; дача с бабкой есть всегда
+  // памятники берём парами с одинаковым постаментом: на зеркальных площадях они разные
+  const size = {}; for (const w in MONU) for (const k in MONU[w]) size[k] = +w;
+  let left = draw(Object.assign({}, ...Object.values(MONU))), plazas = 0;
+  const statues = n => { while (left.length && plazas < n) { const a = left.shift(), b = left.find(k => size[k] === size[a]) || a; left = left.filter(k => k !== b); if (plaza(size[a], a, b)) plazas++; } };
+  statues(1); // одну площадь ставим сразу, остальные после мест с людьми
+  // здания для вида: часть, BACK_EARLY, ставим сейчас, до мест с людьми поменьше, иначе большим места не достанется никогда
+  const scenery = [...new Set([...must.back, ...draw(BACK)])]; let backs = 0;
+  const build = n => { while (backs < n && scenery.length) if (LOTS[scenery.shift()]()) backs++; };
+  build(BACK_EARLY[N]);
+  // дача с бабкой есть всегда, дальше по важности: места с людьми, памятники, здания для вида, жилые дома
   if (!LOTS.dachas() && !LOTS.dachas(1)) return null;
   for (const k of set) if (!ROOM.includes(k)) LOTS[k]();
-  for (const k in CHANCE) if (R() < CHANCE[k]) LOTS[k]();
+  const crews = ['site', 'trench'], more = k => R() < CHANCE[k] && LOTS[k](); crews.forEach(more);
+  LOTS.slab() || LOTS.row(); // хотя бы пара жилых домов нужна любой карте, поэтому один ставим раньше остальных зданий
+  statues(MONU_N[N]);
+  if (!plazas) return null;
+  build(BACK_N[N]);
+  LOTS.row();
+  for (const k in CHANCE) if (!crews.includes(k)) more(k);
   LOTS.pipe(); LOTS.garages(); if (kind === 'prom') { LOTS.containers(); LOTS.pipe(); }
-  for (let k = 0; k < 16 * K * K; k++) LOTS[pick(kind === 'prom' ? ['containers', 'containers', 'tanks', 'garages', 'pipe', 'pipe', 'slab', 'parking', 'trench', 'dachas'] : ['slab', 'slab', 'row', 'block', 'dachas', 'dachas', 'garages', 'park', 'pipe', 'parking', 'trench'])]();
+  for (let k = 0; k < 16 * K * K; k++) LOTS[pick(kind === 'prom' ? ['containers', 'containers', 'tanks', 'garages', 'pipe', 'pipe', 'slab', small, 'parking', 'trench', 'dachas'] : ['slab', 'slab', 'row', 'block', small, 'dachas', 'dachas', 'garages', 'park', 'pipe', 'parking', 'trench'])]();
+  if (R() < CHIZHIK) LOTS.chizhik(); // после прудов: он прячется у воды
 
   // --- круг деда на «Запорожце»: по главной дороге туда по своей полосе и обратно ---
   if (R() < DEF.ded.chance) {

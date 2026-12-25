@@ -1,5 +1,10 @@
 // Все модели собираются из простых фигур прямо в коде, без внешних файлов.
 import * as THREE from 'three';
+import { box, cyl, ball, dome, cone, ring, H, seq, B, SKIN, PALE, RUDDY, BLACK, WHITE, RED, GOLD, CONC, CONC2, RUST, WOOD, STEEL, tyre, gable, star, foliage, win, bottle } from './shapes.js';
+import { MODELS1, SIGNS1 } from './sights1.js';
+import { MODELS2, SIGNS2 } from './sights2.js';
+import { BOARDS3, MODELS3, SIGNS3 } from './sights3.js';
+import { GEO_MODELS, HOME_MODELS, SIGNS_HOMES } from './homes.js';
 
 const col = new THREE.Color();
 // Части тела: L — левая/правая нога, рука, голова, туловище. По ним работают анимации (poses.js).
@@ -25,15 +30,6 @@ function build(parts) {
   g.setAttribute('aLimb', f(L, 3));
   return g;
 }
-const box = (x, y, z) => new THREE.BoxGeometry(x, y, z);
-const cyl = (a, b, h, n = 8) => new THREE.CylinderGeometry(a, b, h, n);
-const ball = (r, d = 1) => new THREE.IcosahedronGeometry(r, d);
-const dome = (r, n = 10) => new THREE.SphereGeometry(r, n, 4, 0, Math.PI * 2, 0, Math.PI / 2);
-const cone = (r, h, n = 6) => new THREE.ConeGeometry(r, h, n);
-const ring = (r, t, n = 14, k = 5) => new THREE.TorusGeometry(r, t, k, n);
-const H = Math.PI / 2;
-const seq = (n, f) => Array.from({ length: n }, (_, i) => f(i)).flat();
-const B = (x, y, z, w, h, d, c, o) => ({ g: box(w, h, d), p: [x, y, z], c, ...o }); // коробка: центр, размеры, цвет
 
 // Половинки оград для углов: k — в какую сторону от середины клетки
 const fenceHalf = k => [...[.19, .39].flatMap(x => [B(x * k, .36, 0, .15, .72, .05, 0, { team: 1 }), { g: cone(.106, .12, 4), p: [x * k, .77, 0], r: [0, Math.PI / 4, 0], s: [1, 1, .3], c: 0, team: 1 }]), B(.25 * k, .22, -.04, .5, .07, .04, WOOD), B(.25 * k, .52, -.04, .5, .07, .04, WOOD)];
@@ -41,7 +37,6 @@ const wallHalf = k => [B(.25 * k, .13, 0, .5, .26, .16, 0x8b8a86), B(.25 * k, .7
 const railHalf = k => [B(.25 * k, .1, 0, .5, .05, .05, 0x3f5f6a), B(.25 * k, .55, 0, .5, .05, .05, 0x3f5f6a), ...[.2, .4].flatMap(x => [B(x * k, .35, 0, .03, .66, .03, 0x3f5f6a), { g: cone(.035, .09, 4), p: [x * k, .72, 0], c: GOLD }])];
 
 // --- люди ---
-const SKIN = 0xf0b58a, PALE = 0xf3e2dd, RUDDY = 0xe59a78, BLACK = 0x2b2833, WHITE = 0xf4f1ea, RED = 0xd8262e, GOLD = 0xffc93a;
 let banded = false; // людям игроков — повязки и нашивка на спине цвета хозяина: по ним отличают одинаковые фракции
 // Заготовка: крупная голова, короткие ноги, большие руки. Возвращает части и функции «прикрепить к ...».
 function human(o) {
@@ -72,11 +67,6 @@ const stripes = (h, c, hip, gap, leg) => [-1, 1].flatMap(k => [-1, 0, 1].flatMap
   B(k * (gap + leg / 2 + .008), hip / 2 + .06, i * .048, .015, hip * .9, .024, c, { l: h.leg(k) }),
   ...(k < 0 ? h.L : h.R)(B(k * (h.ax + .056), h.sh - .17, i * .034, .015, .32, .018, c))]));
 const cap = (h, c, c2) => h.H({ g: cyl(h.head * 1.0, h.head * 1.12, .1, 8), p: [0, h.hy + h.head * .72, -.01], c }, { g: cyl(h.head * .3, h.head * .95, .08, 8), p: [0, h.hy + h.head * 1.05, -.01], c }, B(0, h.hy + h.head * .58, h.head * 1.12, h.head * 1.3, .035, h.head * .75, c2));
-const bottle = (x, y, z, c, s = 1, r) => { // бутылка вдоль оси z, если r не задан
-  const g1 = cyl(.055 * s, .055 * s, .22 * s, 7), g2 = cyl(.022 * s, .05 * s, .12 * s, 7);
-  g1.translate(0, .11 * s, 0); g2.translate(0, .28 * s, 0);
-  return [{ g: g1, p: [x, y, z], r: r || [H, 0, 0], c, glow: .15 }, { g: g2, p: [x, y, z], r: r || [H, 0, 0], c, glow: .15 }];
-};
 
 const UNITS = {
   gop_worker() {
@@ -299,21 +289,14 @@ Object.assign(UNITS, {
 });
 
 // --- здания ---
-const CONC = 0xb9b3a6, CONC2 = 0x99948a, RUST = 0x9c5a34, WOOD = 0xa87444, STEEL = 0x8f98a3;
 const pad = (s, c = CONC2) => [B(0, .04, 0, s - .06, .1, s - .06, c), ...[[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([x, z]) => B(x * (s / 2 - .14), .14, z * (s / 2 - .14), .22, .26, .22, 0, { team: 1 }))];
 const flag = (x, y, z) => [{ g: cyl(.025, .03, 1.1, 5), p: [x, y + .55, z], c: STEEL }, B(x + .28, y + .92, z, .52, .32, .03, 0, { team: 1 })];
-const tyre = (x, y, z, r = .24, flat = true) => ({ g: ring(r * .72, r * .34, 10), p: [x, y, z], r: flat ? [H, 0, 0] : [0, 0, 0], c: 0x33313a });
-const gable = (w, h, d, y, c, z = 0) => { // двускатная крыша
-  const g = new THREE.ExtrudeGeometry(new THREE.Shape([[-w / 2, 0], [w / 2, 0], [0, h]].map(p => new THREE.Vector2(...p))), { depth: d, bevelEnabled: false });
-  g.translate(0, 0, -d / 2); return { g, p: [0, y, z], c };
-};
 // Бетонный забор ПО-2: ряды гранёных «пирамидок» с двух сторон панели
 const facets = (len, y0, y1, cols, rows, z, c) => [-1, 1].flatMap(k => seq(rows, j => seq(cols, i => {
   const w = len / cols, h = (y1 - y0) / rows, g = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4, 1, true);
   g.rotateY(Math.PI / 4); g.rotateX(k * H); g.scale(w, h, .11);
   return { g, p: [-len / 2 + (i + .5) * w, y0 + (j + .5) * h, k * (z + .055)], c };
 })));
-const star = (r, t, c, glow, p, rot) => seq(5, i => { const a = i * 4 * Math.PI / 5 + H, b = (i + 1) * 4 * Math.PI / 5 + H, x = (Math.cos(a) + Math.cos(b)) / 2 * r, y = (Math.sin(a) + Math.sin(b)) / 2 * r; return { g: (() => { const g = box(r * 1.9, t, t); g.rotateZ(Math.atan2(Math.sin(b) - Math.sin(a), Math.cos(b) - Math.cos(a))); g.translate(x, y, 0); return g; })(), p, r: rot, c, glow }; });
 
 const HOUSES = {
   // ГОПНИКИ: гараж с облезлой краской, покрышками и инструментом
@@ -396,7 +379,6 @@ const HOUSES = {
 };
 
 // --- посёлок ---
-const foliage = (y, r, o = {}) => ({ g: ball(r), p: [0, y, 0], c: 0, team: 1, ...o });
 const PROPS = {
   dump: () => [{ g: cyl(1.95, 2.0, .05, 14), p: [0, .015, 0], c: 0x8a7f6a },
     { g: ball(.95), p: [0, .15, -.05], s: [1, .75, 1], c: 0x6b6058 }, { g: ball(.6), p: [.55, .15, .35], s: [1, .7, 1], c: 0x7d6e5c }, { g: ball(.55), p: [-.6, .12, .3], s: [1, .7, 1], c: 0x5b5560 },
@@ -538,7 +520,6 @@ const PROPS = {
   flask: () => bottle(0, -.2, 0, 0x3f9a4a, 1.4, [0, 0, 0]),
 };
 // --- новые места. f — номер окна: такие окна сами загораются, гаснут и мигают (см. makeMaterial) ---
-const win = (x, y, z, w, h, side, i) => B(x, y, z, side ? .05 : w, h, side ? w : .05, 0xffdf8a, { f: 1 + i });
 Object.assign(PROPS, {
   // рынок
   stall: () => [B(0, .42, .1, 1.7, .1, .7, WOOD), B(0, .2, .1, 1.6, .4, .6, 0x7a6a58), ...[[-.85, -.4], [.85, -.4], [-.85, .42], [.85, .42]].map(([x, z]) => B(x, .72, z, .05, 1.44, .05, STEEL)), ...seq(6, i => B(-.8 + i * .32, 1.5, 0, .32, .05, 1.05, i % 2 ? WHITE : 0, { r: [.18, 0, 0], glow: .06, ...(i % 2 ? {} : { team: 1 }) })),
@@ -594,6 +575,7 @@ Object.assign(PROPS, {
   fir: () => [{ g: cyl(.07, .1, .5, 6), p: [0, .25, 0], c: 0x5a4434 }, ...[[.62, .85, .75], [.5, .8, 1.25], [.36, .75, 1.75], [.2, .5, 2.2]].map(([r, h, y]) => ({ g: cone(r, h, 8), p: [0, y, 0], c: 0, team: 1 }))],
   elka: () => [{ g: cyl(.95, 1.0, .2, 10), p: [0, .1, 0], c: 0x8f8d88 }, { g: cyl(.1, .14, .6, 6), p: [0, .4, 0], c: 0x5a4434 }, ...[[.95, 1.2, 1.1], [.78, 1.1, 1.8], [.58, 1.0, 2.45], [.34, .8, 3.05]].map(([r, h, y]) => ({ g: cone(r, h, 10), p: [0, y, 0], c: 0x2f5a3c })), ...seq(26, i => { const y = .75 + i * .1, r = .9 - i * .031; return { g: ball(.065, 0), p: [Math.cos(i * 2.4) * r, y, Math.sin(i * 2.4) * r], c: [0xff4a3a, 0xffd23a, 0x4aa8ff, 0x6fe06a][i % 4], glow: 1, f: 40 + i % 8 }; }), ...star(.2, .07, 0xff3a2a, 1, [0, 3.6, 0], [0, 0, 0])],
 });
+Object.assign(PROPS, MODELS1, MODELS2, MODELS3, HOME_MODELS, GEO_MODELS);
 export const MODELS = Object.fromEntries(Object.entries({ ...UNITS, ...HOUSES, ...PROPS }).map(([k, f]) => [k, () => build(f())]));
 
 // Вывески: настоящий текст на картинке. [текст, фон, цвет, ширина, высота, x, y, z]
@@ -603,6 +585,7 @@ const SIGNS = {
   marketgate: ['РЫНОК', '#b8382f', '#fff4d8', 2.6, .42, 0, 2.21, .07, 0], gaspumps: ['БЕНЗИН', '#d8262e', '#ffffff', 2.0, .3, 0, 2.42, 1.43, 0], gashouse: ['АЗС', '#f4f1ea', '#b8261e', 1.0, .24, 0, 1.68, 1.12, 0], dk: ['ДОМ КУЛЬТУРЫ', '#d9cfae', '#8a2a22', 4.0, .3, 0, 3.1, 2.47, 0], station: ['АВТОСТАНЦИЯ', '#4a7a94', '#ffffff', 2.8, .34, 1.4, 2.12, 1.45], factory: ['ЗАВОД «ПРОГРЕСС»', '#85604e', '#fff0d0', 3.6, .4, -2.4, 2.62, 2.56, 0], boiler: ['КОТЕЛЬНАЯ №2', '#6f6a64', '#f4f1ea', 1.9, .26, -1, 2.18, 1.52, 0],
   school: ['ШКОЛА №3', '#e8e2d2', '#7a2a26', 2.4, .36, 0, 2.02, 1.44], hotel: ['СТАВРОПОЛЬЕ', '#4a4c50', '#ffffff', 2.9, .6, 0, 5.98, 1.52, 0], tramstop: ['ТРАМВАЙ', '#d8262e', '#ffffff', 1.5, .24, 0, 1.84, .5],
   alco_base: ['ОСТАНОВКА', '#2f5f94', '#ffffff', 1.9, .32, 0, 1.98, .55], alco_eco: ['РАЗЛИВНУШКА', '#2f5f94', '#ffd880', 2.2, .4, 0, 1.78, .78],
+  ...SIGNS1, ...SIGNS2, ...SIGNS3, ...SIGNS_HOMES,
 };
 // Роспись на торцах панельки: «Слава труду», серп и молот
 function mural() {
@@ -639,6 +622,7 @@ function pubSign() {
 export function makeSign(type) {
   if (type === 'soviet') return mural();
   if (type === 'pub') return pubSign();
+  if (BOARDS3[type]) return BOARDS3[type]();
   const d = SIGNS[type]; if (!d) return null;
   const [text, bg, fg, w, h, x, y, z, tilt = -.35] = d, c = document.createElement('canvas'); c.width = 512; c.height = Math.round(512 * h / w);
   const g = c.getContext('2d'); g.fillStyle = bg; g.fillRect(0, 0, c.width, c.height); g.strokeStyle = fg; g.lineWidth = 6; g.strokeRect(6, 6, c.width - 12, c.height - 12);
