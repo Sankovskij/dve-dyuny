@@ -1,11 +1,13 @@
 // Симуляция. Работает только у создателя сессии; все игроки видят её через снимки.
-import { DEF, TI, TYPES, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, START_CREW, CARRY, INCOME, AGGRO, RUSH, SPLASH, BONUS, STEAL, ROB, STORM, REST, SIGHT, FACTIONS, FX, LOCAL, NONE, NPC, SWAT, RANGER, TRAIN, ICE, ICE_SURF, GUARD, MATES, PUB, TALK, WORDS, TRAM, buildable, canPlace, solid } from './defs.js';
+import { DEF, TI, TYPES, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, START_CREW, CARRY, INCOME, AGGRO, RUSH, SPLASH, BONUS, STEAL, ROB, STORM, REST, SIGHT, FACTIONS, FX, LOCAL, NONE, NPC, SWAT, RANGER, TRAIN, FROST, ICE, ICE_SURF, GUARD, MATES, PUB, TALK, WORDS, TRAM, buildable, canPlace, solid } from './defs.js';
 import { Driver, Pather } from './path.js';
 import { look } from './fog.js';
+import { iceList, nearest, shoreK } from './shore.js';
 import { lineOf, nearing, trainLen } from './train.js';
 
 const DT = TICK / 1000;
 export const tune = { rush: RUSH, splash: SPLASH };
+const thick = () => FROST.hold[0] + Math.random() * (FROST.hold[1] - FROST.hold[0]); // сколько человек выдержит лёд на речке
 const any = l => l[Math.random() * l.length | 0];
 const num = v => typeof v === 'number' && Number.isFinite(v);
 
@@ -16,7 +18,7 @@ export class Sim {
     Object.assign(this, { facs, over: -1, gaveUp: -1, shots: [], fx: [], lost: [], names: names || each(() => 'Соперник'), out: each(() => 0), alarm: each(() => -999), raid: each(() => ({ from: 0, last: -1e9 })), squads: [], map, N: map.N, tick: 0, nextId: 1, bonusAt: BONUS.first / DT, food: each(() => START_FOOD), ents: new Map(), events: [] });
     this.blocked = Uint8Array.from(map.grid, v => solid(v) ? 1 : 0);
     this.occ = new Uint8Array(this.N * this.N);
-    this.setTram(map.tram); this.setTrains(map.rails || []); this.setIce(map.ponds || []);
+    this.setTram(map.tram); this.setTrains(map.rails || []); this.setIce(iceList(map, FROST.len));
     this.path = new Pather(this.N, this.blocked, this.rail);
     for (const [x, y, n] of map.res) this.addPlace('dump', NONE, x, y).amount = n;
     map.starts.forEach(([x, y], o) => {
@@ -140,26 +142,31 @@ export class Sim {
     if (wait) c.held = this.tick; return wait;
   }
   parked(c) { return this.squads.some(q => q.car === c && (q.k === 'fight' || q.k === 'back')); }
-  // --- ледяной пруд ---
-  // crack — насколько лёд треснул (1 — проломился), hit — когда на нём последний раз дрались, back — на каком шаге полынья замёрзнет
+  // --- лёд: пруды и речка зимой ---
+  // l — список из iceList. crack — насколько лёд треснул (1 — проломился), hit — когда на нём последний раз дрались, back — на каком шаге полынья замёрзнет,
+  // hold — сколько человек держит кусок речки, у пруда его нет: там ломает только драка
   setIce(l) {
-    const { N } = this; this.iceOf = new Int8Array(N * N).fill(-1); this.ice = l.map(() => ({ cells: [], crack: 0, hit: -1e9, back: 0 }));
-    if (l.length) for (let c = 0; c < N * N; c++) if (this.map.surf[c] === ICE_SURF && this.map.grid[c] === 3) { let b = 0; l.forEach(([x, y], i) => { const d = Math.hypot(c % N - x, (c / N | 0) - y); if (d < Math.hypot(c % N - l[b][0], (c / N | 0) - l[b][1])) b = i; }); this.iceOf[c] = b; this.ice[b].cells.push(c); }
+    const { N } = this; this.iceOf = new Int8Array(N * N).fill(-1); this.ice = l.map(q => ({ x: q.x, y: q.y, cells: [], crack: 0, hit: -1e9, back: 0, hold: q.l && thick() }));
+    if (l.length) for (let c = 0; c < N * N; c++) if (this.map.surf[c] === ICE_SURF && this.map.grid[c] === 3) {
+      const x = c % N + .5, y = (c / N | 0) + .5; let b = l.findIndex(q => q.pond && shoreK(q.pond, x, y) < 1), d = 1e9;
+      if (b < 0) l.forEach((q, i) => { const e = q.l ? nearest(q.l, x, y)[1] : 1e9; if (e < d) { d = e; b = i; } });
+      if (b >= 0) { this.iceOf[c] = b; this.ice[b].cells.push(c); }
+    }
   }
-  iceAt(x, y) { return this.iceOf[(y | 0) * this.N + (x | 0)] ?? -1; } // номер пруда или -1
-  onIce(i) { return [...this.all('unit')].filter(u => !u.ghost && this.iceAt(u.x, u.y) === i); }
-  stepIce() {
+  iceAt(x, y) { return this.iceOf[(y | 0) * this.N + (x | 0)] ?? -1; } // номер льда или -1
+  stepIce() { // зовётся раз в 5 шагов
+    if (!this.ice.length) return;
+    const crowd = this.ice.map(() => 0), dt = DT * 5; for (const u of this.all('unit')) { const i = u.ghost ? -1 : this.iceAt(u.x, u.y); if (i >= 0) crowd[i] += u.type === 'bobik' ? ICE.car : 1; }
     this.ice.forEach((q, i) => {
-      if (q.back) { if (this.tick >= q.back) { q.back = 0; q.crack = 0; for (const c of q.cells) this.blocked[c] = 0; } return; }
-      const fight = this.tick - q.hit < ICE.calm / DT; if (!fight && !q.crack) return;
-      const us = this.onIce(i), n = us.reduce((s, u) => s + (u.type === 'bobik' ? ICE.car : 1), 0), dt = DT * 5; // зовётся раз в 5 шагов
-      if (!fight || n < ICE.limit) { q.crack = Math.max(0, q.crack - dt / ICE.heal); return; }
-      if ((q.crack += dt / ICE.time * Math.min(2, n / ICE.limit)) >= 1) this.breakIce(q, i, us);
+      if (q.back) { if (this.tick >= q.back) { q.back = 0; q.crack = 0; if (q.hold) q.hold = thick(); for (const c of q.cells) this.blocked[c] = 0; } return; }
+      const fight = this.tick - q.hit < ICE.calm / DT, limit = Math.min(fight ? ICE.limit : 1e9, q.hold || 1e9), n = crowd[i];
+      if (n < limit) { q.crack = Math.max(0, q.crack - dt / ICE.heal); return; }
+      if ((q.crack += dt / (q.hold ? FROST.time : ICE.time) * Math.min(2, n / limit)) >= 1) this.breakIce(q, i);
     });
   }
   // Тонут все, кто на льду, и свои, и чужие. Дальше тут вода, пока не замёрзнет
-  breakIce(q, i, us) {
-    const [x, y] = this.map.ponds[i], dead = this.players.map(() => 0); q.back = this.tick + ICE.back / DT; q.crack = 0; q.hit = -1e9;
+  breakIce(q, i) {
+    const { x, y } = q, dead = this.players.map(() => 0); q.back = this.tick + ICE.back / DT; q.crack = 0; q.hit = -1e9;
     this.fx.push([this.tick, 'i', x, y]);
     for (const c of q.cells) this.blocked[c] = 1;
     for (const u of [...this.all('unit')]) if (this.iceAt(u.x, u.y) === i) {
@@ -1155,7 +1162,7 @@ export class Sim {
     const m = this.mem[o], e = [], shown = new Set();
     for (const q of s.e) { const u = this.ents.get(q[0]); if (!this.sees(o, u)) continue; e.push(q); shown.add(u.id); if (u.s && u.o < NONE && u.o !== o) m.set(u.id, q); }
     for (const [id, q] of m) if (!shown.has(id)) { if (!this.ents.has(id) && this.litPlace(o, q[3], q[4], DEF[TYPES[q[1]]].size)) m.delete(id); else e.push(q); }
-    const i = s.i.map((v, k) => v > 0 && !this.lit(o, ...this.map.ponds[k]) ? 0 : v); // трещины видно только вблизи, полынью всем
+    const i = s.i.map((v, k) => v > 0 && !this.lit(o, this.ice[k].x, this.ice[k].y) ? 0 : v); // трещины видно только вблизи, полынью всем
     return { ...s, f: s.f.map((v, i) => i === o ? v : 0), i, e };
   }
   // Какие события боя игрок замечает

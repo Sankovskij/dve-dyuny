@@ -1,7 +1,7 @@
 // Соединение напрямую (WebRTC): каждый гость связан с создателем игры. Публичный сервер PeerJS нужен только чтобы найти друг друга по коду.
 import { Peer } from 'peerjs';
 
-const PREFIX = 'dve-dyuny-v22-';
+const PREFIX = 'dve-dyuny-v23-';
 const ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const cleanCode = s => s.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
 const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(5)), b => ABC[b % ABC.length]).join('');
