@@ -11,7 +11,8 @@ import { bed, buildSea, dotBeach, paintBeach } from './sea.js';
 import { Haze } from './haze.js';
 import { Ice } from './ice.js';
 import { lineOf, nearing, place } from './train.js';
-import { armsOf, BOX, signal, STOP } from './traffic.js';
+import { signal } from './traffic.js';
+import { paved, roadField } from './roads.js';
 import { LENS } from './autos.js';
 import { iceList, shore, shoreK } from './shore.js';
 
@@ -149,13 +150,15 @@ export class Renderer {
       gp.setY(i, bed(s));
     }
     geo.computeVertexNormals();
-    this.tex?.dispose();
-    const tex = this.tex = new THREE.CanvasTexture(this.paint(map, nz, R)); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-    const ground = new THREE.Mesh(geo, veiled(new THREE.MeshLambertMaterial({ map: tex }))); ground.receiveShadow = true; sc.add(ground);
+    this.tex?.dispose(); this.pave?.forEach(p => p.free());
+    const field = roadField(map, 0, N, 6, [1, 5, 6, 7, WALK_SURF]);
+    const tex = this.tex = new THREE.CanvasTexture(this.paint(map, nz, R, field)); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+    const inside = paved(new THREE.MeshLambertMaterial({ map: tex }), map, field, snow), ground = new THREE.Mesh(geo, veiled(inside.m)); ground.receiveShadow = true; sc.add(ground);
     // Земля за забором: та же трава, что внутри, и на ней лежат тени
     const X = 60, W = N + X * 2; this.texOut?.dispose();
     const to = this.texOut = new THREE.CanvasTexture(this.paintOut(map, nz, rng(seed + 21), X)); to.colorSpace = THREE.SRGBColorSpace; to.anisotropy = 8; to.wrapS = to.wrapT = THREE.MirroredRepeatWrapping;
-    const om = veiled(new THREE.MeshLambertMaterial({ map: to })), F = 200, outUV = (x, z) => [(x + X) / W, 1 - (z + X) / W];
+    const outside = paved(new THREE.MeshLambertMaterial({ map: to }), map, roadField(map, -X, W, 2), snow); this.pave = [inside, outside]; // за забором дороги прямые, хватает редкой таблицы
+    const om = veiled(outside.m), F = 200, outUV = (x, z) => [(x + X) / W, 1 - (z + X) / W];
     this.sea = sea && buildSea(sc, sea, N, om, outUV, veiled, V.sea);
     if (!sea) for (const [x, y, w, h] of [[-F, -F, N + F * 2, F], [-F, N, N + F * 2, F], [-F, 0, F, N], [N, 0, F, N]]) {
       const g = new THREE.PlaneGeometry(w, h); g.rotateX(-Math.PI / 2); g.translate(x + w / 2, 0, y + h / 2);
@@ -403,8 +406,8 @@ export class Renderer {
     if (q.card >= 0) this.onCard?.(q.x1, q.y1, CARDS[q.card], '#' + c.toString(16).padStart(6, '0'));
   }
   // Рисуем землю: вытоптанная трава, тропинки, асфальт с заплатками, стоянки, плитка, лужи и мусор
-  paint(map, nz, R) {
-    const { N, grid, surf, roads, tracks, tram, rails, kind, sea, wood, water = [] } = map, paved = [...roads, ...(map.depots || []).map(d => d.drive)]; // дороги и съезды к автостанциям
+  paint(map, nz, R, field) {
+    const { N, grid, surf, tracks, tram, rails, kind, sea, wood, water = [] } = map, roads = [...map.roads, ...(map.depots || []).map(d => d.drive)];
     const snow = kind === 'winter';
     const S = Math.round(25.6 * N), K = S / N, cv = document.createElement('canvas'); cv.width = cv.height = S; const g = cv.getContext('2d');
     const sf = (x, y) => x < 0 || y < 0 || x >= N || y >= N ? -1 : surf[y * N + x];
@@ -431,39 +434,27 @@ export class Renderer {
     // поле стадиона: полосы скошенной травы
     cells(11, (x, y, X, Y) => { g.fillStyle = x >> 1 & 1 ? '#4f6a42' : '#58744a'; g.fillRect(X - .5, Y - .5, K + 1, K + 1); });
     cells(11, (x, y) => { for (let i = 0; i < 5; i++) blob(x + R(), y + R(), .06, i % 2 ? '#64804f' : '#4a603e'); });
-    for (const l of rails || []) { line(l, 2.6, '#6b645c'); line(l, 2.1, '#7d766c'); line(l, 1.7, '#4a3a2f', [.24, .36]); if (snow) line(l, 2.6, 'rgb(232 238 244 / .35)'); }
+    for (const l of rails || []) { line(l, 3, 'rgb(107 100 92 / .5)'); line(l, 2.3, '#6b645c'); if (snow) line(l, 3, 'rgb(232 238 244 / .5)'); }
     for (const [w, c] of snow ? [[1.1, 'rgb(244 248 252 / .55)'], [.75, '#eef4f8'], [-.1, '#33505c']] : [[.75, 'rgb(112 104 86 / .5)'], [.45, '#6b6355']]) for (const l of water) for (let i = 1; i < l.length; i++) for (const k of [0, .5]) { const [x, y, r] = l[i - 1], q = l[i]; blob(x + (q[0] - x) * k, y + (q[1] - y) * k, r + (q[2] - r) * k + w, c); } // сырая земля вдоль берега, зимой снег и тёмное дно
     const ring = tram && [...tram.pts, ...tram.pts.slice(0, 2)];
-    if (ring) { line(ring, 2.3, 'rgb(92 84 76 / .7)'); line(ring, 1.8, '#6e675f'); line(ring, 1.35, '#4a3c32', [.2, .3]); } // насыпь и шпалы
+    if (ring) { line(ring, 2.7, 'rgb(92 84 76 / .45)'); line(ring, 2, '#665f57'); if (snow) line(ring, 2.7, 'rgb(232 238 244 / .4)'); } // земля под насыпью, щебень, шпалы и рельсы рисует roads.js
     // тротуар у жилых домов: бордюр, старый асфальт со швами и заплатками
     cells(WALK_SURF, (x, y, X, Y) => { g.fillStyle = '#a8a6a0'; g.fillRect(X - 3, Y - 3, K + 6, K + 6); });
     cells(WALK_SURF, (x, y, X, Y) => { g.fillStyle = grey(110 + nz(x / 2 + 5, y / 2) * 16 | 0); g.fillRect(X - .5, Y - .5, K + 1, K + 1); });
     cells(WALK_SURF, (x, y, X, Y) => { g.fillStyle = 'rgb(78 78 80 / .5)'; if (sf(x - 1, y) === WALK_SURF && x % 2) g.fillRect(X - .5, Y, 1, K); if (sf(x, y - 1) === WALK_SURF && y % 2) g.fillRect(X, Y - .5, K, 1); if (R() < .14) { g.fillStyle = 'rgb(84 85 88 / .7)'; g.fillRect(X + R() * K * .4, Y + R() * K * .4, K * (.3 + R() * .3), K * (.25 + R() * .3)); } });
-    // асфальт: сначала бордюры, потом полотно
+    // асфальт: сначала обочины, потом полотно; бордюры, разметку и зерно рисует roads.js
     const flat = [1, 5, 6];
     for (const s of flat) cells(s, (x, y, X, Y) => { g.fillStyle = '#9a9893'; g.fillRect(X - 3, Y - 3, K + 6, K + 6); });
-    for (const r of paved) line(r, 4.7, 'rgb(98 91 82 / .6)');
-    for (const r of paved) line(r, 4.2, '#94928d');
-    for (const s of flat) cells(s, (x, y, X, Y) => { g.fillStyle = grey(84 + nz(x / 2, y / 2) * 12 | 0); g.fillRect(X - .5, Y - .5, K + 1, K + 1); });
-    for (const r of paved) line(r, 3.8, '#5a5b5f');
+    for (const r of roads) line(r, 4.7, 'rgb(98 91 82 / .6)');
+    for (const s of flat) cells(s, (x, y, X, Y) => { g.fillStyle = grey(88); g.fillRect(X - .5, Y - .5, K + 1, K + 1); });
+    for (const r of roads) line(r, 4, '#5a5b5f');
+    for (const [a, b] of map.crosses || []) for (let y = b - 5; y < b + 5; y += .06) for (let x = a - 5; x < a + 5; x += .06) if (field.edge(x, y) < .1) { g.fillStyle = '#5a5b5f'; g.fillRect(x * K, y * K, 2.5, 2.5); } // скруглённые углы
     const onRoad = (x, y) => sf(x | 0, y | 0) === 9;
-    for (const r of roads) for (const [x, y] of r) { // пятна, заплатки, трещины
+    for (const r of roads) for (const [x, y] of r) { // пятна и заплатки
       const px = x + (R() - .5) * 2.8, py = y + (R() - .5) * 2.8; if (!onRoad(px, py)) continue;
       const q = R();
       if (q < .3) { g.globalAlpha = .22; blob(px, py, .3 + R() * .5, R() < .5 ? '#6d6e71' : '#48494d'); g.globalAlpha = 1; }
       else if (q < .38) { g.fillStyle = '#46474b'; g.save(); g.translate(px * K, py * K); g.rotate(R() * .4); g.fillRect(-.45 * K, -.3 * K, (.6 + R() * .6) * K, (.4 + R() * .4) * K); g.restore(); }
-      else if (q < .5) { g.strokeStyle = '#3f4044'; g.lineWidth = 1.5; g.beginPath(); let a = px * K, b = py * K; g.moveTo(a, b); for (let i = 0; i < 5; i++) g.lineTo(a += (R() - .5) * 22, b += (R() - .5) * 22); g.stroke(); }
-    }
-    for (const r of roads) line(r, .11, 'rgb(190 188 178 / .75)', [.9, .8]);
-    // перекрёстки: ровный асфальт посередине, зебры и стоп-линии
-    for (const c of map.crosses || []) {
-      blob(...c, 1.88, '#5a5b5f');
-      for (const a of armsOf(roads, c)) {
-        g.save(); g.translate(c[0] * K, c[1] * K); g.rotate(Math.atan2(a.y, a.x)); // теперь x — вдоль улицы от перекрёстка
-        g.fillStyle = '#5a5b5f'; g.fillRect((BOX - 1.2) * K, -1.8 * K, 2.6 * K, 3.6 * K); g.fillStyle = 'rgb(214 212 204 / .85)';
-        for (let w = -1.72; w < 1.6; w += .52) g.fillRect((BOX + .1) * K, w * K, .95 * K, .27 * K);
-        g.fillRect((STOP - .07) * K, -1.8 * K, .16 * K, 1.75 * K); g.restore();
-      }
     }
     cells(5, (x, y, X, Y) => { g.fillStyle = '#b5b3aa'; g.fillRect(X - 1, Y, 2, K); });
     cells(6, (x, y, X, Y) => { g.fillStyle = '#b5b3aa'; g.fillRect(X, Y - 1, K, 2); });
@@ -484,11 +475,6 @@ export class Renderer {
       for (const [a, b, r] of l) blob(a, b, r, snow ? '#a9bccb' : '#666e74');
       for (const [a, b, r] of l) blob(a - r * .1, b - r * .15, r * .55, snow ? '#c4d4e0' : '#79828a');
     }
-    for (const l of rails || []) for (const s of [-.5, .5]) { const h = l[0][1] === l[1][1], q = l.map(([x, y]) => h ? [x, y + s] : [x + s, y]); line(q, .17, '#2e2b2a'); line(q, .08, '#b9bcc0'); }
-    if (ring) for (const s of [-.42, .42]) { // рельсы поверх всего, и на переездах тоже
-      const l = ring.slice(0, -1).map(([x, y], i) => { const dx = ring[i + 1][0] - x, dy = ring[i + 1][1] - y, L = Math.hypot(dx, dy) || 1; return [x - dy / L * s, y + dx / L * s]; });
-      line(l, .16, '#2e2b2a'); line(l, .08, '#b9bcc0');
-    }
     for (const r of roads) for (let i = 20; i < r.length; i += 46) { const [x, y] = r[i]; blob(x + .9, y + .3, .3, '#3c3d40'); blob(x + .9, y + .3, .22, '#55565a'); }
     for (let i = 0; i < .375 * N * N; i++) {
       const x = 2 + R() * (N - 4), y = 2 + R() * (N - 4); g.save(); g.translate(x * K, y * K); g.rotate(R() * 6);
@@ -507,8 +493,8 @@ export class Renderer {
     if (wood) paintWood(g, wood, N, K, X, W, nz, kind === 'winter');
     // дороги и рельсы продолжаются за воротами
     g.lineCap = 'butt';
-    for (const [a, b] of rails || []) { const h = a[1] === b[1]; g.fillStyle = '#7d766c'; if (h) g.fillRect(0, (a[1] + X - 1.1) * K, S, 2.2 * K); else g.fillRect((a[0] + X - 1.1) * K, 0, 2.2 * K, S); g.fillStyle = '#2e2b2a'; for (const s of [-.5, .5]) if (h) g.fillRect(0, (a[1] + X + s) * K - 1, S, 2); else g.fillRect((a[0] + X + s) * K - 1, 0, 2, S); }
-    for (const [w, c] of [[4.7, 'rgb(98 91 82 / .6)'], [4.2, '#94928d'], [3.8, '#5a5b5f']]) for (const r of roads) for (const [p, q] of [[r[0], r[3]], [r.at(-1), r.at(-4)]]) {
+    for (const [a, b] of rails || []) { const h = a[1] === b[1]; g.fillStyle = '#6b645c'; if (h) g.fillRect(0, (a[1] + X - 1.1) * K, S, 2.2 * K); else g.fillRect((a[0] + X - 1.1) * K, 0, 2.2 * K, S); }
+    for (const [w, c] of [[4.7, 'rgb(98 91 82 / .6)'], [4, '#5a5b5f']]) for (const r of roads) for (const [p, q] of [[r[0], r[3]], [r.at(-1), r.at(-4)]]) {
       if (Math.min(p[0], p[1], N - p[0], N - p[1]) > 0) continue; // этот конец внутри посёлка
       const L = Math.hypot(p[0] - q[0], p[1] - q[1]) || 1, dx = (p[0] - q[0]) / L, dy = (p[1] - q[1]) / L;
       g.strokeStyle = c; g.lineWidth = w * K; g.beginPath(); g.moveTo((q[0] - dx * 4 + X) * K, (q[1] - dy * 4 + X) * K); g.lineTo((p[0] + dx * X + X) * K, (p[1] + dy * X + X) * K); g.stroke();
