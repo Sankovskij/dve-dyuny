@@ -1,5 +1,5 @@
 // Симуляция. Работает только у создателя сессии; все игроки видят её через снимки.
-import { DEF, TI, TYPES, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, START_CREW, CARRY, INCOME, AGGRO, RUSH, SPLASH, BONUS, STEAL, REST, SIGHT, FACTIONS, FX, LOCAL, NONE, NPC, SWAT, GUARD, TALK, WORDS, TRAM, buildable, canPlace, solid } from './defs.js';
+import { DEF, TI, TYPES, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, START_CREW, CARRY, INCOME, AGGRO, RUSH, SPLASH, BONUS, STEAL, ROB, STORM, REST, SIGHT, FACTIONS, FX, LOCAL, NONE, NPC, SWAT, GUARD, TALK, WORDS, TRAM, buildable, canPlace, solid } from './defs.js';
 import { Driver, Pather } from './path.js';
 import { look } from './fog.js';
 
@@ -202,13 +202,15 @@ export class Sim {
         break;
       }
       case 'train': {
-        const b = own(c.t);
-        if (b?.kind !== 'building' || b.prog < 1 || !DEF[b.type].trains.includes(c.u)) break;
-        if (b.q.length >= QUEUE_MAX) { this.say(o, 'Очередь заполнена'); break; }
+        // t — одно здание, ts — несколько выделенных: по одному бойцу в каждое, а если денег на всех не хватает, то туда, где очередь короче
+        const bs = [...new Set(Array.isArray(c.ts) ? c.ts.slice(0, BUILDING_CAP) : [c.t])].map(own).filter(b => b?.kind === 'building' && b.prog >= 1 && DEF[b.type].trains.includes(c.u));
+        if (!bs.length) break;
+        const open = bs.filter(b => b.q.length < QUEUE_MAX).sort((a, b) => a.q.length - b.q.length || b.tp - a.tp);
+        if (!open.length) { this.say(o, 'Очередь заполнена'); break; }
         let n = this.count('unit', o); for (const e of this.all('building')) if (e.o === o) n += e.q.length;
         if (n >= UNIT_CAP) { this.say(o, `Больше ${UNIT_CAP} бойцов и рабочих нельзя`); break; }
         if (this.food[o] < DEF[c.u].cost) { this.say(o, poor); break; }
-        this.food[o] -= DEF[c.u].cost; b.q.push(c.u);
+        for (const b of open) if (n < UNIT_CAP && this.food[o] >= DEF[c.u].cost) { n++; this.food[o] -= DEF[c.u].cost; b.q.push(c.u); }
         break;
       }
       case 'cancel': {
@@ -529,6 +531,34 @@ export class Sim {
     if (!u.path || now % 10 === u.id % 10) this.goPoint(u, t.x, t.y);
     this.walk(u); return true;
   }
+  // --- жених и невеста ---
+  // Ударили человека игрока — заодно отняли деньги со склада. Отдых общий на двоих
+  rob(u, t) {
+    if (u.o !== LOCAL || u.charmed || t.o >= NONE || t.ghost || u.post?.robbed > this.tick) return;
+    const n = Math.min(ROB.take, this.food[t.o]); if (!n) return;
+    this.food[t.o] -= n; u.loot = (u.loot || 0) + n; if (u.post) u.post.robbed = this.tick + ROB.rest / DT;
+    this.fx.push([this.tick, 'z', +t.x.toFixed(1), +t.y.toFixed(1), t.o, -n]);
+    this.say(t.o, u.type === 'bride' ? `Невеста отняла у вас ${n}. Побейте её, и всё вернётся` : `Жених отнял у вас ${n}. Побейте его, и всё вернётся`, t.x, t.y);
+  }
+  // --- огненный дождь попа ---
+  // Пока он жив и не оглушён, камни падают туда, где гуще всего стояли враги. Место каждого камня видно заранее (событие k)
+  stepStorm(u) {
+    const q = u.storm, now = this.tick, foes = (x, y, r) => [...this.all('unit')].filter(e => e.o < NONE && Math.hypot(e.x - x, e.y - y) < r);
+    if (q) {
+      if (now < q.at) return;
+      const v = q.n % 3 && any(foes(q.x, q.y, STORM.r)), a = Math.random() * 6.283, r = v ? Math.random() * .6 : Math.sqrt(Math.random()) * STORM.r; // два из трёх метят в людей, третий куда попало
+      const x = (v || q).x + Math.cos(a) * r, y = (v || q).y + Math.sin(a) * r, n = STORM.fall / DT;
+      this.shots.push({ at: now + n, x, y, u, sky: true }); this.fx.push([now, 'k', +x.toFixed(1), +y.toFixed(1), n]);
+      q.at = now + STORM.gap / DT; if (!--q.n) u.storm = null;
+      return;
+    }
+    const t = u.ord?.k === 'attack' && this.ents.get(u.ord.t);
+    if (!t) { u.cast = Math.max(u.cast || 0, now + STORM.first / DT); return; }
+    if (now < (u.cast ??= now + STORM.first / DT) || this.gap(u, t) > STORM.range) return;
+    let c = t, best = 0; for (const e of foes(u.x, u.y, STORM.range)) { const n = foes(e.x, e.y, STORM.r).length; if (n > best) { best = n; c = e; } }
+    u.storm = { x: c.x, y: c.y, n: STORM.n, at: now + 6 }; u.cast = now + STORM.every / DT;
+    u.next = Math.max(u.next, now + 20); u.seq = (u.seq + 1) % 100; this.face(u, c.x, c.y); this.speak(u, any(TALK.priest.storm)); u.shout = now + 60;
+  }
   // Куда бежать: из восьми сторон та, что дальше всего уводит от обидчика
   fleeSpot(u, by) {
     let best = null, bd = -1;
@@ -632,6 +662,7 @@ export class Sim {
     if (u.limp) { this.stepLimp(u); return true; }
     this.chat(u);
     if (d.thief && this.stepThief(u)) return true;
+    if (u.type === 'priest') this.stepStorm(u);
     if (p.call && now >= p.call.end) { p.call = null; for (const m of p.us) if (m.ord?.k === 'move') { m.ord = null; m.path = null; } }
     if (u.ord?.k === 'attack') {
       const t = this.ents.get(u.ord.t);
@@ -849,6 +880,7 @@ export class Sim {
   strike(u, t) {
     this.fx.push([this.tick, 'h', +(t.s ? u.x + Math.cos(u.a) * .7 : t.x).toFixed(1), +(t.s ? u.y + Math.sin(u.a) * .7 : t.y).toFixed(1)]);
     if (u.type === 'goth_melee' && !u.ghost && ++u.hits % 4 === 0 && !t.s) t.stun = this.tick + 16;
+    if (DEF[u.type].robs) this.rob(u, t);
     this.hurt(t, this.power(u), u);
   }
   shoot(u, t) {
@@ -871,6 +903,7 @@ export class Sim {
     this.fx.push([this.tick, 'm', +x.toFixed(1), +y.toFixed(1)]);
   }
   land(p) {
+    if (p.sky) { for (const e of [...this.all('unit')]) if (e.o < NONE && Math.hypot(e.x - p.x, e.y - p.y) < STORM.splash) this.hurt(e, STORM.dmg, p.u); return; }
     const t = this.ents.get(p.t);
     if (p.ghost) return;
     if (p.card === 0) { // Башня: урон всем вокруг

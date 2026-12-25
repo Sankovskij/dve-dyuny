@@ -178,8 +178,16 @@ class Game {
   select(l) { if (l.length && l[0].o === this.me && (l.length !== this.sel.length || l.some((e, i) => e.id !== this.sel[i].id))) this.snd.picked(l); this.sel = l; this.place = null; this.aim = false; }
   foe(t) { return !!t && t.o !== this.me && t.o !== NONE; } // соперник или местные
   own(kind) { return this.sel.filter(e => e.o === this.me && (!kind || e.kind === kind)); }
+  // Щелчок рядом со свалкой или по своему человеку на ней — это щелчок по свалке: иначе рабочие просто встают рядом
+  nearDump(x, y) {
+    if (this.view.list.some(e => e.kind === 'bonus' && Math.hypot(e.x - x, e.y - y) < 1.3)) return null; // дошик у свалки важнее
+    let best = null, bd = 1.3;
+    for (const e of this.view.list) if (e.type === 'dump') { const d = Math.hypot(Math.max(e.x - x, x - e.x - e.s, 0), Math.max(e.y - y, y - e.y - e.s, 0)); if (d < bd) { bd = d; best = e; } }
+    return best;
+  }
   orderAt(x, y, t) {
     const us = this.own('unit'), ids = us.map(e => e.id), b = this.own('building').filter(e => DEF[e.type].trains.length);
+    if ((!t || t.kind === 'unit' && t.o === this.me) && (us.length ? us.some(e => e.role === 'worker') : b.length)) t = this.nearDump(x, y) || t;
     if (us.length) {
       const ws = us.some(e => e.role === 'worker');
       if (ws && t?.s && (t.o === this.me || t.type === 'dump')) this.r.flash(t.id, t.kind === 'building' && t.prog < 100 ? 0x5ff0ff : 0xffe27a);
