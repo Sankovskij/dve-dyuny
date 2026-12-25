@@ -91,7 +91,7 @@ const BODY = `{
     float ash = 1.0 + (t.r - .5) * .75 + (big.b - .5) * .5 - rut * .1;
     ash *= 1.0 - .55 * smoothstep(.25, .7, t.a) * smoothstep(.46, .6, big.b);
     col = mix(col, col * ash, firm * bare);
-    col = mix(col, vec3(.17, .15, .125), road * bare * smoothstep(-.55, 0.0, a.x) * (.25 + t.b * .5));
+    col = mix(col, vec3(.17, .15, .125), road * bare * (1.0 - step(.5, a.w)) * smoothstep(-.55, 0.0, a.x) * (.25 + t.b * .5));
     float way = 1.0 - band(a.z, roadGauge + .3, e); // у рельсов нет ни разметки, ни бордюра
     // разметка: осевая, зебра, стоп-линия; краска местами стёрта
     float mid = band(abs(a.y), .06, e) * band(abs(fract(b.x / 1.8) - .5) * 1.8, .5, e) * step(${f1(STOP + .3)}, b.z);
@@ -103,7 +103,7 @@ const BODY = `{
     float curb = band(abs(a.x - .08), .085, e) * way * (1.0 - step(.5, a.w)), seam = band(abs(fract(b.x) - .5), .02, e) * band(e, .06, .02);
     vec3 stone = vec3(.33, .325, .31) * (.72 + t.r * .3 + big.b * .3) * (1.0 - seam * .6);
     stone = mix(stone, vec3(.8, .85, .9), roadSnow * smoothstep(.4, .62, t.b));
-    col = mix(col, col * .55, band(abs(a.x + .04), .05, e + .02) * way * road * .8);
+    col = mix(col, col * .55, band(abs(a.x + .04), .05, e + .02) * way * road * (1.0 - step(.5, a.w)) * .8);
     col = mix(col, stone, curb);
     // насыпь: щебень с рваным краем, между рельсами темнее от мазута
     float w = roadGauge + .55 + (t.b - .5) * .5 + (t.g - .5) * .25, soft = 1.0 - firm;

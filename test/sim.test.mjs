@@ -703,15 +703,17 @@ if (part('ice')) {
     const { s, x, y } = pond(4, 4, true), v = [...s.all('unit')][0], q = s.dispatch({ by: v }); q.k = 'fight'; q.car.x = x; q.car.y = y + 1.5; s.breakIce(s.ice[0], 0, []); assert(q.wreck && !s.ents.has(q.car.id)); run(s, 100); assert(!s.squads.length); }
   assert(rivers > 30 && rivers < 95, `речка подо льдом бывает не всегда: ${rivers} из 125`);
   { // речка: хватает числа людей, драка не нужна; проламывается один кусок, соседние держат
-    let seed = 1; while (!genMap(seed, 80, 'winter').water.length) seed++;
+    // нужна карта, где середина речки разрезана на куски, которые касаются друг друга: бывает, что куски разделяет мост
+    const mid = s => s.ice.findIndex(q => q.hold && q.cells.length > 35 && Math.min(q.x, q.y, 80 - q.x, 80 - q.y) > 10), next = (s, i) => s.ice.findIndex((o, j) => j !== i && o.cells.some(c => [1, -1, 80, -80].some(d => s.ice[i].cells.includes(c + d))));
+    const fit = q => { const g = genMap(q, 80, 'winter'); if (!g.water.length) return false; const s = new Sim(g), i = mid(s); return i >= 0 && next(s, i) >= 0; }; let seed = 1; while (!fit(seed)) assert(++seed < 40);
     const m = { ...genMap(seed, 80, 'winter'), posts: [] }, list = iceList(m, FROST.len);
     const river = (n, hold) => {
-      const s = new Sim(m), i = s.ice.findIndex(q => q.hold && q.cells.length > 35 && Math.min(q.x, q.y, 80 - q.x, 80 - q.y) > 10), q = s.ice[i], l = []; assert(q.hold >= FROST.hold[0] && q.hold <= FROST.hold[1]); q.hold = hold;
+      const s = new Sim(m), i = mid(s), q = s.ice[i], l = []; assert(q.hold >= FROST.hold[0] && q.hold <= FROST.hold[1]); q.hold = hold;
       const near = [...q.cells].sort((a, b) => Math.hypot(a % 80 + .5 - q.x, (a / 80 | 0) + .5 - q.y) - Math.hypot(b % 80 + .5 - q.x, (b / 80 | 0) + .5 - q.y));
       for (let k = 0; k < n; k++) { const u = s.addUnit('gop_melee', k % 2, near[k] % 80 + .5, (near[k] / 80 | 0) + .5); u.hp = 1e6; u.stun = 1e9; l.push(u); } return { s, i, q, l };
     };
     { const { s, i, l } = river(9, 10); run(s, 10); assert(l.every(u => s.ents.has(u.id)) && s.snapshot().i[i] === 0, 'меньше запаса — держит'); }
-    { const { s, i, q, l } = river(12, 10), k = s.ice.findIndex((o, j) => j !== i && o.cells.some(c => q.cells.includes(c + 1) || q.cells.includes(c - 1) || q.cells.includes(c + 80) || q.cells.includes(c - 80))); assert(k >= 0);
+    { const { s, i, q, l } = river(12, 10), k = next(s, i);
       const c = s.ice[k].cells.find(c => !q.cells.includes(c)), dry = s.addUnit('goth_worker', 1, c % 80 + .5, (c / 80 | 0) + .5); dry.stun = 1e9; run(s, 2);
       assert(l.every(u => !s.ents.has(u.id)) && s.ents.has(dry.id), 'тонут только на своём куске'); const st = s.snapshot().i; assert(st[i] < 0 && st.every((v, j) => j === i || v === 0)); assert(/Утонули ваши люди: 6/.test(s.events.map(e => e[1]).join()));
       assert(q.cells.every(c => s.blocked[c])); run(s, ICE.back + 1); assert(q.cells.every(c => !s.blocked[c]) && q.hold >= FROST.hold[0] && s.snapshot().i[i] === 0, 'снова замёрз'); }
@@ -741,8 +743,8 @@ if (part('cars')) {
     for (let i = 0; i < 20 * 150; i++) {
       s.step(); s.fx.length = 0; sum += s.cars.list.length;
       for (const u of s.cars.list) {
-        if (u.hp <= 0) continue; born.add(u.id); cars++; const n = u.v < .1 ? (idle.get(u.id) || 0) + 1 : 0; idle.set(u.id, n); most = Math.max(most, n);
-        if (u.box && was.get(u.id) !== u.box) { was.set(u.id, u.box); if (!u.rash && signal(u.box.j, u.box.g, s.tick) % 3 === 0) ran++; }
+        if (u.hp <= 0) continue; born.add(u.id); cars++; const n = u.v < .1 && !s.cars.parked(u) ? (idle.get(u.id) || 0) + 1 : 0; idle.set(u.id, n); most = Math.max(most, n);
+        if (u.box && was.get(u.id) !== u.box) { was.set(u.id, u.box); if (!u.rash && !u.box.yard && signal(u.box.j, u.box.g, s.tick) % 3 === 0) ran++; }
         for (const v of s.cars.list) if (v.id > u.id && Math.hypot(u.x - v.x, u.y - v.y) < 1.05) over++;
       }
     }
@@ -760,6 +762,16 @@ if (part('cars')) {
   { const { s, u, at } = lone(true), v = s.addUnit('cop', LOCAL, ...at); v.stun = 1e9; live(s, u, 6, () => false); assert.equal(v.hp, DEF.cop.hp, 'местных лихач тоже бережёт'); }
   { const { s, u } = lone(false), v = s.addUnit('gop_melee', 0, ...s.path.nearestFree(u.x + 3, u.y + 3)); s.command(0, { c: 'attack', ids: [v.id], t: u.id }); s.step(); assert.equal(u.hp, DEF.zhiguli.hp); assert(!v.ord || v.ord.t !== u.id, 'машину не бьют'); } // и сама она никого не ждёт
   { let hold = 0; for (const n of [0, 1, 2, 3]) { const { s, u, at } = lone(false, 'zhiguli', n), a = Math.atan2(at[1] - u.y, at[0] - u.x), w = s.addUnit('gop_worker', 0, ...s.path.nearestFree(at[0] - Math.sin(a) * 4, at[1] + Math.cos(a) * 4)); w.ord = { k: 'gather' }; w.path = [[at[0] + Math.sin(a) * 4, at[1] - Math.cos(a) * 4]]; u.d += 3; s.cars.turn(u); for (let i = 0; i < 60; i++) { if (s.waitsCar(w)) hold++; s.cars.drive(u); if (w.path?.length) s.walk(w); } assert.equal(w.hp, DEF.gop_worker.hp); } assert(hold > 12, 'рабочий пропускает машину: ' + hold); }
+  { // автостанция: съезд до дороги, автобусы стоят на площадке, уезжают за край карты, приезжают новые
+    const l = []; for (let seed = 1; l.length < 6; seed++) { const m = genMap(seed * 13, [80, 90, 100][seed % 3], Object.keys(KINDS)[seed % 6]); assert.equal(m.depots.length > 0, m.props.some(p => p[0] === 'station')); if (m.depots.length) l.push(m); assert(seed < 60, 'автостанции бывают'); }
+    for (const m of l) {
+      const id = `автостанция, ${m.kind} ${m.N}, карта ${m.seed}`, s = new Game({ ...m, posts: [] }, ['gop', 'goth'], false, 0), seen = new Map(); assert.equal(m.depots.length, 2);
+      for (const d of m.depots) for (const [x, y] of d.drive) assert.equal(m.grid[(y | 0) * m.N + (x | 0)] % 3, 0, 'съезд свободен, ' + id);
+      run(s, .1); const first = s.cars.list.filter(u => u.depot >= 0).map(u => u.id); assert(first.length >= 2, 'автобусы уже стоят, ' + id);
+      for (let i = 0; i < 20 * 150; i++) { s.step(); s.fx.length = 0; for (const u of s.cars.list) if (u.r.halt) { if (!seen.has(u.id)) seen.set(u.id, false); if (!first.includes(u.id) && Math.abs(u.d - u.r.halt) < .2) seen.set(u.id, true); if (u.d > u.r.yard[0] && u.d < u.r.yard[1] && s.path.blocked) assert(!solid(m.grid[(u.y | 0) * m.N + (u.x | 0)]), 'автобус не едет сквозь стены, ' + id); } }
+      assert(first.every(i => !s.ents.has(i)), 'первые уехали, ' + id); assert([...seen.values()].some(Boolean), 'новые приехали и встали, ' + id);
+    }
+  }
   // бобик едет по вызову сквозь поток и доезжает
   for (const [m, id] of maps.slice(0, 40).filter((_, i) => i % 4 === 0)) { const s = new Game({ ...m, posts: [], tram: null, rails: [] }, ['gop', 'goth', 'alco', 'gop'], false, 0); run(s, 25); const by = s.addUnit('gop_worker', 0, ...s.path.nearestFree(m.N / 2, m.N / 2)); by.stun = 1e9; const q = s.dispatch({ by }); q.bold = false; assert(live(s, by, 40, () => q.k !== 'ride'), 'бобик доехал, ' + id); }
 }
