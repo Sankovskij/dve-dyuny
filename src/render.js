@@ -156,7 +156,16 @@ export class Renderer {
     const LEAF = { birch: [0x8b8c58, 0x7f8456, 0x978c56], poplar: [0x58654c, 0x626c50, 0x515e4a], apple: [0x6e7550, 0x7a7650, 0x656d4e], bush: [0x666c4e, 0x72704e] };
     const lamps = [], puffs = [], lights = []; this.cars = []; this.alarms = new Map(); let reds = 0;
     const TREE = { birch: 1, poplar: 1, apple: 1 }, bald = t => snow && TREE[t] ? R() < .5 ? 'bare' : 'fir' : t;
+    // Ограды стоят посередине клеток, поэтому на углах кусок делится на половинки, каждая тянется к своему соседу. link — есть ли в той стороне продолжение: хоть один из двух кусков должен смотреть вдоль
+    const FENCE = new Set(['fence', 'wall', 'railing2']), rail = new Map(props.filter(p => FENCE.has(p[0])).map(p => [p[2] * N + p[1], p]));
+    const link = (p, i, j) => { const q = rail.get((p[2] + j) * N + p[1] + i); return !!q && q[0] === p[0] && (p[5] % 2 === (j ? 1 : 0) || q[5] % 2 === (j ? 1 : 0)); };
+    const fences = p => {
+      const [t, x, y, , , rot] = p, X = x + .5, Y = y + .5, cl = COL[t] && pick(COL[t]), E = link(p, 1, 0), W = link(p, -1, 0), S = link(p, 0, 1), U = link(p, 0, -1), up = Math.PI / 2;
+      if (!(E || W) || !(S || U)) return put(t, X, Y, (E || W ? 0 : S || U ? 1 : rot % 2) * up, 1, cl);
+      if (E) put(t + 'R', X, Y, 0, 1, cl); if (W) put(t + 'L', X, Y, 0, 1, cl); if (U) put(t + 'R', X, Y, up, 1, cl); if (S) put(t + 'L', X, Y, up, 1, cl); put(t + 'P', X, Y, 0, 1, cl);
+    };
     for (let [t, x, y, w, h, rot] of props) {
+      if (FENCE.has(t)) { fences([t, x, y, w, h, rot]); continue; }
       const X = x + w / 2, Y = y + h / 2; t = bald(t); if (snow && t === 'flowerbed') t = 'elka';
       if (t === 'fir') { put(t, X, Y, R() * 6, .9 + R() * .5, pick(COL.fir)); continue; }
       // откуда идёт пар и дым: [x, высота, y, вид]

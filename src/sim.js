@@ -1,5 +1,5 @@
 // Симуляция. Работает только у создателя сессии; все игроки видят её через снимки.
-import { DEF, TI, TYPES, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, START_CREW, CARRY, INCOME, AGGRO, RUSH, SPLASH, BONUS, STEAL, ROB, STORM, REST, SIGHT, FACTIONS, FX, LOCAL, NONE, NPC, SWAT, GUARD, TALK, WORDS, TRAM, buildable, canPlace, solid } from './defs.js';
+import { DEF, TI, TYPES, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, START_CREW, CARRY, INCOME, AGGRO, RUSH, SPLASH, BONUS, STEAL, ROB, STORM, REST, SIGHT, FACTIONS, FX, LOCAL, NONE, NPC, SWAT, GUARD, MATES, TALK, WORDS, TRAM, buildable, canPlace, solid } from './defs.js';
 import { Driver, Pather } from './path.js';
 import { look } from './fog.js';
 
@@ -806,6 +806,11 @@ export class Sim {
   }
   // Кого трогает подмога: людей возле места драки, а рабочих — только если они сами дерутся
   wanted(u, t) { const q = u.squad; return !t.s && Math.hypot(t.x - q.x, t.y - q.y) < SWAT.scene && (t.role !== 'worker' || t.ord?.k === 'attack' || t.id === u.ord?.t); }
+  // Бьют своего — бойцы рядом, которые стоят без приказа, бьют обидчика, даже если он далеко или стреляет издалека. Кого игрок куда-то послал, тех не трогаем
+  rescue(t, by) {
+    if (t.cry > this.tick || by.kind !== 'unit' || by.type === 'ded' || !this.ents.has(by.id)) return; t.cry = this.tick + 5; // не чаще четырёх раз в секунду
+    for (const u of this.all('unit')) if (u !== t && u.o === t.o && u.role !== 'worker' && !u.ghost && !u.charmed && !u.ord && Math.hypot(u.x - t.x, u.y - t.y) < MATES && this.hostile(u, by)) { u.ord = { k: 'attack', t: by.id, auto: true, hx: u.x, hy: u.y }; u.path = null; }
+  }
   // --- рабочие защищают здание ---
   // Бьют здание — все рабочие рядом бросают дела и бьют обидчика, потом возвращаются к делу. Кому игрок уже после начала нападения приказал что-то сам, того не трогаем.
   defend(b, by) {
@@ -932,6 +937,7 @@ export class Sim {
       this.remove(t); return;
     }
     if (t.s && t.o < NONE && by.o !== t.o) this.defend(t, by);
+    if (!t.s && t.o < NONE && by.o !== t.o && !t.ghost) this.rescue(t, by);
     if (t.type === 'cop' && by.o < NONE) this.limp(t, by);
     if (t.post) return;
     if (!t.s && !t.ord && !t.charmed && this.hostile(t, by)) t.ord = { k: 'attack', t: by.id, auto: true, hx: t.x, hy: t.y };
