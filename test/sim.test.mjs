@@ -143,6 +143,19 @@ for (const f of FACS) for (const seed of [7, 8, 9]) {
   s.food[0] = 1e4; for (let i = 0; i < 9; i++) go([...ts, ...ts]); assert.deepEqual(len(), [QUEUE_MAX, QUEUE_MAX, QUEUE_MAX]); assert.equal(s.food[0], 1e4 - c * 6);
   s.food[1] = 1e4; s.command(1, { c: 'train', ts, u: 'gop_worker' }); s.command(1, { c: 'train', ts: [null, {}, 1e9], u: 'gop_worker' }); assert.equal(s.food[1], 1e4, 'чужими не командует');
 }
+// точка сбора на своём здании: рабочие сразу собирают или достраивают, бойцы встают вокруг стен
+for (const f of FACS) {
+  const s = new Sim(arena(), [f, f]), h = mine(s, 0, 'base')[0], put = (r, x, y, prog = 1) => { const b = s.addPlace(`${f}_${r}`, 0, x, y); b.prog = prog; return b; };
+  const e = put('eco', 38, 38), a = put('army', 46, 38), rally = (b, t) => s.command(0, { c: 'rally', t: b.id, x: t.cx, y: t.cy, f: t.id }), hireAt = (b, r) => { b.q.push(`${f}_${r}`); b.tp = 1e3; s.step(); return [...s.all('unit')].at(-1); };
+  rally(h, e); const w = [1, 2, 3, 4].map(() => hireAt(h, 'worker')); assert(w.every(u => u.ord?.k === 'gather' && u.ord.t === e.id), 'рабочие идут к ларьку'); const had = s.food[0]; run(s, 60); assert(s.food[0] > had + INCOME.give * 2, 'и носят из него');
+  rally(a, e); const us = Array.from({ length: 10 }, (_, i) => hireAt(a, i % 2 ? 'melee' : 'ranged')); run(s, 15);
+  for (const u of us) { const d = s.distPlace(u, e); assert(d > 0 && d < 3, 'стоит у стен: ' + d); assert(!u.ord); }
+  assert(us.some(u => u.x < e.x) && us.some(u => u.x > e.x + 3) && us.some(u => u.y < e.y), 'вокруг, а не кучей');
+  assert(us.every(u => us.every(v => u === v || Math.hypot(u.x - v.x, u.y - v.y) > .7)), 'с промежутками');
+  const n = put('eco', 38, 48, 0); rally(h, n); const v = hireAt(h, 'worker'); assert.equal(v.ord?.k, 'build'); run(s, 30); assert(n.prog >= 1 && v.ord?.t === n.id && v.ord.k === 'gather', 'достроил и собирает');
+  s.remove(e); const late = hireAt(a, 'melee'); assert.equal(late.ord?.k, 'move', 'здания уже нет — идёт к флажку');
+  const foe = mine(s, 1, 'base')[0]; rally(h, foe); assert.equal(h.rally.f, 0, 'чужое здание — просто точка');
+}
 // рабочий без дела сам идёт за добычей; куда послали — там немного ждёт; без базы стоит молча; к дальним свалкам не ходит
 {
   const s = new Sim({ ...genMap(5), posts: [], tram: null }), home = mine(s, 0, 'base')[0], u = s.spawn('gop_worker', home), d0 = home.rally.f;

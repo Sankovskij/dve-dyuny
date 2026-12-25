@@ -185,6 +185,8 @@ class Game {
     for (const e of this.view.list) if (e.type === 'dump') { const d = Math.hypot(Math.max(e.x - x, x - e.x - e.s, 0), Math.max(e.y - y, y - e.y - e.s, 0)); if (d < bd) { bd = d; best = e; } }
     return best;
   }
+  // Своё здание под точкой или не дальше gap клеток от неё
+  ownPlace(x, y, gap) { return this.view.list.find(e => e.kind === 'building' && e.o === this.me && Math.hypot(Math.max(e.x - x, x - e.x - e.s, 0), Math.max(e.y - y, y - e.y - e.s, 0)) <= gap); }
   orderAt(x, y, t) {
     const us = this.own('unit'), ids = us.map(e => e.id), b = this.own('building').filter(e => DEF[e.type].trains.length);
     if ((!t || t.kind === 'unit' && t.o === this.me) && (us.length ? us.some(e => e.role === 'worker') : b.length)) t = this.nearDump(x, y) || t;
@@ -198,7 +200,9 @@ class Game {
       else if (t?.role === 'base' && t.o === this.me && us.some(e => e.carry)) { go('go'); this.send({ c: 'return', ids }); this.r.mark(t.x + 1.5, t.y + 1.5, 0xffe27a); }
       else { go('go'); this.send({ c: 'move', ids, x, y }); this.r.mark(x, y, 0x8dff7a); }
     } else if (b.length) { // точка сбора общая для всех выделенных зданий, где нанимают
-      for (const e of b) this.send({ c: 'rally', t: e.id, x, y, f: t?.id }); this.r.mark(x, y, 0xffd27a);
+      if (!t || t.kind === 'unit' && t.o === this.me) t = this.ownPlace(x, y, t ? 1 : 0) || t; // по миникарте или по своему человеку у стены
+      const at = t?.type === 'dump' || t?.kind === 'building' && t.o === this.me; if (at) this.r.flash(t.id, 0xffd27a);
+      for (const e of b) this.send({ c: 'rally', t: e.id, x, y, f: t?.id }); if (at) this.r.mark(t.x + t.s / 2, t.y + t.s / 2, 0xffd27a); else this.r.mark(x, y, 0xffd27a);
     }
   }
   poor(type) { return this.view.food[this.me] < DEF[type].cost; }
