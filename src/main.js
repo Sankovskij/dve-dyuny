@@ -201,8 +201,10 @@ class Game {
       for (const e of b) this.send({ c: 'rally', t: e.id, x, y, f: t?.id }); this.r.mark(x, y, 0xffd27a);
     }
   }
+  poor(type) { return this.view.food[this.me] < DEF[type].cost; }
+  sayPoor() { this.notice(`Не хватает ${FACTIONS[this.facs[this.me]].need}`); }
   startPlace(type) {
-    if (this.view.food[this.me] < DEF[type].cost) return this.notice(`Не хватает ${FACTIONS[this.facs[this.me]].need}`);
+    if (this.poor(type)) return this.sayPoor();
     this.aim = false; this.place = { type };
   }
   startAttack() { this.place = null; this.aim = true; }
@@ -261,6 +263,7 @@ class Game {
       if (this.place) {
         const p = this.placeSpot(); if (!p) return;
         if (!p.ok) return this.notice('Здесь строить нельзя');
+        if (this.poor(this.place.type)) return this.sayPoor(); // с Shift ставят подряд, деньги могли кончиться
         const ids = this.own('unit').filter(u => u.role === 'worker').map(u => u.id);
         this.snd.order('build', this.own('unit').filter(u => u.role === 'worker')); this.send({ c: 'build', ids, b: this.place.type, x: p.x, y: p.y });
         if (!e.shiftKey) this.place = null;
@@ -344,7 +347,7 @@ class Game {
     for (const t in r.ghost) r.ghost[t].visible = false;
     if (this.place) {
       if (!this.own('unit').some(u => u.role === 'worker')) this.place = null;
-      else { const p = this.placeSpot(); if (p) { const g = r.ghost[this.place.type], c = p.ok ? 0x8dff7a : 0xff5a4a; g.visible = true; g.position.set(p.x + p.s / 2, 0, p.y + p.s / 2); r.ghostMat.color.set(c); g.userData.plate.material.color.set(c); } }
+      else { const p = this.placeSpot(); if (p) { const g = r.ghost[this.place.type], c = p.ok && !this.poor(this.place.type) ? 0x8dff7a : 0xff5a4a; g.visible = true; g.position.set(p.x + p.s / 2, 0, p.y + p.s / 2); r.ghostMat.color.set(c); g.userData.plate.material.color.set(c); } }
     }
     r.rallyAt(this.own('building').filter(e => e.rally).map(e => e.rally));
     r.live = this.view.ents; r.tramAt = this.view.tram;
