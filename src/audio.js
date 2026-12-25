@@ -23,7 +23,8 @@ export class Sound {
     this.set = { sfx: .8, music: .6 };
     try { const s = JSON.parse(localStorage.sound); for (const k of ['sfx', 'music']) if (s[k] >= 0 && s[k] <= 1) this.set[k] = s[k]; } catch {}
     this.bytes = {}; this.bufs = new Map(); this.last = {}; this.at = {}; this.live = new Set(); this.loops = {}; this.queue = []; this.seen = null; this.where = 'menu'; this.fac = null; this.music = new Music(this);
-    const go = () => this.unlock(); for (const e of ['pointerdown', 'keydown']) addEventListener(e, go, { capture: true });
+    const go = () => this.unlock(); // касание браузер засчитывает, только когда палец отпустили
+    for (const e of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(e, go, { capture: true });
   }
   get empty() { return !Object.keys(SOUNDS.list).length && !SOUNDS.music.play.length && !SOUNDS.music.menu.length; }
   // Браузер разрешает звук только после первого щелчка или клавиши
@@ -176,7 +177,13 @@ export class Sound {
 // Музыка: песни в случайном порядке без повторов. Следующую начинаем качать, только когда нынешняя подходит к концу
 class Music {
   // Песню меню качаем сразу, не дожидаясь щелчка: щёлкнули — она уже готова
-  constructor(s) { this.s = s; this.bag = []; if (s.set.music && s.where === 'menu' && this.list().length) this.next = this.make(this.take()); }
+  constructor(s) { this.s = s; this.bag = []; if (s.set.music && s.where === 'menu' && this.list().length) this.hello(); }
+  // Пробуем заиграть сразу, без щелчка: браузер разрешает это сайтам, где человек уже слушал звук. Не разрешил — ждём первого щелчка, касания или клавиши
+  hello() {
+    const a = this.next = this.make(this.take()); a.volume = this.s.set.music ** 2 * MUSIC;
+    const go = () => a.play().then(() => { if (this.next !== a || this.el) return; this.ready = true; this.start(); }).catch(() => {});
+    if (document.hidden) document.addEventListener('visibilitychange', () => { if (this.next === a) go(); }, { once: true }); else go();
+  }
   list() { const m = SOUNDS.music, a = this.s.where === 'menu' ? m.menu : m.play; return a.length ? a : m.play; }
   // Включить, если пора: после первого щелчка, раньше браузер не разрешает
   kick() {
