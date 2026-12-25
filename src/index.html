@@ -77,6 +77,7 @@ h1{font-size:clamp(52px,6.6vw,80px);line-height:.88;margin:0 0 14px;font-weight:
 .word b::before{margin:-2px 0 0 -10px;border-width:17px 14px 0 4px;border-top-color:#1c1416}.word b::after{margin:-4px 0 0 -6px;border-width:12px 9px 0 3px;border-top-color:#fff}
 .bar{width:64px;height:9px;background:#240e10;border-radius:3px;padding:2px}.bar i{display:block;height:5px;background:var(--hot);border-radius:2px}.bar.train i{background:var(--glow)}
 #box{position:fixed;border:2px solid #8dff7a;background:#8dff7a22;pointer-events:none}
+#errbox{position:fixed;z-index:7;top:14px;left:50%;transform:translateX(-50%);width:min(620px,94vw);max-height:80vh;overflow:auto;background:var(--bg);border:2px solid #ff5a4a;border-radius:10px;padding:16px 20px;display:grid;gap:10px;font-size:16px;pointer-events:auto}#errbox h2,#errbox p{margin:0}#errbox pre{margin:0;max-height:32vh;overflow:auto;background:#240e10;border-radius:6px;padding:10px;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}#errbox .btn{font-size:17px;padding:9px 16px}
 .modal{position:fixed;inset:0;z-index:6;display:grid;place-items:center;background:#240e10b0;padding:20px;pointer-events:auto}
 .modal>div{background:var(--bg);border-radius:10px;padding:24px 28px;max-width:560px;display:grid;gap:16px;font-size:18px}.modal h2{margin:0;font-size:28px}.row{display:flex;gap:12px;flex-wrap:wrap}
 dl{display:grid;grid-template-columns:auto 1fr;gap:7px 18px;margin:0}dt{font-weight:700;color:var(--hot)}dd{margin:0}
@@ -165,6 +166,13 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:7px 18px;margin:0}dt{font-wei
 <div id="quitbox" class="modal" hidden><div><h2>Выйти из игры?</h2><p id="quittext" hidden></p><div class="row"><button class="btn" id="stay">Остаться</button><button class="btn alt" id="leave">Выйти</button></div></div></div>
 
 <div id="giveupbox" class="modal" hidden><div><h2>Сдаться?</h2><p id="giveuptext"></p><div class="row"><button class="btn" id="keep">Играть дальше</button><button class="btn alt" id="surrender">Сдаться</button></div></div></div>
+
+<div id="errbox" role="alert" hidden>
+  <h2>В игре ошибка</h2>
+  <p>Скопируйте текст и пришлите тому, кто чинит игру. Играть можно дальше, если игра не застряла.</p>
+  <pre id="errtext"></pre>
+  <div class="row"><button class="btn" id="errcopy">Скопировать</button><button class="btn alt" id="errclose">Закрыть</button></div>
+</div>
 
 <div id="lobby"><div>
   <h1>Мой район</h1>

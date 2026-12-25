@@ -329,9 +329,9 @@ for (const k of ['builder', 'cop']) {
   s.remove(v); run(s, 3); assert(s.ents.has(g.post.us[0].id), 'ушёл — появилась');
 }
 }
-// бар: пьяный сам не лезет; ударили — из двери выходят четверо друзей, потом уходят обратно; перебили всех — бар долго пуст
+// бар (не у самой базы: там местные отстают от людей игрока): пьяный сам не лезет; ударили — из двери выходят четверо друзей, потом уходят обратно; перебили всех — бар долго пуст
 if (part('local')) {
-  const maps = []; for (let seed = 1; maps.length < 10; seed++) { const m = genMap(seed); if (m.posts.some(p => p.door)) maps.push({ ...m, posts: m.posts.filter(p => p.door), tram: null }); }
+  const maps = []; for (let seed = 1; maps.length < 10; seed++) { const m = genMap(seed); if (m.posts.some(p => p.door) && m.posts.every(p => !p.door || m.starts.every(([x, y]) => Math.hypot(x - p.door[0], y - p.door[1]) > NPC.home + 4))) maps.push({ ...m, posts: m.posts.filter(p => p.door), tram: null }); }
   // вокруг бара можно пройти: по три свободные клетки со всех сторон, не считая его же ящиков и катушек
   let bars = 0; for (const [N, n] of [[80, 2], [100, 2], [110, 4]]) for (const kind in KINDS) for (let seed = 1; seed <= 12; seed++) {
     const m = genMap(seed, N, kind, n), own = new Set(m.props.filter(p => p[0] === 'crates' || p[0] === 'spool').map(p => p[1] + ',' + p[2]));
@@ -453,13 +453,13 @@ for (let seed = 1, n = 0; n < 6; seed++) {
   const s = new Sim({ ...m, posts: [p], tram: null }), u = [...s.all('unit')][0], v = s.addUnit('gop_melee', 0, ...s.path.nearestFree(u.x + .8, u.y)); v.stun = 1e9;
   s.hurt(u, 5, v); const d0 = Math.hypot(u.x - v.x, u.y - v.y); run(s, 3); assert(Math.hypot(u.x - v.x, u.y - v.y) > d0 + 3, 'убежала, карта ' + seed); s.remove(v); run(s, 40); assert(!u.flee && s.inArea(p, u, DEF.gadalka.leash), 'вернулась');
 }
-// строителя и бабку перестали бить или ушли — возвращаются к себе
+// строителя и бабку перестали бить или ушли — возвращаются к себе. Обидчик стоит на месте: иначе его заталкивают на участок, и бьют уже за это
 for (const k of ['builder', 'granny']) for (const leave of [false, true]) {
   const s = new Sim(clean(80, m => m.posts.some(p => p.k === k))); for (const u of [...s.all('unit')]) if (u.type !== k) s.ents.delete(u.id); s.patrols = [];
   const u = [...s.all('unit')][0], p = u.post, l = DEF[k].leash, q = [...Array(400)].map((_, i) => [u.x + Math.cos(i) * i / 30, u.y + Math.sin(i) * i / 30]).find(q => s.path.free(...q) && !s.within(u, { x: q[0], y: q[1] }) && s.within(u, { x: q[0], y: q[1] }, true)); 
   const v = s.addUnit('gop_ranged', 0, ...(q || s.path.nearestFree(u.x + 1, u.y))); v.hp = 1e6; v.stun = 1e9; s.hurt(u, 1, v); assert.equal(u.ord?.t, v.id, k + ' отвечает');
   if (leave) [v.x, v.y] = s.path.nearestFree(...s.map.starts[0].map(c => c + 4)); else if (!q) continue;
-  run(s, NPC.cool + 1.5); assert(u.ord?.k !== 'attack', k + ' простил'); run(s, 20); assert(s.inArea(p, u, l + .5), k + ' вернулся');
+  for (let i = 0, x = v.x, y = v.y; i < (NPC.cool + 1.5) * 20; i++) { s.step(); [v.x, v.y] = [x, y]; } assert(u.ord?.k !== 'attack', k + ' простил'); run(s, 20); assert(s.inArea(p, u, l + .5), k + ' вернулся');
 }
 // на занятое место новые не приходят, пока здание стоит
 {
