@@ -1,6 +1,7 @@
 // Все модели собираются из простых фигур прямо в коде, без внешних файлов.
 import * as THREE from 'three';
 import { box, cyl, ball, dome, cone, ring, H, seq, B, SKIN, PALE, RUDDY, BLACK, WHITE, RED, GOLD, CONC, CONC2, RUST, WOOD, STEEL, tyre, gable, star, foliage, win, bottle } from './shapes.js';
+import { BEACH_MODELS } from './beach.js';
 import { MODELS1, SIGNS1 } from './sights1.js';
 import { MODELS2, SIGNS2 } from './sights2.js';
 import { BOARDS3, MODELS3, SIGNS3 } from './sights3.js';
@@ -575,7 +576,7 @@ Object.assign(PROPS, {
   fir: () => [{ g: cyl(.07, .1, .5, 6), p: [0, .25, 0], c: 0x5a4434 }, ...[[.62, .85, .75], [.5, .8, 1.25], [.36, .75, 1.75], [.2, .5, 2.2]].map(([r, h, y]) => ({ g: cone(r, h, 8), p: [0, y, 0], c: 0, team: 1 }))],
   elka: () => [{ g: cyl(.95, 1.0, .2, 10), p: [0, .1, 0], c: 0x8f8d88 }, { g: cyl(.1, .14, .6, 6), p: [0, .4, 0], c: 0x5a4434 }, ...[[.95, 1.2, 1.1], [.78, 1.1, 1.8], [.58, 1.0, 2.45], [.34, .8, 3.05]].map(([r, h, y]) => ({ g: cone(r, h, 10), p: [0, y, 0], c: 0x2f5a3c })), ...seq(26, i => { const y = .75 + i * .1, r = .9 - i * .031; return { g: ball(.065, 0), p: [Math.cos(i * 2.4) * r, y, Math.sin(i * 2.4) * r], c: [0xff4a3a, 0xffd23a, 0x4aa8ff, 0x6fe06a][i % 4], glow: 1, f: 40 + i % 8 }; }), ...star(.2, .07, 0xff3a2a, 1, [0, 3.6, 0], [0, 0, 0])],
 });
-Object.assign(PROPS, MODELS1, MODELS2, MODELS3, HOME_MODELS, GEO_MODELS);
+Object.assign(PROPS, MODELS1, MODELS2, MODELS3, HOME_MODELS, GEO_MODELS, BEACH_MODELS);
 export const MODELS = Object.fromEntries(Object.entries({ ...UNITS, ...HOUSES, ...PROPS }).map(([k, f]) => [k, () => build(f())]));
 
 // Вывески: настоящий текст на картинке. [текст, фон, цвет, ширина, высота, x, y, z]

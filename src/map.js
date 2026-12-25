@@ -1,6 +1,7 @@
 // Генератор посёлка. Каждый seed даёт свою карту: дороги, дворы, свалки и углы игроков.
 // Карта симметрична поворотом на 180° вокруг центра, чтобы игроки были в равных условиях.
 // Втроём и вчетвером заняты и два других угла: вторая пара баз тоже зеркальна. Втроём один угол пустой.
+import { BEACH, coast, seaAxes, seaPlace } from './water.js';
 import { mirror, shoreK } from './shore.js';
 import { ICE, ICE_SURF, solid, sideOf, ALWAYS, BACK, BACK_EARLY, BACK_N, BIG, BIG_N, CHIZHIK, HOMES, DEF, DUMP, KINDS, MONU, MONU_N, NPC, ONLY, CHANCE, TRAM, SIZES } from './defs.js';
 
@@ -52,7 +53,8 @@ const near = (l, x, y) => { let b = 1e9; for (const p of l) b = Math.min(b, Math
 
 // Что возвращает genMap:
 //   grid   — проходимость клеток, см. defs.js
-//   surf   — покрытие, только для вида: 0 трава, 1 асфальт, 2 дорожка, 3 грядка, 4 песок, 5 и 6 стоянка (разметка | и —), 7 плитка, 8 раскопанная земля, 9 дорога, 15 лёд
+//   surf   — покрытие, только для вида: 0 трава, 1 асфальт, 2 дорожка, 3 грядка, 4 песок, 5 и 6 стоянка (разметка | и —), 7 плитка, 8 раскопанная земля, 9 дорога, 12 вода, 14 пляж, 15 лёд
+//   water  — мазки воды, sea — море или null, см. water.js: по ним рисуется гладкий берег
 //   roads, tracks — кривые дорог и тропинок [[x, y], …], только для вида
 //   props  — предметы [тип, x, y, ширина, высота, поворот в четвертях оборота]
 //   tram   — кольцо рельсов: pts — точки через равные промежутки (вторая половина — зеркало первой), L — длина, stops — остановки на первой половине
@@ -124,7 +126,7 @@ function attempt(seed, N, kind, players) {
   const half = [v(e, -3), v(e, m1), v(x2, m1 + int(-3, 6)), ...(R() < .6 ? [v(x2, int(big(29), big(34)))] : []), [C, C]];
   roads.push(curve([...half, ...turn(half).reverse().slice(1)]));
   // ответвление с каждой стороны одно, а часто и без него: дорог не должно быть слишком много
-  const fork = R() < (N > 80 ? .65 : .5);
+  const fork = kind !== 'sea' && R() < (N > 80 ? .65 : .5); // к морю дороги не ведут
   if (fork) {
     const main = roads[0], p = main[int(main.length * .12, main.length * .42) | 0], side = R() < .5 ? -3 : N + 3, q = v(...p); // q — точка в осях главной дороги
     const mx = (q[0] + side) / 2 + int(-5, 5), ey = q[1] + pick([-1, 1]) * int(6, big(18));
@@ -171,19 +173,21 @@ function attempt(seed, N, kind, players) {
   if (loop && !loop.stops.length) return null;
 
   // --- речка: течёт поперёк, между игроками. Там, где её пересекают дороги, получаются мосты, ещё два моста пешеходные ---
+  const water = []; // мазки воды
   const banks = [], stream = []; // концы пешеходных мостов; середина речки по точкам, на одной половине карты
   if (kind === 'river') {
-    const D = Math.hypot(Z[0] - A[0], Z[1] - A[1]), dx = many ? vert ? 0 : 1 : (Z[0] - A[0]) / D, dy = many ? vert ? -1 : 0 : (Z[1] - A[1]) / D; let half = null; // углы заняты все — течёт поперёк главной дороги, между парами баз
+    const D = Math.hypot(Z[0] - A[0], Z[1] - A[1]), dx = many ? vert ? 0 : 1 : (Z[0] - A[0]) / D, dy = many ? vert ? -1 : 0 : (Z[1] - A[1]) / D; let half = null, course; // углы заняты все — течёт поперёк главной дороги, между парами баз
     for (let t = 0; t < 60 && !half; t++) {
       const p = [[C, C]]; for (let k = 1; k <= 5; k++) { const r = k * C * .31, w = rnd(-7, 7) * K * (k > 1 ? 1 : .4); p.push([C - dy * r + dx * w, C + dx * r + dy * w]); }
       const l = curve(p), on = l.filter(([x, y]) => inside(Math.floor(x), Math.floor(y)));
       if (on.some(([x, y]) => away(x, y) < 13) || on.filter(([x, y]) => surf[Math.floor(y) * N + Math.floor(x)] === 9).length > (t < 40 ? 16 : 22)) continue; // не течёт вдоль дороги
-      half = on;
+      half = on; course = l.filter(([x, y]) => Math.min(x, y, N - x, N - y) > -4);
     }
     if (!half) return null;
     stream.push(...half);
     const riv = new Uint8Array(N * N), wet = (x, y) => inside(x, y) && riv[y * N + x];
-    half.forEach(([x, y], i) => disc(riv, x, y, 1.9 + nz(i / 9, 4) * .9, 1));
+    const flow = course.map(([x, y], i) => [x, y, 1.9 + nz(i / 9, 4) * .9]); water.push(flow, flow.map(([x, y, r]) => [N - x, N - y, r]));
+    for (const [x, y, r] of flow) disc(riv, x, y, r, 1);
     for (let c = 0; c < N * N; c++) if (riv[c] && !grid[c]) { grid[c] = 2; surf[c] = 12; }
     const from = int(0, half.length - 1); // перебираем всю речку, начиная со случайного места
     for (let k = 0; k < half.length * 2 && !banks.length; k++) {
@@ -211,7 +215,7 @@ function attempt(seed, N, kind, players) {
 
   // --- железная дорога от края до края: вагоны, переезды. Только там, где нет трамвая ---
   const rails = [];
-  if (!loop && kind !== 'river' && R() < .85) for (let t = 0; t < 30 && !rails.length; t++) {
+  if (!loop && !['river', 'sea'].includes(kind) && R() < .85) for (let t = 0; t < 30 && !rails.length; t++) {
     const q = int(big(21), Math.min(big(33), C - 4)), at = (a, b) => vert ? [a, b] : [b, a], cell = (a, b) => { const [x, y] = at(a, b); return y * N + x; }, L = [...Array(N).keys()];
     if (L.some(a => away(...at(a + .5, q)) < 10) || L.filter(a => surf[cell(a, q)] === 9).length > 18) continue;
     for (const a of L) for (const b of [q - 1, q]) { const [x, y] = at(a, b); if (!grid[cell(a, b)]) both(grid, x, y, 3); if (!surf[cell(a, b)]) both(surf, x, y, 13); }
@@ -246,6 +250,31 @@ function attempt(seed, N, kind, players) {
   if (many) disc(keep, B[0], B[1], 9.5, 1);
   for (const p of many ? [A, B] : [A]) if (!findRes(DUMP.home, 3.6, (x, y) => { const d = Math.hypot(x - p[0], y - p[1]); return d > 6.5 && d < 8.5 && Math.max(Math.abs(x - p[0]), Math.abs(y - p[1])) > 5; })) return null;
   if (many) spare.add(res[3]); // у D
+
+  // --- море с одной стороны, там, куда не выходит главная дорога. Пляж забирает полосу у обоих краёв карты: напротив моря на тех же
+  // клетках деревья и кусты, поэтому ходить и строить обоим игрокам можно одинаково ---
+  const sea = kind === 'sea' ? { side: vert ? pick(['l', 'r']) : 't', p: [rnd(0, 6.3), rnd(0, 6.3)] } : null, sand = sea && seaPlace(sea, N);
+  if (sea) {
+    const flip = { l: 3, r: 1, t: 2 }[sea.side], lie = sea.side !== 't'; // куда смотрит лежак: к воде
+    // du и dt — размер от моря и вдоль берега
+    const put = (type, u, t, du = 1, dt = 1, pass = true) => {
+      const [a, b] = sand(u, t), [c, d] = sand(u + du, t + dt), x = Math.min(a, c), y = Math.min(b, d), w = lie ? du : dt, h = lie ? dt : du;
+      if (!add(type, x, y, w, h, flip, { pass })) return false;
+      const [, mx, my] = props.pop(); // зеркальная копия: вместо зонтика куст, вместо вышки деревья
+      if (pass) { if (type === 'umbrella') props.push(['bush', mx, my, 1, 1, 0]); }
+      else for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) props.push([pick(['birch', 'poplar', 'apple', 'bare']), mx + i, my + j, 1, 1, 0]);
+      return true;
+    };
+    const big = ['rescue', 'boat', 'cabin', 'icecream', 'boat', 'cabin'];
+    for (let t = int(3, 5), k = int(0, 23); t < N - 6;) {
+      if (++k % 4 === 0) { const b = big[(k >> 2) % big.length], n = b === 'boat' || b === 'rescue' ? 2 : 1; put(b, b === 'boat' ? 2 : 4, t + 1, b === 'boat' ? 3 : n, n, false); t += n + 2; continue; }
+      put('lounger', 2, t, 2); put('umbrella', 3, t + 1); put('lounger', 2, t + 2, 2);
+      if (R() < .55) put(pick(['towel', 'towel', 'beachball']), 5, t + int(0, 2)); if (R() < .4) put('palm', 6, t + int(0, 2), 1, 1, false);
+      t += int(4, 5);
+    }
+    const [a, b] = sand(0, 0), [c, d] = sand(BEACH, N), strip = [Math.min(a, c), Math.min(b, d), Math.abs(a - c), Math.abs(b - d)];
+    area(used, ...strip, 1); area(keep, ...strip, 1); // больше здесь ничего не ставим
+  }
 
   // --- кварталы: ищем свободный прямоугольник и строим в нём ---
   const fits = (x, y, w, h) => {
@@ -590,9 +619,14 @@ function attempt(seed, N, kind, players) {
     const x = Math.round(D[0]) - 3, y = Math.round(D[1]) - 2; props.push(['ruin', x, y, 6, 4, 0]); for (let j = 0; j < 4; j++) for (let i = 0; i < 6; i++) grid[(y + j) * N + x + i] = 1;
     for (let k = 0; k < 40; k++) {
       const a = Math.floor(D[0] + rnd(-9, 9)), b = Math.floor(D[1] + rnd(-9, 9)), c = b * N + a, bush = k % 3 === 0;
-      if (Math.min(a, b, N - 1 - a, N - 1 - b) < 3 || dist(D, a, b) > 9 || a > x - 2 && b > y - 2 && a < x + 7 && b < y + 5 || grid[c] || surf[c]) continue;
+      if (Math.min(a, b, N - 1 - a, N - 1 - b) < 3 || dist(D, a, b) > 9 || a > x - 2 && b > y - 2 && a < x + 7 && b < y + 5 || grid[c] || surf[c] || sea && seaAxes(sea, N)(a, b)[0] < BEACH) continue;
       props.push([bush ? 'bush' : pick(['birch', 'poplar', 'apple', 'bare']), a, b, 1, 1, 0]); if (!bush) grid[c] = 1;
     }
+  }
+
+  if (sea) { // песок и вода у берега: только вид, поэтому зеркальной копии нет
+    const uv = seaAxes(sea, N);
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const [u, t] = uv(x + .5, y + .5), c = y * N + x; if (u < BEACH && !surf[c]) surf[c] = u < coast(sea, t) ? 12 : 14; }
   }
 
   // Всё важное должно быть достижимо пешком, и когда лёд на пруду проломлен
@@ -642,5 +676,5 @@ function attempt(seed, N, kind, players) {
     const box = [a, b + 5, 7, 3], spots = cells(...box); if (spots.length) posts.push({ k: 'drunk', n: 1, spots, at: [a + 3, b + 6.5], box, door: [a + 2.95, b + 5.4] });
   }
   const short = l => l.map(p => p.map(n => +n.toFixed(2)));
-  return { N, seed, kind, rails, grid, surf, ponds, props, posts, res, starts, roads: roads.map(short), tram: !loop ? null : { n: trams, pts: short(loop.pts), L: +loop.L.toFixed(3), stops: loop.stops.map(s => +s.toFixed(2)) }, tracks: tracks.map(short) };
+  return { N, seed, kind, rails, water: water.map(short), sea, ponds, grid, surf, props, posts, res, starts, roads: roads.map(short), tram: !loop ? null : { n: trams, pts: short(loop.pts), L: +loop.L.toFixed(3), stops: loop.stops.map(s => +s.toFixed(2)) }, tracks: tracks.map(short) };
 }

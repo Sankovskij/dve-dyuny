@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { genMap } from '../src/map.js';
 import { Sim as Game } from '../src/sim.js';
+import { BEACH, coast, seaAxes } from '../src/water.js';
 import { MODELS } from '../src/models.js';
 import { shoreK } from '../src/shore.js';
 import { ICE, ICE_SURF, AGGRO, BACK, MONU, ONLY, BIG, HOMES, BONUS, DEF, KINDS, STEAL, ROB, STORM, QUEUE_MAX, solid, SIGHT, SIZES, SWAT, GUARD, MATES, PUB, DUMP, FACS, INCOME, sideOf, LOCAL, NONE, NPC, TALK, WORDS } from '../src/defs.js';
@@ -32,17 +33,24 @@ if (part('map')) {
 if (part('kinds'))
 // виды карт: каждый складывается, зеркален, проходим; приметные места выпадают вразнобой
 {
-  let lifts = 0; const seen = new Set(), sets = new Set(), many = {}, AS = { market: 'stall', gas: 'gaspumps', stadium: 'goal', cemetery: 'grave' };
+  let lifts = 0; const sides = new Set(), seen = new Set(), sets = new Set(), many = {}, AS = { market: 'stall', gas: 'gaspumps', stadium: 'goal', cemetery: 'grave' };
   for (let seed = 1; seed <= 60; seed++) { const k = genMap(seed).kind; many[k] = (many[k] || 0) + 1; }
   assert.equal(Object.keys(many).length, Object.keys(KINDS).length, 'без выбора выпадают все виды');
   for (const kind in KINDS) for (let seed = 1; seed <= 30; seed++) {
     const m = genMap(seed + kind.length * 1000 + kind.charCodeAt(0), 80, kind), { grid, surf, N } = m, kinds = new Set(m.props.map(p => p[0])); assert.equal(m.kind, kind);
-    for (let i = 0; i < N * N; i++) { assert.equal(grid[i], grid[N * N - 1 - i]); assert.equal(surf[i], surf[N * N - 1 - i], 'покрытие симметрично'); }
+    for (let i = 0; i < N * N; i++) { assert.equal(grid[i], grid[N * N - 1 - i]); if (kind !== 'sea') assert.equal(surf[i], surf[N * N - 1 - i], 'покрытие симметрично'); }
     for (const k of kinds) seen.add(k); sets.add([...Object.keys(BIG), ...Object.keys(BACK), ...STATUES].filter(k => kinds.has(AS[k] || k)).join());
     for (const k in ONLY) assert(!kinds.has(k) || ONLY[k].includes(kind), `${k} не бывает на карте вида ${kind}`);
     for (const p of m.posts) { assert((p.mix || [p.k]).every(k => DEF[k] && NPC.back[k] && TALK[k])); assert(p.route || p.spots.length); }
     assert(!(m.rails.length && m.tram), 'поезд и трамвай не пересекаются');
     if (kind === 'prom') assert(kinds.has('factory') || kinds.has('boiler') || kinds.has('tank'));
+    assert.equal(!!m.sea, kind === 'sea'); assert.equal(m.water.length > 0, kind === 'river');
+    if (m.sea) { // море с одной стороны, ходить там нельзя; песок и зонтики только у моря, дороги к нему не выходят
+      const uv = seaAxes(m.sea, N); let sand = 0;
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const [u, t] = uv(x + .5, y + .5), c = surf[y * N + x]; if (u < coast(m.sea, t)) assert(solid(grid[y * N + x]), 'в море не ходят'); if (u < BEACH) assert(c !== 9, 'дорога не ведёт в море'); if (c === 14) { sand++; assert(u < BEACH); } }
+      assert(sand > N * 4); const l = m.props.filter(p => p[0] === 'umbrella'); assert(l.length > 5, 'зонтики есть, карта ' + seed); for (const p of l) assert(uv(p[1] + .5, p[2] + .5)[0] < BEACH);
+      sides.add(m.sea.side);
+    }
     if (kind === 'river') { // между игроками вода: без мостов не пройти, пешеходных мостов два
       assert(surf.includes(10) && grid.includes(2)); const dry = grid.slice(), q = [], start = m.starts.map(([x, y]) => (y + 1) * N + x + 1);
       for (let i = 0; i < N * N; i++) if (surf[i] === 10) dry[i] = 2;
@@ -55,7 +63,8 @@ if (part('kinds'))
     for (const [, x, y, , , r] of half) { const [i, j] = [[1, 3], [3, 1], [1, -1], [-1, 1]][r % 4]; assert([-1, 0, 1].some(k => grid[(y + j + (i === 1 ? 0 : k)) * N + x + i + (i === 1 ? k : 0)] === 2), 'крыло моста поднято над водой, карта ' + seed); }
     const d = m.posts.find(p => p.k === 'ded'); if (d) for (const [x, y] of d.route) assert(!solid(grid[(y | 0) * N + (x | 0)]), 'деду ничего не мешает, карта ' + seed);
   }
-  for (const k of [...Object.keys({ ...BIG, ...BACK }).map(k => AS[k] || k), ...STATUES, 'chizhik', ...HOMES, 'svechka', 'barak', 'loco', 'crossing', 'shell']) assert(seen.has(k), k + ' встречается');
+  assert.equal(sides.size, 3, 'море бывает слева, справа и впереди');
+  for (const k of ['lounger', 'palm', 'boat', 'rescue', 'cabin', 'icecream', ...Object.keys({ ...BIG, ...BACK }).map(k => AS[k] || k), ...STATUES, 'chizhik', ...HOMES, 'svechka', 'barak', 'loco', 'crossing', 'shell']) assert(seen.has(k), k + ' встречается');
   let graves = 0; for (let seed = 1; seed <= 40; seed++) { // с кладбища можно выйти в обе стороны
     const m = genMap(seed), l = m.posts.filter(p => p.say === 'grave'); if (!l.length) continue;
     const p = new Sim({ ...m, posts: [], tram: null }).path, to = p.nearestFree(m.starts[0][0] + 1.5, m.starts[0][1] + 3.5);

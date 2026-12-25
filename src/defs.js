@@ -7,7 +7,7 @@ export const NONE = 4, LOCAL = 5;
 export const SIZES = [{ N: 80, wide: 100, name: 'Маленькая', extra: 0 }, { N: 90, wide: 110, name: 'Средняя', extra: 1 }, { N: 100, wide: 120, name: 'Большая', extra: 2 }];
 export const sideOf = (size, players) => { const s = SIZES.find(q => q.N === size) || SIZES[0]; return players > 2 ? s.wide : s.N; };
 // Виды карт. По умолчанию вид выпадает случайно, его можно выбрать в меню. Как они выглядят — LOOK в render.js, чем застроены — attempt в map.js.
-export const KINDS = { day: 'Обычная', winter: 'Зима', night: 'Ночь', prom: 'Промзона', river: 'Речка' };
+export const KINDS = { day: 'Обычная', winter: 'Зима', night: 'Ночь', prom: 'Промзона', river: 'Речка', sea: 'Море' };
 export const TICK = 50;            // мс на шаг симуляции
 export const UNIT_CAP = 50;
 export const BUILDING_CAP = 40;

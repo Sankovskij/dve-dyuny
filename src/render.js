@@ -5,6 +5,8 @@ import { phone, pose } from './poses.js';
 import { DEF, HOMES, TYPES, FACS, FX, CARDS, SIGHT, STORM, MAX_PLAYERS, NONE } from './defs.js';
 import { noise2, rng } from './map.js';
 import { look } from './fog.js';
+import { BEACH, coast, seaAxes, seaPlace, shoreField } from './water.js';
+import { bed, buildSea, dotBeach, paintBeach } from './sea.js';
 import { Haze } from './haze.js';
 import { Ice } from './ice.js';
 import { shore, shoreK } from './shore.js';
@@ -23,10 +25,9 @@ const LOOK = {
   night:  { sky: 0x0d1220, hemi: [0x8ea2d8, 0x1d2236, .95], sun: [0xa9bcff, .6], lit: .55, lamp: 1.9, lift: .16, water: 0x1c2c40 },
   prom:   { sky: 0x8f8877, hemi: [0xeae2d0, 0x6a6052, 1.85], sun: [0xf6dcb8, 1.7], lit: .3, lamp: 1.1, lift: 0, water: 0x5e6450 },
   river:  { sky: 0x97a5ac, hemi: [0xe6eef2, 0x6a7060, 2.0], sun: [0xf8ead2, 1.9], lit: .22, lamp: 1, lift: 0, water: 0x4d6a76 },
+  sea:    { sky: 0xa9c3d0, hemi: [0xecf4fa, 0x8a8064, 2.05], sun: [0xffeccb, 2.2], lit: .18, lamp: .9, lift: 0, water: 0x4d6a76, sea: [0x5fb0ae, 0x1f5f7e, 0xf2f8f6] }, // sea — цвет моря у берега, на глубине и пены
 };
 const ROAD_EDGE = 2.15; // от середины дороги до воды и перил
-// клетка дороги у самой воды: часть её за краем полотна, там тоже берег
-const bankCell = ({ N, grid, surf }, x, y) => { if (surf[y * N + x] !== 9) return false; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (grid[(y + j) * N + x + i] === 2) return true; return false; };
 const ST = { stun: 0xffe23a, slow: 0x58c8ff, weak: 0xb060ff, charm: 0xff3a6a };
 
 // Цвет газона вперемешку с голой землёй; координаты в половинах клетки
@@ -34,12 +35,13 @@ const grass = (nz, x, y, kind) => {
   const k = nz(x / 11, y / 11), q = nz(x / 2.3 + 70, y / 2.3), dirt = Math.max(0, Math.min(1, (k * .65 + q * .35 - .42) * 4));
   if (kind === 'winter') return `hsl(${212 - dirt * 8} ${16 - dirt * 5}% ${83 + q * 7 - dirt * 5}%)`;
   if (kind === 'prom') return `hsl(${48 - dirt * 18} ${10}% ${31 + q * 6 + dirt * 4}%)`;
+  if (kind === 'sea') return `hsl(${70 - dirt * 26} ${19 - dirt * 3}% ${37 + q * 6 + dirt * 5}%)`;
   if (kind === 'river') return `hsl(${74 - dirt * 34} ${15 - dirt * 5}% ${34 + q * 6 + dirt * 4}%)`;
   return `hsl(${64 - dirt * 30} ${8 - dirt}% ${35 + q * 6 + dirt * 4}%)`;
 };
 
 // Туман войны: одна общая картинка «где видно», каждый материал сам притемняет себя по ней
-const FOG = { tVeil: { value: null }, veilOn: { value: 0 }, veilN: { value: 80 } };
+const FOG = { tVeil: { value: null }, veilOn: { value: 0 }, veilN: { value: 80 }, veilSea: { value: new THREE.Vector3() } };
 const veiled = m => {
   if (m.userData.veil) return m;
   const old = m.onBeforeCompile, key = m.customProgramCacheKey() + 'veil'; m.userData.veil = true;
@@ -53,10 +55,12 @@ const veiled = m => {
             w = instanceMatrix * w;
           #endif
           vVeil = (modelMatrix * w).xz; }`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vVeil; uniform sampler2D tVeil; uniform float veilOn, veilN;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vVeil; uniform sampler2D tVeil; uniform float veilOn, veilN; uniform vec3 veilSea;')
       .replace('#include <fog_fragment>', `#include <fog_fragment>
-        { vec2 q = abs(vVeil - veilN * .5) - veilN * .5; // за забором видно хуже
-          float k = veilOn * (1.0 - texture2D(tVeil, vVeil / veilN).r * (1.0 - clamp(max(q.x, q.y) / 6.0, 0.0, 1.0)));
+        { vec2 p = vVeil - veilN * .5, q = abs(p) - veilN * .5; // за забором видно хуже, а море почти не темнеет: прятаться там некому
+          float off = max(max(-p.x * veilSea.x, p.x * veilSea.y), -p.y * veilSea.z) - veilN * .5, open = smoothstep(-3.0, 1.0, off); // дальше кромки моря
+          if (p.x < 0.0 ? veilSea.x > .5 : veilSea.y > .5) q.x = 0.0; if (p.y < 0.0 && veilSea.z > .5) q.y = 0.0;
+          float k = veilOn * (1.0 - texture2D(tVeil, vVeil / veilN).r * (1.0 - clamp(max(q.x, q.y) / 6.0, 0.0, 1.0))) * (1.0 - open * .85);
           gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(dot(gl_FragColor.rgb, vec3(.3, .59, .11))) * vec3(.36, .39, .46), k * .92); }`);
   };
   return m;
@@ -111,31 +115,29 @@ export class Renderer {
   }
 
   setMap(map) {
-    const { N, grid, surf, props, seed, kind = 'day' } = map, V = LOOK[kind], snow = kind === 'winter';
+    const { N, grid, surf, props, seed, sea, kind = 'day' } = map, V = LOOK[kind], snow = kind === 'winter';
     WORLD.uLit.value = V.lit; WORLD.uSnow.value = V.snow || 0; WORLD.uLift.value = V.lift; this.r.setClearColor(V.sky, 1);
     this.N = N; this.map = map;
     FOG.tVeil.value?.dispose(); this.lit = new Uint8Array(N * N); this.litK = new Float32Array(N * N); this.litAt = 0;
-    FOG.tVeil.value = new THREE.DataTexture(new Uint8Array(N * N * 4), N, N); FOG.tVeil.value.magFilter = FOG.tVeil.value.minFilter = THREE.LinearFilter; FOG.veilN.value = N; FOG.veilOn.value = 0;
+    FOG.tVeil.value = new THREE.DataTexture(new Uint8Array(N * N * 4), N, N); FOG.tVeil.value.magFilter = FOG.tVeil.value.minFilter = THREE.LinearFilter; FOG.veilN.value = N; FOG.veilOn.value = 0; FOG.veilSea.value.set(+(sea?.side === 'l'), +(sea?.side === 'r'), +(sea?.side === 't'));
     const sc = this.scene = new THREE.Scene();
     sc.fog = new THREE.Fog(V.sky, 62, 125);
     this.sun = this.lights(sc, V);
     const s = this.sun; s.castShadow = true; s.shadow.mapSize.set(2048, 2048); s.shadow.bias = -.0006; s.shadow.normalBias = .04;
     const nz = noise2(seed + 3), R = rng(seed + 9), c = new THREE.Color();
-    const at = (x, y) => x < 0 || y < 0 || x >= N || y >= N ? 1 : grid[y * N + x], sf = (x, y) => x < 0 || y < 0 || x >= N || y >= N ? 0 : surf[y * N + x], wet = (x, y) => at(x, y) === 2 || sf(x, y) === 10 || sf(x, y) === 12;
+    const at = (x, y) => x < 0 || y < 0 || x >= N || y >= N ? 1 : grid[y * N + x], sf = (x, y) => x < 0 || y < 0 || x >= N || y >= N ? 0 : surf[y * N + x];
+    const shore = sea && seaAxes(sea, N), dry = (x, y) => { if (!shore) return true; const [u, t] = shore(x, y); return u > coast(sea, t) + .3; }; // не в море ли точка, для всего, что стоит за картой
 
-    // На мостах край воды идёт ровно вдоль дороги, а не по клеткам: near — расстояние до середины ближайшей дороги, считаем в половинах клетки
-    const M = N * 2 + 1, near = new Float32Array(M * M).fill(9);
-    if (kind === 'river') for (const r of map.roads) for (const [x, y] of r) for (let j = Math.max(0, Math.ceil(y * 2) - 8); j <= Math.min(M - 1, y * 2 + 8); j++) for (let i = Math.max(0, Math.ceil(x * 2) - 8); i <= Math.min(M - 1, x * 2 + 8); i++) near[j * M + i] = Math.min(near[j * M + i], Math.hypot(i / 2 - x, j / 2 - y));
-    const shore = (x, y) => kind === 'river' && bankCell(map, x, y), low = (x, y) => wet(x, y) || shore(x, y);
-    // Земля: плоскость с нарисованной картинкой, впадины только под прудом.
+    // Земля: плоскость с нарисованной картинкой, впадины там, где вода. Берег гладкий: дно считаем по форме воды, а не по клеткам
+    const Q = map.water?.length || sea || map.ponds?.length ? 3 : 1, M = N * Q + 1, wet = map.water?.length && shoreField(map.water, N, Q), near = new Float32Array(wet ? M * M : 0).fill(9); // near — расстояние до середины ближайшей дороги: на мостах вода идёт ровно вдоль неё
+    if (wet) for (const r of map.roads) for (const [x, y] of r) for (let j = Math.max(0, Math.ceil((y - 4) * Q)); j <= Math.min(M - 1, (y + 4) * Q); j++) for (let i = Math.max(0, Math.ceil((x - 4) * Q)); i <= Math.min(M - 1, (x + 4) * Q); i++) near[j * M + i] = Math.min(near[j * M + i], Math.hypot(i / Q - x, j / Q - y));
     const geo = new THREE.PlaneGeometry(N, N, M - 1, M - 1); geo.rotateX(-Math.PI / 2); geo.translate(N / 2, 0, N / 2);
     const gp = geo.attributes.position;
     for (let i = 0; i < gp.count; i++) {
-      const x = gp.getX(i), y = gp.getZ(i), cx = Math.min(N - 1, Math.floor(x)), cy = Math.min(N - 1, Math.floor(y));
-      const pond = map.ponds?.find(p => shoreK(p, x, y) < 1.03); if (pond) { gp.setY(i, -Math.min(.8, (1.03 - shoreK(pond, x, y)) * 4)); continue; }
-      if (!low(cx, cy)) continue;
-      let d = Math.min(2, Math.max(0, near[Math.round(y * 2) * M + Math.round(x * 2)] - ROAD_EDGE)); for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) if (!low(cx + a, cy + b)) d = Math.min(d, Math.hypot(Math.max(cx + a - x, x - cx - a - 1, 0), Math.max(cy + b - y, y - cy - b - 1, 0)));
-      gp.setY(i, -Math.min(1, d * 1.2) * .8);
+      const px = gp.getX(i), py = gp.getZ(i), pond = map.ponds?.find(p => shoreK(p, px, py) < 1.03); if (pond) { gp.setY(i, -Math.min(.8, (1.03 - shoreK(pond, px, py)) * 4)); continue; }
+      let s = wet ? Math.min(wet[i] - .15, near[i] - ROAD_EDGE) : -9; // чуть уже клеток, чтобы люди у берега не стояли в воде
+      if (sea) { const [u, t] = shore(gp.getX(i), gp.getZ(i)); s = Math.max(s, coast(sea, t) - u); }
+      gp.setY(i, bed(s));
     }
     geo.computeVertexNormals();
     this.tex?.dispose();
@@ -144,22 +146,26 @@ export class Renderer {
     // Земля за забором: та же трава, что внутри, и на ней лежат тени
     const X = 60, W = N + X * 2; this.texOut?.dispose();
     const to = this.texOut = new THREE.CanvasTexture(this.paintOut(map, nz, rng(seed + 21), X)); to.colorSpace = THREE.SRGBColorSpace; to.anisotropy = 8; to.wrapS = to.wrapT = THREE.MirroredRepeatWrapping;
-    const om = veiled(new THREE.MeshLambertMaterial({ map: to })), F = 200;
-    for (const [x, y, w, h] of [[-F, -F, N + F * 2, F], [-F, N, N + F * 2, F], [-F, 0, F, N], [N, 0, F, N]]) {
+    const om = veiled(new THREE.MeshLambertMaterial({ map: to })), F = 200, outUV = (x, z) => [(x + X) / W, 1 - (z + X) / W];
+    this.sea = sea && buildSea(sc, sea, N, om, outUV, veiled, V.sea);
+    if (!sea) for (const [x, y, w, h] of [[-F, -F, N + F * 2, F], [-F, N, N + F * 2, F], [-F, 0, F, N], [N, 0, F, N]]) {
       const g = new THREE.PlaneGeometry(w, h); g.rotateX(-Math.PI / 2); g.translate(x + w / 2, 0, y + h / 2);
-      const p = g.attributes.position, uv = g.attributes.uv; for (let k = 0; k < p.count; k++) uv.setXY(k, (p.getX(k) + X) / W, 1 - (p.getZ(k) + X) / W);
+      const p = g.attributes.position, uv = g.attributes.uv; for (let k = 0; k < p.count; k++) uv.setXY(k, ...outUV(p.getX(k), p.getZ(k)));
       const m = new THREE.Mesh(g, om); m.receiveShadow = true; sc.add(m);
     }
-    this.water = new THREE.Mesh(new THREE.PlaneGeometry(N - 2, N - 2), veiled(new THREE.MeshLambertMaterial({ color: V.water, emissive: kind === 'night' ? 0x060a12 : 0x0e1416, transparent: true, opacity: snow ? .97 : .85 })));
-    this.water.rotation.x = -Math.PI / 2; this.water.position.set(N / 2, -.2, N / 2); sc.add(this.water);
+    this.water = null;
+    if (wet) { this.water = new THREE.Mesh(new THREE.PlaneGeometry(N, N), veiled(new THREE.MeshLambertMaterial({ color: V.water, emissive: kind === 'night' ? 0x060a12 : 0x0e1416, transparent: true, opacity: snow ? .97 : .85 })));
+    this.water.rotation.x = -Math.PI / 2; this.water.position.set(N / 2, -.2, N / 2); sc.add(this.water); }
 
     this.ice?.free(); this.ice = map.ponds?.length ? new Ice(map.ponds, seed, veiled) : null; this.quake = 0; if (this.ice) sc.add(this.ice.obj);
 
     // Посёлок: дачи, панельки, деревья, заборы
     const list = {}, put = (t, x, z, ry, k, col, sy) => (list[t] ||= []).push([x, z, ry, k, col, sy]);
     const pick = a => a[Math.floor(R() * a.length)];
+    const GAY = [0xe8432f, 0x2f8fd8, 0xf0a828, 0x2fa86a, 0xd84a8a]; // зонтики и лежаки
     const COL = { dacha: [0x6f8791, 0x9c8a5e, 0x71806a, 0x94705f, 0x8a8494, 0xa39d90], panel: [0xa9a6a0, 0x989da2, 0xaaa08f, 0x9c8a86, 0x8d9499], hrush: [0xa8705a, 0xb09a78, 0x9a8f84, 0xa88a6a], korabl: [0xc4c8ca, 0xb8c0c4, 0xc8c2b4], brezhnevka: [0xb4b6b4, 0xa8b0b4, 0xbcb09a], stalinka: [0xd0a868, 0xc89078, 0xb8a888, 0xa8b098], nozhki: [0xa8aaa8, 0xb4aa9a, 0x9aa4a8], malosem: [0xa89a86, 0x98a49a, 0xb08a74], svechka: [0xb8b4a8, 0xa8b0b4, 0xb09484], barak: [0x7a6048, 0x6a6a58, 0x84705a, 0x5f6c70],
-      fence: [0x5f7480, 0x6b7560, 0x8b8069], car: [0x8d3a32, 0xb4b0a6, 0x46607c, 0x56684a, 0x9c8a4a, 0x3a3c40, 0x7d8286], wall: [0x8f8e8a, 0x86857f, 0x98958f], school: [0xb58d6a, 0xa99a7c, 0x9aa39a], soviet: [0xb9a46a, 0xa99c74, 0xb0a58c], video: [0x8f86a0, 0xa09890, 0x7f9098], garage: [0x6d7168, 0x7a6a5c, 0x5e6970, 0x77736d], shell: [0x7d8a90, 0x8a7a5c, 0x6a7a68], stall: [0xb8382f, 0x3f6fb0, 0x4a8a5a, 0xc8963a], container: [0x8a4a38, 0x3f6078, 0x5a6f50, 0xa07a3a], tank: [0xa8aaa6, 0x8f9a9e, 0xb09a78], wagon: [0x7a4434, 0x5a4a3e, 0x4f6058, 0x8a5a3a], fir: [0x4a6350, 0x3f5a4a, 0x55705a] };
+      fence: [0x5f7480, 0x6b7560, 0x8b8069], car: [0x8d3a32, 0xb4b0a6, 0x46607c, 0x56684a, 0x9c8a4a, 0x3a3c40, 0x7d8286], wall: [0x8f8e8a, 0x86857f, 0x98958f], school: [0xb58d6a, 0xa99a7c, 0x9aa39a], soviet: [0xb9a46a, 0xa99c74, 0xb0a58c], video: [0x8f86a0, 0xa09890, 0x7f9098], garage: [0x6d7168, 0x7a6a5c, 0x5e6970, 0x77736d], shell: [0x7d8a90, 0x8a7a5c, 0x6a7a68], stall: [0xb8382f, 0x3f6fb0, 0x4a8a5a, 0xc8963a], container: [0x8a4a38, 0x3f6078, 0x5a6f50, 0xa07a3a], tank: [0xa8aaa6, 0x8f9a9e, 0xb09a78], wagon: [0x7a4434, 0x5a4a3e, 0x4f6058, 0x8a5a3a], fir: [0x4a6350, 0x3f5a4a, 0x55705a],
+      umbrella: GAY, lounger: GAY, towel: GAY, cabin: [0x3f8fd0, 0x2fa39a, 0xe0a83a], boat: [0x2f6fa8, 0xb8382f, 0x3f8a6a], icecream: [0x3f8fd0], buoy: [0xe8432f] };
     const LEAF = { birch: [0x8b8c58, 0x7f8456, 0x978c56], poplar: [0x58654c, 0x626c50, 0x515e4a], apple: [0x6e7550, 0x7a7650, 0x656d4e], bush: [0x666c4e, 0x72704e] };
     const lamps = [], puffs = [], lights = []; this.cars = []; this.alarms = new Map(); let reds = 0;
     const TREE = { birch: 1, poplar: 1, apple: 1 }, bald = t => snow && TREE[t] ? R() < .5 ? 'bare' : 'fir' : t;
@@ -207,12 +213,21 @@ export class Renderer {
     const outer = [];
     for (let i = 0; i < 60 && outer.length < 16; i++) {
       const k = R() * (N + 20) - 10, d = 5 + R() * 9, [x, y] = [[k, -d], [k, N + d], [-d - 3, k], [N + d + 3, k]][i % 4];
+      if (!dry(x, y) || sea && shore(x, y)[0] < BEACH + 3) continue;
       if (outer.some(q => Math.abs(q[0] - x) < 11 && Math.abs(q[1] - y) < 5)) continue;
       outer.push([x, y]); const o = pick([...HOMES, 'soviet', 'svechka', 'hotel', 'brutal']); put(o, x, y, 0, o === 'hotel' || o === 'brutal' ? 1.25 : 1, COL[o] && pick(COL[o]), pick([1, 1.22, 1.7]));
     }
     // бетонный забор по краю карты, на выездах дорог — запертые ворота
     for (let i = 0; i < N; i += 2) for (const [x, y, ry, a, b] of [[i + 1, -.1, 0, [i, 0], [i + 1, 0]], [i + 1, N + .1, 0, [i, N - 1], [i + 1, N - 1]], [-.1, i + 1, 1, [0, i], [0, i + 1]], [N + .1, i + 1, 1, [N - 1, i], [N - 1, i + 1]]])
-      put([9, 13].includes(sf(...a)) || [9, 13].includes(sf(...b)) ? 'gate' : 'border', x, y, ry * Math.PI / 2, 1);
+      if (dry(x, y) && (!sea || shore(x, y)[0] > .5)) put([9, 13].includes(sf(...a)) || [9, 13].includes(sf(...b)) ? 'gate' : 'border', x, y, ry * Math.PI / 2, 1);
+    // на воде: пирс, буйки, теплоход вдалеке
+    if (sea) {
+      const on = seaPlace(sea, N), face = { l: 3, r: 1, t: 2 }[sea.side] * Math.PI / 2, out = (type, u, t, ry = face, cl) => put(type, ...on(u, t), ry, 1, cl);
+      const taken = t => props.some(p => ['boat', 'rescue', 'cabin', 'lounger'].includes(p[0]) && Math.abs(shore(p[1] + p[3] / 2, p[2] + p[4] / 2)[1] - t) < 1.6);
+      for (let k = 0, n = 0, t; k < 60 && n < 2; k++) if ((t = N * (n ? .55 + R() * .33 : .12 + R() * .33)) && !taken(t)) { out('pier', -3.6, t); n++; }
+      for (let t = 4; t < N - 3; t += 2.6) out('buoy', -13 + Math.sin(t * .3) * .5, t, 0, pick(COL.buoy));
+      out('ship', -24 - R() * 8, N * (.25 + R() * .5), face + Math.PI / 2 + (R() - .5) * .5);
+    }
     // столбы и провод вдоль рельсов
     this.tramPts = map.tram?.pts; this.tramL = map.tram?.L; this.tramCars = [];
     if (map.tram) {
@@ -241,10 +256,10 @@ export class Renderer {
       const d = Math.max(-x, -y, x - N, y - N); if (d < -2 || R() < .62) continue;
       const px = x + R(), py = y + R(); if (px > 1.7 && py > 1.7 && px < N - 1.7 && py < N - 1.7) continue;
       const edge = Math.max(-px, -py, px - N, py - N); if (edge > -1 && edge < 1) continue; // не сквозь забор
-      if (sf(Math.min(N - 1, Math.max(0, px | 0)), Math.min(N - 1, Math.max(0, py | 0))) === 9 || outer.some(q => Math.abs(q[0] - px) < 5.6 && Math.abs(q[1] - py) < 2.2)) continue;
+      if (sf(Math.min(N - 1, Math.max(0, px | 0)), Math.min(N - 1, Math.max(0, py | 0))) === 9 || !dry(px, py) || sea && shore(px, py)[0] < BEACH || outer.some(q => Math.abs(q[0] - px) < 5.6 && Math.abs(q[1] - py) < 2.2)) continue;
       const t = bald(pick(['birch', 'poplar', 'bare', 'bare', 'apple'])); put(t, px, py, R() * 6.3, .95 + R() * .6, t === 'fir' ? pick(COL.fir) : LEAF[t] && pick(LEAF[t]));
     }
-    for (let i = 0; i < (snow ? 500 : 2600); i++) { const x = -14 + R() * (N + 28), y = -14 + R() * (N + 28); if (Math.max(-x, -y, x - N, y - N) > .4) put('tuft', x, y, R() * 6, .8 + R() * .9); }
+    for (let i = 0; i < (snow ? 500 : 2600); i++) { const x = -14 + R() * (N + 28), y = -14 + R() * (N + 28); if (Math.max(-x, -y, x - N, y - N) > .4 && (!sea || shore(x, y)[0] > BEACH + .5)) put('tuft', x, y, R() * 6, .8 + R() * .9); }
     for (let i = 0; i < .8125 * N * N; i++) {
       const x = 1 + R() * (N - 2), y = 1 + R() * (N - 2);
       if (at(x | 0, y | 0) || sf(x | 0, y | 0)) continue;
@@ -354,7 +369,7 @@ export class Renderer {
   }
   // Рисуем землю: вытоптанная трава, тропинки, асфальт с заплатками, стоянки, плитка, лужи и мусор
   paint(map, nz, R) {
-    const { N, grid, surf, roads, tracks, tram, rails, kind } = map;
+    const { N, grid, surf, roads, tracks, tram, rails, kind, sea, water = [] } = map;
     const snow = kind === 'winter';
     const S = Math.round(25.6 * N), K = S / N, cv = document.createElement('canvas'); cv.width = cv.height = S; const g = cv.getContext('2d');
     const sf = (x, y) => x < 0 || y < 0 || x >= N || y >= N ? -1 : surf[y * N + x];
@@ -369,6 +384,7 @@ export class Renderer {
       lg.fillStyle = grass(nz, x, y, kind); lg.fillRect(x, y, 1, 1);
     }
     g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(lo, 0, 0, S, S);
+    if (sea) { paintBeach(g, sea, N, K, 0, N, nz); dotBeach(g, sea, N, K, R); }
     for (const t of tracks) { line(t, 1.5, snow ? 'rgb(176 180 186 / .5)' : 'rgb(112 102 90 / .45)'); line(t, .9, snow ? 'rgb(160 160 162 / .7)' : 'rgb(126 116 102 / .7)'); }
     for (const p of map.ponds || []) for (const [k, c] of [[1.12, 'rgb(244 248 252 / .55)'], [1.07, '#eef4f8'], [1, '#6f7f86'], [.9, '#33505c']]) { g.fillStyle = c; g.beginPath(); for (let a = 0; a < 6.28; a += .08) { const [x, y] = shore(p, a); g.lineTo((p[0] + (x - p[0]) * k) * K, (p[1] + (y - p[1]) * k) * K); } g.fill(); } // снежный берег и дно пруда
     cells(8, (x, y) => blob(x + .5, y + .5, .8, '#5d5349')); cells(8, (x, y) => { for (let i = 0; i < 3; i++) blob(x + R(), y + R(), .08 + R() * .1, i % 2 ? '#6f6357' : '#4c433b'); });
@@ -379,7 +395,7 @@ export class Renderer {
     cells(11, (x, y, X, Y) => { g.fillStyle = x >> 1 & 1 ? '#4f6a42' : '#58744a'; g.fillRect(X - .5, Y - .5, K + 1, K + 1); });
     cells(11, (x, y) => { for (let i = 0; i < 5; i++) blob(x + R(), y + R(), .06, i % 2 ? '#64804f' : '#4a603e'); });
     for (const l of rails || []) { line(l, 2.6, '#6b645c'); line(l, 2.1, '#7d766c'); line(l, 1.7, '#4a3a2f', [.24, .36]); if (snow) line(l, 2.6, 'rgb(232 238 244 / .35)'); }
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (grid[y * N + x] === 2 || surf[y * N + x] === 10 || surf[y * N + x] === 12 || kind === 'river' && bankCell(map, x, y)) blob(x + .5, y + .5, .95, '#6b6355');
+    for (const [w, c] of [[.75, 'rgb(112 104 86 / .5)'], [.45, '#6b6355']]) for (const l of water) for (let i = 1; i < l.length; i++) for (const k of [0, .5]) { const [x, y, r] = l[i - 1], q = l[i]; blob(x + (q[0] - x) * k, y + (q[1] - y) * k, r + (q[2] - r) * k + w, c); } // сырая земля вдоль берега
     const ring = tram && [...tram.pts, ...tram.pts.slice(0, 2)];
     if (ring) { line(ring, 2.3, 'rgb(92 84 76 / .7)'); line(ring, 1.8, '#6e675f'); line(ring, 1.35, '#4a3c32', [.2, .3]); } // насыпь и шпалы
     // асфальт: сначала бордюры, потом полотно
@@ -411,7 +427,7 @@ export class Renderer {
     }
     // лужи, люки, окурки и бумажки
     for (let i = 0; i < 70; i++) {
-      const x = 2 + R() * (N - 4), y = 2 + R() * (N - 4); if (grid[(y | 0) * N + (x | 0)] === 1) continue;
+      const x = 2 + R() * (N - 4), y = 2 + R() * (N - 4); if (grid[(y | 0) * N + (x | 0)] === 1 || [10, 12, 14].includes(sf(x | 0, y | 0))) continue;
       const w = .3 + R() * .6, l = Array.from({ length: 4 }, () => [x + (R() - .5) * w * 1.7, y + (R() - .5) * w * 1.1, w * (.4 + R() * .5)]);
       for (const [a, b, r] of l) blob(a, b, r + .13, 'rgb(62 57 52 / .3)');
       for (const [a, b, r] of l) blob(a, b, r, snow ? '#a9bccb' : '#666e74');
@@ -431,11 +447,12 @@ export class Renderer {
     return cv;
   }
   // Земля за забором: X — на сколько клеток она нарисована вокруг карты, дальше картинка повторяется в тумане
-  paintOut({ N, roads, rails, kind }, nz, R, X) {
+  paintOut({ N, roads, rails, kind, sea }, nz, R, X) {
     const S = 2048, W = N + X * 2, K = S / W, cv = document.createElement('canvas'); cv.width = cv.height = S; const g = cv.getContext('2d');
     const M = W * 2, lo = document.createElement('canvas'); lo.width = lo.height = M; const lg = lo.getContext('2d');
     for (let y = 0; y < M; y++) for (let x = 0; x < M; x++) { lg.fillStyle = grass(nz, x - X * 2, y - X * 2, kind); lg.fillRect(x, y, 1, 1); }
     g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(lo, 0, 0, S, S);
+    if (sea) paintBeach(g, sea, N, K, X, W, nz);
     // дороги и рельсы продолжаются за воротами
     g.lineCap = 'butt';
     for (const [a, b] of rails || []) { const h = a[1] === b[1]; g.fillStyle = '#7d766c'; if (h) g.fillRect(0, (a[1] + X - 1.1) * K, S, 2.2 * K); else g.fillRect((a[0] + X - 1.1) * K, 0, 2.2 * K, S); g.fillStyle = '#2e2b2a'; for (const s of [-.5, .5]) if (h) g.fillRect(0, (a[1] + X + s) * K - 1, S, 2); else g.fillRect((a[0] + X + s) * K - 1, 0, 2, S); }
@@ -459,7 +476,10 @@ export class Renderer {
   }
 
   // --- камера и выбор мышью ---
-  moveCam(x, z) { this.look.x = Math.min(this.N - 6, Math.max(6, x)); this.look.z = Math.min(this.N - 4, Math.max(5, z)); }
+  moveCam(x, z) { // в сторону моря камера уходит дальше, чтобы были видны пирс и буйки
+    const s = this.map?.sea?.side, more = 7;
+    this.look.x = Math.min(this.N - 6 + (s === 'r') * more, Math.max(6 - (s === 'l') * more, x)); this.look.z = Math.min(this.N - 4, Math.max(5 - (s === 't') * more, z));
+  }
   zoom(k) { this.dist = Math.min(58, Math.max(15, this.dist * k)); }
   placeCam() {
     const a = .95, d = this.dist;
@@ -616,7 +636,8 @@ export class Renderer {
     const u = this.dust;
     for (let i = 0; i < this.dustN; i++) if (u.l[i] > 0) { u.l[i] -= dt; for (let k = 0; k < 3; k++) u.p[i * 3 + k] += u.v[i * 3 + k] * dt; u.v[i * 3 + 1] -= dt * 1.5; if (u.l[i] <= 0) u.p[i * 3 + 1] = -50; }
     u.o.geometry.attributes.position.needsUpdate = u.o.geometry.attributes.color.needsUpdate = true;
-    this.water.position.y = -.2 + Math.sin(t * 1.1) * .03;
+    if (this.water) this.water.position.y = -.2 + Math.sin(t * 1.1) * .03;
+    this.sea?.move(t);
 
     this.quake = Math.max(0, this.quake - dt); this.ambience(dt, t);
     this.placeCam();
