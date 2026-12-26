@@ -8,6 +8,7 @@ import { NAME_MAX, anyName, cleanName, distinct, nameFor } from './names.js';
 import { TEAM_CSS } from './render.js';
 import { Sound } from './audio.js';
 import { HostLink, GuestLink, VERSION, cleanCode } from './net.js';
+import { Feed, Mirror } from './delta.js';
 import { report, reportOf, watchErrors } from './errors.js';
 
 const $ = s => document.querySelector(s);
@@ -22,6 +23,8 @@ function clock(fn) {
     w.onmessage = fn; w.onerror = () => setInterval(fn, TICK / 2);
   } catch { setInterval(fn, TICK / 2); }
 }
+
+const tell = (st, how) => `${how(!!st.relay)}, потеряно ${+st.lost || 0}% пакетов, замираний из-за сети: ${+st.stalls || 0}, ${st.fps > 0 ? `${+st.fps} кадров в секунду` : st.fps ? 'кадры ещё считаем' : 'вкладка свёрнута'}`;
 
 class Game {
   constructor() {
@@ -64,6 +67,8 @@ class Game {
       const i = this.seats.findIndex(s => s.link === l), s = this.seats[i];
       if (m.k === 'h') { if (!s) this.meet(l, m); }
       else if (!s) return;
+      else if (m.k === 'a') s.feed?.ack(m.t);
+      else if (m.k === 'st') s.st = m;
       else if (m.k === 'c') { if (this.begun && !this.paused) this.sim.command(i, m.d); }
       else if (m.k === 'u') { if (!this.begun) { this.dress(s, m); this.sendRoom(); } }
       else if (m.k === 'err') reportOf(s.n, m.t);
@@ -73,7 +78,7 @@ class Game {
     link.on.lost = l => {
       const i = this.seats.findIndex(s => s.link === l); if (i < 0) return;
       if (!this.begun) { this.seats.splice(i, 1); this.sendRoom(); return; }
-      this.seats[i].link = null; this.seats[i].fx = []; if (this.sim.over < 0 && this.sim.out[i]) this.ui.toast(`${this.names[i]}: связь закрыта`);
+      this.seats[i].link = this.seats[i].feed = this.seats[i].st = null; if (this.sim.over < 0 && this.sim.out[i]) this.ui.toast(`${this.names[i]}: связь закрыта`);
       this.checkGone();
     };
     this.sendRoom();
@@ -122,9 +127,9 @@ class Game {
     for (const s of this.seats) s.link?.send({ k: 'wait', m: text });
   }
   sendInit(i) {
-    const m = this.map, s = this.seats[i]; if (!s.link) return; s.fx = [];
+    const m = this.map, s = this.seats[i]; if (!s.link) return;
     s.link.send({ k: 'i', me: i, names: this.names, ...packMap(m), facs: this.facs });
-    s.link.send(this.sim.snapFor(i));
+    const first = this.sim.snapFor(i); s.feed = new Feed(first); s.link.send(first);
   }
   again() {
     if (this.mode === 'guest') { this.link.send({ k: 'again' }); return; }
@@ -134,8 +139,13 @@ class Game {
   startGuest(link) {
     this.link = link; this.sim = this.seats = null; link.send({ k: 'h', f: this.fac, n: this.name, id: ME });
     link.on.msg = m => {
-      if (m.k === 'i') { this.map = unpackMap(m); this.facs = m.facs; this.names = m.names.map(cleanName); this.view = new View(170); this.r.setMap(this.map); this.enter(m.me, 'guest'); this.pause(null); }
-      else if (m.k === 's') { if (this.mode === 'guest') this.view.push(m, performance.now()); }
+      if (m.k === 'i') { this.map = unpackMap(m); this.facs = m.facs; this.names = m.names.map(cleanName); this.view = new View(170, true); this.mirror = null; this.r.setMap(this.map); this.enter(m.me, 'guest'); this.pause(null); }
+      else if (m.k === 's' || m.k === 'd') { // первый снимок целиком, дальше только разница
+        if (this.mode !== 'guest') return;
+        const s = m.k === 's' ? m : this.mirror?.take(m); if (!s) return;
+        if (m.k === 's') this.mirror = new Mirror(m);
+        link.sendSoft({ k: 'a', t: s.t }); this.view.push(s, performance.now());
+      }
       else if (m.k === 'e') this.notice(m.m, m.x, m.y);
       else if (m.k === 'room') { if (this.mode === 'guest') { this.pause(null); this.leaveField(); } this.onRoom?.(m); }
       else if (m.k === 'wait') { if (this.mode === 'guest') this.pause(m.m); }
@@ -171,13 +181,26 @@ class Game {
         this.sim.events.length = 0;
         const all = this.sim.snapshot(), fx = this.sim.fx.splice(0);
         if (this.mode === 'host') this.seats.forEach((s, i) => {
-          if (!s.link) return;
-          s.fx.push(...this.sim.fxFor(i, fx)); if (this.sim.tick % 2 === 0 && s.link.sendSoft({ ...this.sim.snapFor(i, all), x: s.fx })) s.fx = [];
+          if (!s.link || !s.feed) return;
+          const m = s.feed.next(this.sim.snapFor(i, all), this.sim.fxFor(i, fx)); if (m) s.link.sendSoft(m);
         });
         this.view.push({ ...this.sim.snapFor(0, all), x: this.sim.fxFor(0, fx) }, now);
       }
     }
-    if (now - this.beat > 1000) { this.beat = now; this.link?.beat(); $('#ping').textContent = this.mode === 'solo' ? 'Тренировка' : this.link?.open ? `Связь ${this.link.ping} мс` : 'Нет связи'; }
+    if (now - this.beat > 1000) { this.beat = now; this.link?.beat(); this.health(); }
+  }
+  // Строка о связи. Наведите мышь: у создателя там каждый гость, и видно, сеть у него тормозит или сам компьютер
+  health() {
+    const p = $('#ping'), l = this.link, how = r => r ? 'через посредника' : 'напрямую';
+    if (this.mode === 'solo') { p.textContent = 'Тренировка'; p.title = ''; return; }
+    if (!l?.open) { p.textContent = 'Нет связи'; p.title = ''; return; }
+    if (this.mode === 'guest') {
+      const v = this.view, st = { k: 'st', fps: document.hidden ? 0 : this.r.fps || -1, lost: Math.round(v.lost / (v.lost + v.came || 1) * 100), stalls: v.stalls, relay: l.relay }; v.lost *= .9; v.came *= .9; l.send(st);
+      p.textContent = `Связь ${l.ping} мс${l.relay ? ', через посредника' : ''}`; p.title = tell(st, how);
+    } else {
+      p.textContent = `Связь ${l.ping} мс`;
+      p.title = this.begun ? this.seats.map((s, i) => s.link && s.st ? `${this.names[i]}: ${s.link.ping} мс, ${tell(s.st, how)}` : '').filter(Boolean).join('\n') : '';
+    }
   }
   send(d) { if (this.mode === 'guest') this.link.send({ k: 'c', d }); else this.sim?.command(this.me, d); }
 
