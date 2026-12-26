@@ -64,8 +64,8 @@ export class Cars {
       return false;
     });
   }
-  // Занято ли место, куда машина u выедет, если тронется: от a и дальше на её длину. Чтобы не вставать на перекрёстке и на рельсах
-  full(u, a) { const l = DEF[u.type].len; return this.list.some(m => m !== u && m.v < 1.5 && [.3, .5, .8, 1.1].some(k => { const [x, y] = this.at(u.r, a + l * k); return this.body(m).some(p => Math.hypot(p[0] - x, p[1] - y) < .9); })); }
+  // Занято ли место, куда машина u выедет, если тронется: от a и дальше на её длину. Чтобы не вставать на перекрёстке и на рельсах. Возвращает того, кто мешает
+  full(u, a) { const l = DEF[u.type].len; return this.list.find(m => m !== u && m.v < 1.5 && [.3, .5, .8, 1.1].some(k => { const [x, y] = this.at(u.r, a + l * k); return this.body(m).some(p => Math.hypot(p[0] - x, p[1] - y) < .9); })); }
   drive(u) {
     const { sim } = this, d = DEF[u.type], { r } = u, half = d.len / 2, now = sim.tick, nose = u.d + half, need = u.v * u.v / (2 * BRAKE) + u.v * DT, far = need + 2.2;
     let gap = 1e9, man = false, jam = false, top = d.speed * (u.rash ? 1.25 : 1), near = 0; // gap — сколько можно проехать, near — рядом бобик: прижаться к обочине
@@ -81,16 +81,17 @@ export class Cars {
     const b = r.boxes.find(b => b !== u.box && b.b > nose && b.stop > nose - .8);
     if (b && b.stop - nose < far) {
       const s = b.yard ? 2 : signal(b.j, b.g, now), left = b.stop - nose, red = s === 2 || s === 1 && left < need ? false : !u.rash;
-      if (red || this.list.some(m => m.box && m !== u && clash(m.box, b)) || u.push <= now && (this.full(u, b.b) || b.yard && this.cross(u, b))) stop(left); else if (left < .3 || left < need) u.box = b;
+      const m = !red && (this.list.find(m => m.box && m !== u && clash(m.box, b)) || u.push <= now && this.full(u, b.b)); if (m && left < 2.5 && sim.queues(m)) sim.holdAt(u, m.gate); // за перекрёстком очередь к поезду
+      if (red || m || u.push <= now && b.yard && this.cross(u, b)) stop(left); else if (left < .3 || left < need) u.box = b;
     }
     // трамвай, поезд и шлагбаум
     const pts = []; for (let q = .3; q < far; q += .4) { const p = this.at(r, nose + q); if (inside(p)) pts.push([q, ...p]); }
     const [x0, y0] = this.at(r, nose), on = inside([x0, y0]) && (sim.onRail(x0, y0) || sim.trackAt(x0, y0));
     if (!on) for (const [q, x, y] of pts) if (sim.onRail(x, y) || sim.trackAt(x, y)) {
       let e = nose + q; for (let k = 0; k < 20; k++) { const p = this.at(r, e); if (!inside(p) || !sim.onRail(...p) && !sim.trackAt(...p)) break; e += .5; } // e — где рельсы кончатся
-      if (sim.tram && sim.onRail(x, y) && sim.tramNear((y | 0) * sim.N + (x | 0)) || sim.trackAt(x, y) && sim.trainNear(x, y) || this.full(u, e)) stop(q - .3); break;
+      if (sim.tram && sim.onRail(x, y) && sim.tramNear((y | 0) * sim.N + (x | 0)) || this.full(u, e)) stop(q - .3); if (sim.trackAt(x, y) && sim.trainNear(x, y)) { stop(q - .3); if (q < 2.5) sim.holdAt(u, [x, y]); } break;
     }
-    if (on && inside([u.x, u.y]) && sim.trains.length && sim.trackAt(u.x, u.y) !== 1 && pts.some(([, x, y]) => sim.trackAt(x, y) === 1 && sim.trainNear(x, y, 25))) stop(0); // уже за шлагбаумом, а поезд вот-вот
+    if (on && inside([u.x, u.y]) && sim.trains.length && sim.trackAt(u.x, u.y) !== 1 && pts.some(([, x, y]) => sim.trackAt(x, y) === 1 && sim.trainNear(x, y, 2.5))) { stop(0); sim.holdAt(u, [u.x, u.y]); } // уже за шлагбаумом, а поезд вот-вот
     // кто впереди: машины и люди
     const way = []; for (let q = 0; q < far + .5; q += .4) way.push([q, ...this.at(r, nose + q, u.off)]);
     const sees = (x, y, R) => { for (const [q, a, b] of way) if (Math.hypot(a - x, b - y) < R) return q; return -1; };
@@ -100,12 +101,13 @@ export class Cars {
         if (m.type === 'bobik' && D < 9) { near = 1; if (!sim.parked(m) && D < 5) stop(0); }
         if (u.push > now) continue;
         let q = -1; for (const p of this.body(m)) { const k = sees(...p, .92); if (k >= 0 && (q < 0 || k < q)) q = k; }
-        if (q >= 0) { stop(q - 1); jam = true; }
+        if (q >= 0) { stop(q - 1); jam = true; if (q < 2.5 && sim.queues(m)) sim.holdAt(u, m.gate); }
       } else if (!m.ghost && u.push <= now && !(u.rash && m.o < NONE)) { const q = sees(m.x, m.y, d.hw + .4); if (q >= 0) { stop(q - .6); man = true; } }
     }
     // постоял перед людьми — сигналит, потом медленно расталкивает; застрял среди машин — объезжает
     const calm = man && gap < .5 ? TRAFFIC.patience : jam && gap < .5 && !b && !yard ? TRAFFIC.patience + 5 + u.id % 4 : 0;
     u.wait = calm && u.v < .3 ? u.wait + 1 : 0; if (calm && u.wait * DT > calm) { u.push = now + 3 / DT; u.wait = 0; }
+    if (u.held === now) u.wait = u.hold = 0; // у шлагбаума очередь стоит спокойно: никто не сигналит и не объезжает
     u.hold = u.v < .1 && !this.parked(u) ? (u.hold || 0) + 1 : 0; if (u.hold * DT > 22 && !man && (jam || b?.yard)) { u.push = now + 4 / DT; u.hold = 0; } // затор, который сам не рассосётся
     if (u.push > now) top = Math.min(top, 1.3);
     // к обочине, если там не стоит ничего твёрдого
