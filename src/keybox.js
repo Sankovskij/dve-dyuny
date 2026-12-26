@@ -58,7 +58,7 @@ export function keybox(opened) {
   // Подсказки и справка называют назначенные клавиши
   keys.onChange(() => {
     for (const s of document.querySelectorAll('[data-keys]')) s.textContent = s.dataset.keys === 'pan' ? keys.pan() : s.dataset.keys.split(' ').map(a => keys.name(a)).join(', ');
-    const o = keys.overlap(); $('#helpover').textContent = o.length ? `Когда видны кнопки внизу справа, ${o.map(a => keys.name(a)).join(' и ')} нажимают их, а не двигают карту` : '';
+    const o = keys.overlap(); $('#helpover').textContent = o.length ? `Когда видны кнопки внизу справа, ${o.join(' и ')} ${o.length > 1 ? 'нажимают' : 'нажимает'} их, а не ${o.length > 1 ? 'двигают' : 'двигает'} карту` : '';
     $('#keyset').textContent = `Управление: ${SCHEMES[keys.scheme].name}`;
   });
 }

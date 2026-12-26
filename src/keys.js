@@ -6,7 +6,7 @@ export const MAC = /Mac|iPhone|iPad/.test(nav?.platform || '');
 export const ACTS = {
   up: 'Карта вверх', down: 'Карта вниз', left: 'Карта влево', right: 'Карта вправо',
   home: 'Вернуться на базу', idle: 'Следующий рабочий без дела', help: 'Открыть справку',
-  attack: 'В атаку', stop: 'Стоп', b1: 'Кнопка 1', b2: 'Кнопка 2', b3: 'Кнопка 3', cancel: 'Отменить найм или стройку',
+  attack: 'В атаку', stop: 'Стоп', b1: 'Нанять или строить, 1-я', b2: 'Нанять или строить, 2-я', b3: 'Нанять или строить, 3-я', cancel: 'Отменить найм или стройку',
   pick: 'Выбрать отряд', save: 'Запомнить отряд', add: 'Добавить в отряд',
 };
 export const GROUPS = [['Карта', ['up', 'down', 'left', 'right', 'home', 'idle', 'help']], ['Кнопки внизу справа', ['attack', 'stop', 'b1', 'b2', 'b3', 'cancel']], ['Отряды, вместе с цифрой 1–9', ['pick', 'save', 'add']]];
@@ -89,14 +89,14 @@ export class Keys {
   // Щелчок по плашке отряда с теми же Ctrl, Alt, Shift, что у «Добавить в отряд»
   adds(e) { const m = modsOf(e); return !!m && this.binds.add.some(c => split(c)[0] === m); }
   mods(act) { return [...new Set(this.binds[act].map(c => split(label(c))[0].replace(/ \+ ?$|\+$/, '')).filter(Boolean))]; }
-  short(act) { const c = this.binds[act][0]; return c ? label(c) : ''; }
+  short(act) { const c = this.binds[act][0]; return c ? label(c).replaceAll(' + ', '+') : ''; } // коротко, для кнопки
   name(act, any) { return this.binds[act].map(c => label(c, any)).join(' или ') || 'клавиша не назначена'; }
   pan() {
     const row = i => PAN.map(a => this.binds[a][i]).filter(Boolean), out = [];
     for (let i = 0; i < SLOTS; i++) { const l = row(i); if (l.length) out.push(l.join() === PAN.map(a => ARROWS[a][0]).join() ? 'Стрелки' : l.every(c => /^Key.$/.test(c)) ? l.map(c => label(c)).join('') : l.map(c => label(c)).join(', ')); }
     return out.join(', ') || 'клавиши не назначены';
   }
-  overlap() { return BTN.filter(b => this.binds[b].some(c => PAN.some(p => this.binds[p].some(d => same(c, d))))); }
+  overlap() { return BTN.flatMap(b => this.binds[b].filter(c => PAN.some(p => this.binds[p].some(d => same(c, d))))).map(c => label(c)); } // клавиши, общие у карты и кнопок
 }
 let store; try { store = globalThis.sessionStorage; } catch {}
 export const keys = new Keys(store);

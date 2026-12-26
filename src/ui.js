@@ -220,7 +220,7 @@ export class UI {
       for (const a of this.acts) {
         const b = el('button', a.icon ? 'act' : 'act plain'); b.title = a.hint;
         if (a.icon) b.append(this.icon(a.icon, me));
-        b.append(el('span', '', a.label)); if (a.cost) b.append(a.em = el('em', '', a.cost)); if (keys.short(a.k)) b.append(el('kbd', '', keys.short(a.k)));
+        b.append(el('span', '', a.label)); if (a.cost) b.append(a.em = el('em', '', a.cost)); if (keys.short(a.k)) b.append(el('kbd', keys.short(a.k).length > 5 ? 'long' : '', keys.short(a.k)));
         b.onclick = () => { a.run(); b.blur(); }; a.el = b; acts.append(b);
       }
     }
