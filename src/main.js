@@ -106,7 +106,10 @@ class Game {
     this.host(new Sim(newMap(this.size, this.kind, n), this.seats.map(s => s.f), true, undefined, distinct(this.seats.map(s => s.n))));
     this.enter(0, 'host'); this.seats.forEach((s, i) => this.sendInit(i)); this.checkGone();
   }
-  solo() { this.host(new Sim(newMap(this.size, this.kind), [this.fac, FACS[(FACS.indexOf(this.fac) + 1) % 3]], false, undefined, distinct([this.name, anyName()]))); this.enter(0, 'solo'); }
+  solo() {
+    if (this.link) { this.link.on = {}; this.link.close(); this.link = this.seats = null; } // начал один из пустой комнаты: код больше не действует
+    this.host(new Sim(newMap(this.size, this.kind), [this.fac, FACS[(FACS.indexOf(this.fac) + 1) % 3]], false, undefined, distinct([this.name, anyName()]))); this.enter(0, 'solo');
+  }
   // Все, кто на связи, снова собираются в комнате и заново отмечают, что готовы
   gather() { this.begun = false; this.pause(null); this.seats = this.seats.filter(s => s.host || s.link); for (const s of this.seats) s.r = false; this.leaveField(); this.sendRoom(); }
   leaveField() { this.mode = 'lobby'; this.snd.leave(); for (const k of ['onCard', 'onBonus', 'onIncome', 'onLoot', 'onAlarm', 'onWord']) this.r[k] = null; this.ended = false; this.sel = []; this.place = null; $('#hud').hidden = $('#over2').hidden = true; for (const q of ['#giveupbox', '#quitbox', '#helpbox']) $(q).hidden = true; $('#lobby').hidden = false; this.ui.clear(); }
@@ -430,7 +433,7 @@ function settings(snd) {
 }
 
 // --- меню ---
-const show = id => { for (const s of document.querySelectorAll('#lobby section')) s.hidden = s.id !== id; $('#who').hidden = id === 'busy'; $('#lead').hidden = id !== 'start'; $('#lobby').classList.toggle('wide', id === 'room'); if (id !== 'room') $('#mapset').hidden = true; };
+const show = id => { for (const s of document.querySelectorAll('#lobby section')) s.hidden = s.id !== id; $('#who').hidden = id !== 'room'; $('#lead').hidden = id !== 'start'; $('#lobby').classList.toggle('wide', id === 'room'); if (id !== 'room') $('#mapset').hidden = true; };
 const err = $('#err');
 let pending = null;
 function lobbyError(m) { pending?.close(); pending = null; const g = window.game; if (g) g.link = g.seats = null; err.textContent = m; err.hidden = false; show('start'); }
@@ -443,7 +446,7 @@ function boot() {
   watchErrors(() => `Версия ${VERSION}, ${role[g.mode]}, карта ${g.map?.kind} ${g.map?.N} № ${g.map?.seed}, шаг ${g.view?.tick || 0}\n${navigator.userAgent}`, t => { if (g.link instanceof GuestLink) g.link.send({ k: 'err', t }); });
   const web = /^https?:$/.test(location.protocol), say = (b, t) => { const was = b.dataset.t ||= b.textContent; b.textContent = t; setTimeout(() => { b.textContent = was; }, 1800); };
   // --- комната ---
-  let solo = false;
+  let solo = false, alone = false; // alone: создатель в комнате один и может начать тренировку
   g.onRoom = d => {
     solo = !!d.solo; const l = $('#seats'), mine = d.host || solo;
     show('room'); $('#roomhead').textContent = solo ? 'Тренировка' : d.host ? 'Зовите друзей' : 'Вы в игре';
@@ -459,10 +462,10 @@ function boot() {
     for (const b of $('#sizes').children) { const s = sideOf(+b.dataset.n, n); b.lastChild.textContent = `${s}×${s}`; }
     const wait = solo ? [] : d.l.filter((p, i) => i && !p.r).map(p => p.n), me = !mine && d.l[d.me].r, rb = $('#ready');
     rb.hidden = mine; rb.textContent = me ? 'Я ещё не готов' : 'Готов'; rb.classList.toggle('alt', me); rb.onclick = () => g.link?.send({ k: 'ready', v: !me });
-    const go = $('#go'); go.hidden = !mine; go.disabled = !solo && (n < 2 || wait.length > 0); go.textContent = solo ? 'Старт' : n < 2 ? 'Старт' : `Старт: ${n} ${n > 4 ? 'игроков' : 'игрока'}`;
-    $('#gohint').textContent = solo ? 'Соперник в тренировке ничего не делает.' : d.host ? n < 2 ? 'Начать можно, когда войдёт хотя бы один друг. Всего до четырёх игроков.' : wait.length ? `Начать можно, когда все будут готовы. Ждём: ${wait.join(', ')}.` : n < MAX_PLAYERS ? 'Все готовы. Можно начинать или подождать остальных. Не закрывайте это окно.' : 'Все в сборе и готовы!' : me ? wait.length ? `Ждём, когда будут готовы: ${wait.join(', ')}.` : 'Все готовы. Ждём, когда создатель нажмёт «Старт».' : 'Нажмите «Готов», иначе создатель не сможет начать. Имя и фракцию можно поменять и потом.';
+    const go = $('#go'); alone = !!d.host && n < 2; go.hidden = !mine; go.disabled = wait.length > 0; go.classList.toggle('alt', alone); go.textContent = solo ? 'Старт' : alone ? 'Начать одному' : `Старт: ${n} ${n > 4 ? 'игроков' : 'игрока'}`;
+    $('#gohint').textContent = solo ? 'Соперник в тренировке ничего не делает.' : d.host ? n < 2 ? 'Ждём друзей, всего до четырёх игроков. Если начнёте один, будет тренировка, а войти по этому коду уже не получится.' : wait.length ? `Начать можно, когда все будут готовы. Ждём: ${wait.join(', ')}.` : n < MAX_PLAYERS ? 'Все готовы. Можно начинать или подождать остальных. Не закрывайте это окно.' : 'Все в сборе и готовы!' : me ? wait.length ? `Ждём, когда будут готовы: ${wait.join(', ')}.` : 'Все готовы. Ждём, когда создатель нажмёт «Старт».' : 'Нажмите «Готов», иначе создатель не сможет начать. Имя и фракцию можно поменять и потом.';
   };
-  $('#go').onclick = () => { if (solo) g.solo(); else g.start(); };
+  $('#go').onclick = () => { if (solo || alone) g.solo(); else g.start(); };
   $('#create').onclick = async () => {
     err.hidden = true; show('busy'); $('#busytext').textContent = 'Создаём игру…';
     const l = pending = new HostLink();
@@ -517,6 +520,6 @@ function boot() {
   for (const b of [$('#leave'), $('#waitquit'), $('#overquit')]) b.onclick = () => { g.leaving = true; g.link?.close(); history.replaceState(null, '', location.pathname + location.search); location.reload(); };
   show('start');
   // пришёл по ссылке с кодом: осталось нажать «Войти»
-  const asked = cleanCode(location.hash.slice(1)); if (asked.length === 5) { $('#codein').value = asked; $('#lead').textContent = 'Вас позвали в игру. Выберите, за кого вы, и нажмите «Войти».'; $('#joinform button').classList.remove('alt'); $('#create').classList.add('alt'); }
+  const asked = cleanCode(location.hash.slice(1)); if (asked.length === 5) { $('#codein').value = asked; $('#lead').textContent = 'Вас позвали в игру, код уже вписан. Нажмите «Войти», а за кого играть, выберете потом.'; $('#create').classList.add('alt'); }
 }
 boot();

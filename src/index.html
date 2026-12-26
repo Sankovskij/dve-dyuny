@@ -20,7 +20,8 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--glow);outline-o
 h1{font-size:clamp(52px,6.6vw,80px);line-height:.88;margin:0 0 14px;font-weight:800;letter-spacing:-.02em}
 #lobby p{margin:0 0 22px;color:var(--ink);font-size:18px}
 #lobby section{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}#lobby section p{margin:0}
-#joinform{display:flex;gap:10px}#codein{flex:1;min-width:0;border:2px solid var(--line);border-radius:6px;background:#240e10;padding:10px 14px;font-size:22px;font-weight:700;letter-spacing:.12em}
+#start .way{border-radius:8px;padding:16px 20px 18px;text-align:left}#start .way b{display:block;font-size:26px;line-height:1.15;font-weight:800}#start .way span{display:block;font-size:17px;line-height:1.3;font-weight:500;margin-top:4px}
+#start div.way{background:var(--bg2)}#joinform{display:flex;gap:10px;margin-top:12px}#codein{flex:1;min-width:0;border:2px solid var(--line);border-radius:6px;background:#240e10;padding:10px 14px;font-size:22px;font-weight:700;letter-spacing:.12em}
 #codein::placeholder{color:#a98468;letter-spacing:0;font-weight:500;font-size:18px}
 #code{font-size:68px;line-height:1;font-weight:800;letter-spacing:.1em;color:var(--glow);user-select:text;-webkit-user-select:text}
 #err{background:#8c1f2c;border-radius:6px;padding:10px 14px;margin:0 0 16px!important;font-size:17px!important}
@@ -181,7 +182,7 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:7px 18px;margin:0}dt{font-wei
 
 <div id="lobby"><div>
   <h1>Мой район</h1>
-  <p id="lead">Стратегия на двоих, троих или четверых. Один создаёт игру, остальные входят по коду.</p>
+  <p id="lead">Стратегия на двоих, троих или четверых.</p>
   <p id="err" role="alert" hidden></p>
   <div id="left"><div id="who">
     <label for="name">Как вас звать</label>
@@ -192,9 +193,10 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:7px 18px;margin:0}dt{font-wei
     <div id="mapset"><div id="sizes" role="group" aria-label="Размер карты"></div><div id="kinds" role="group" aria-label="Вид карты"></div></div>
   </div>
   <section id="start">
-    <button class="btn" id="create">Создать игру</button>
-    <form id="joinform"><input id="codein" placeholder="Код друга" aria-label="Код друга" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="btn alt">Войти</button></form>
-    <button class="link" id="solo">Потренироваться одному</button>
+    <button class="btn way" id="create"><b>Создать игру</b><span>Получите код и позовёте до трёх друзей</span></button>
+    <div class="way"><b>Подключиться</b><span>Введите код, который прислал друг</span>
+      <form id="joinform"><input id="codein" placeholder="Код" aria-label="Код друга" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="btn">Войти</button></form></div>
+    <button class="btn alt way" id="solo"><b>Потренироваться одному</b><span>Без друзей и без кода</span></button>
   </section>
   <section id="busy" hidden><p id="busytext"></p><button class="link back">Отмена</button></section>
   <section id="room" hidden>
