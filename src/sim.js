@@ -1097,7 +1097,7 @@ export class Sim {
     const [x, y] = this.path.nearestFree(u.x + Math.random() * 2 - 1, u.y + Math.random() * 2 - 1);
     const g = { id: this.nextId++, type: u.type, role: u.role, kind: 'unit', o: u.o, hp: u.hp, x, y, a: u.a, carry: 0, st: 0, ord: u.ord ? { k: 'attack', t: u.ord.t, auto: true, hx: x, hy: y } : null, path: null, stuck: 0, lx: x, ly: y, next: this.tick + 15, seq: 0, hits: 0, stun: 0, slow: 0, weak: 0, charm: 0, rush: false, ghost: this.tick + 200, master: u.id };
     this.ents.set(g.id, g);
-    this.fx.push([this.tick, 'm', +x.toFixed(1), +y.toFixed(1)]);
+    this.fx.push([this.tick, 'm', +x.toFixed(1), +y.toFixed(1), g.id, u.id]); // чей двойник: у хозяина он сразу попадает в выделение
   }
   land(p) {
     if (p.sky) { for (const e of [...this.all('unit')]) if (e.o < NONE && Math.hypot(e.x - p.x, e.y - p.y) < STORM.splash) this.hurt(e, STORM.dmg, p.u); return; }

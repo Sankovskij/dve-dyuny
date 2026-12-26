@@ -5,6 +5,7 @@ import { TEAM_CSS, blinkOn, raided } from './render.js';
 
 const $ = s => document.querySelector(s);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+export const ALT = /Mac|iPhone|iPad/.test(navigator.platform) ? 'Option' : 'Alt';
 export const KEYS = ['KeyQ', 'KeyE', 'KeyR'], KN = ['Q', 'E', 'R'];
 
 // Панели внизу и вверху экрана. Все действия уходят наружу через g.act(...)
@@ -22,11 +23,12 @@ export class UI {
     for (const n of ['pointerup', 'pointercancel']) this.mm.addEventListener(n, () => { this.mdrag = false; });
     $('#idle').addEventListener('click', () => g.nextIdle());
     $('#help').addEventListener('click', () => this.toggleHelp());
-    $('#helpbox button').addEventListener('click', () => this.toggleHelp(false));
+    for (const b of document.querySelectorAll('#helpbox button')) b.addEventListener('click', () => this.toggleHelp(false));
+    $('#helpbox').addEventListener('click', e => { if (e.target.id === 'helpbox') this.toggleHelp(false); }); // щелчок мимо окна
     $('#quit').addEventListener('click', () => g.askQuit());
     $('#giveup').addEventListener('click', () => { if (!g.ended) $('#giveupbox').hidden = false; });
   }
-  toggleHelp(v) { const h = $('#helpbox'); h.hidden = v === undefined ? !h.hidden : !v; }
+  toggleHelp(v) { const h = $('#helpbox'); h.hidden = v === undefined ? !h.hidden : !v; if (h.hidden) document.activeElement?.blur?.(); else { this.g.keys.clear(); $('#helptext').focus(); } } // в фокусе — стрелки и пробел листают текст
   setMap(map) {
     const c = this.base = document.createElement('canvas'); c.width = c.height = map.N;
     const x = c.getContext('2d'), im = x.createImageData(map.N, map.N), home = [156, 142, 132];
@@ -126,7 +128,7 @@ export class UI {
     const { sel, me } = this.g, own = sel.filter(e => e.o === me), a = [];
     if (own.some(e => e.role === 'worker')) buildable(this.g.facs[me]).forEach((t, i) => a.push({ k: KEYS[i], kn: KN[i], label: DEF[t].name, hint: DEF[t].hint, cost: DEF[t].cost, icon: t, run: () => this.g.startPlace(t) }));
     if (own.some(e => e.kind === 'unit')) a.push({ k: 'KeyA', kn: 'A', label: 'В атаку', hint: 'Идти к точке и бить всех по пути: сначала тех, кто бьёт вас, потом ближних', run: () => this.g.startAttack() });
-    if (own.some(e => e.kind === 'unit')) a.push({ k: 'KeyS', kn: 'S', label: 'Стоп', hint: 'Бросить текущее дело', run: () => this.g.send({ c: 'stop', ids: own.map(e => e.id) }) });
+    if (own.some(e => e.kind === 'unit')) a.push({ k: 'KeyS', kn: 'S', label: 'Стоп', hint: 'Бросить текущее дело', run: () => this.g.send({ c: 'stop', ids: this.g.own('unit').map(e => e.id) }) });
     const b = own.length === 1 && own[0].kind === 'building' ? own[0] : null;
     if (b) {
       if (b.prog < 100) a.push({ k: 'KeyX', kn: 'X', label: 'Отменить стройку', hint: 'Вся еда вернётся', run: () => this.g.send({ c: 'cancel', t: b.id }) });
@@ -135,11 +137,12 @@ export class UI {
         if (DEF[b.type].trains.length) a.push({ k: 'KeyX', kn: 'X', label: 'Отменить найм', hint: 'Последний в очереди', off: () => !this.g.sel[0]?.q?.length, run: () => this.g.send({ c: 'cancel', t: b.id }) });
       }
     }
-    // несколько одинаковых зданий: нанимают все сразу, а если денег мало, то где очередь короче (решает train в sim.js); отменяет то, где длиннее
-    const type = own[0]?.type, many = own.length > 1 && own[0].kind === 'building' && DEF[type].trains.length && own.every(e => e.type === type);
-    if (many && own.some(e => e.prog >= 100)) {
-      const ready = () => this.g.own('building').filter(e => e.type === type && e.prog >= 100);
-      DEF[type].trains.forEach((t, i) => a.push({ k: KEYS[i], kn: KN[i], label: DEF[t].name, hint: `${DEF[t].hint}. По одному в каждое выделенное здание, а если денег мало — туда, где очередь короче`, cost: DEF[t].cost, icon: t, full: () => ready().every(e => e.q.length >= QUEUE_MAX), run: () => this.g.send({ c: 'train', ts: ready().map(e => e.id), u: t }) }));
+    // несколько зданий: каждого бойца нанимают все, кто умеет, а если денег мало, то где очередь короче (решает train в sim.js); отменяет то, где длиннее
+    const who = own.length > 1 && own[0].kind === 'building' ? own.filter(e => e.prog >= 100 && DEF[e.type].trains.length) : [];
+    if (who.length) {
+      const ready = t => this.g.own('building').filter(e => e.prog >= 100 && DEF[e.type].trains.length && (!t || DEF[e.type].trains.includes(t)));
+      const can = [...new Set(who.sort((p, q) => (q.role === 'base') - (p.role === 'base')).flatMap(e => DEF[e.type].trains))]; // рабочий всегда первый
+      can.forEach((t, i) => a.push({ k: KEYS[i], kn: KN[i], label: DEF[t].name, hint: `${DEF[t].hint}. По одному в каждое выделенное здание, где его нанимают, а если денег мало — туда, где очередь короче`, cost: DEF[t].cost, icon: t, full: () => ready(t).every(e => e.q.length >= QUEUE_MAX), run: () => this.g.send({ c: 'train', ts: ready(t).map(e => e.id), u: t }) }));
       a.push({ k: 'KeyX', kn: 'X', label: 'Отменить найм', hint: 'Последний в самой длинной очереди', off: () => !ready().some(e => e.q.length), run: () => { const e = ready().sort((p, q) => q.q.length - p.q.length)[0]; if (e?.q.length) this.g.send({ c: 'cancel', t: e.id }); } });
     }
     return a;
@@ -156,18 +159,20 @@ export class UI {
     if (e.role === 'eco') return `Доход: +${INCOME.give} за ${INCOME.every} секунд. Рабочих: ${e.workers} из ${DEF[e.type].slots}`;
     return e.q.length ? `Нанимается: ${DEF[e.q[0]].name}` : DEF[e.type].hint;
   }
-  // Плашки отрядов над миникартой: номер, кого больше всего и сколько осталось. Яркая — отряд выделен
+  // Плашки отрядов над миникартой: номер и значки всех, кто в отряде, людей или зданий, со счётом. Яркая — отряд выделен
   squads() {
     const { g } = this, on = new Set(g.sel.map(e => e.id)), rows = [];
     for (const n in g.groups) {
       const l = g.squad(n); if (!l.length) continue;
-      const by = {}; for (const e of l) by[e.type] = (by[e.type] || 0) + 1;
-      rows.push({ n, c: l.length, t: Object.keys(by).sort((a, b) => by[b] - by[a])[0], on: l.length === on.size && l.every(e => on.has(e.id)) });
+      const by = {}; for (const e of l) if (!g.twins.has(e.id)) by[e.type] = (by[e.type] || 0) + 1; // двойников не считаем
+      const t = Object.keys(by).sort((a, b) => by[b] - by[a]).map(k => [k, by[k]]); if (!t.length) continue;
+      rows.push({ n, t, on: l.length === on.size && l.every(e => on.has(e.id)) });
     }
     const key = JSON.stringify(rows); if (key === this.skey) return; this.skey = key;
     $('#squads').replaceChildren(...rows.map(r => {
-      const b = el('button', r.on ? 'on' : ''); b.title = `Отряд ${r.n}: клавиша ${r.n}, дважды — показать на карте`;
-      b.append(el('kbd', '', r.n), this.icon(r.t, g.me), el('b', '', r.c)); b.onpointerdown = e => { if (e.button === 0) g.pickSquad(r.n); }; return b;
+      const b = el('button', r.on ? 'on' : ''); b.title = `Отряд ${r.n}: ${r.t.map(([k, c]) => `${DEF[k].name} — ${c}`).join(', ')}. Клавиша ${r.n} — выбрать, дважды — показать на карте. ${ALT} + ${r.n} или ${ALT} + щелчок — добавить выделенных`;
+      b.append(el('kbd', '', r.n)); for (const [k, c] of r.t) { const s = el('span'); s.append(this.icon(k, g.me), el('b', '', c)); b.append(s); }
+      b.onpointerdown = e => { if (e.button === 0) e.altKey ? g.saveSquad(r.n, true) : g.pickSquad(r.n); }; return b;
     }));
   }
   // Кто играет: цвет, имя, фракция. Выбывшие зачёркнуты
@@ -206,7 +211,7 @@ export class UI {
       } else info.append(el('p', 'none', 'Щёлкните по своему человеку или дому. Рамкой можно выделить сразу нескольких.'));
     }
     // Кнопки не пересоздаём, когда меняется только очередь: иначе они выскакивают из-под мыши и быстрый щелчок теряется
-    const akey = sel.map(e => e.id).join() + '|' + sel.map(e => e.kind === 'building' && e.prog < 100 ? 1 : 0).join('');
+    const akey = (sel[0]?.kind === 'unit' ? sel.map(e => `${e.o === me}${e.role === 'worker'}`).filter((k, i, a) => a.indexOf(k) === i).sort() : sel.map(e => e.id + (e.prog < 100 ? '-' : ''))).join(); // люди гибнут, двойники появляются и пропадают, а кнопки те же
     if (akey !== this.akey || !this.acts) {
       this.akey = akey; const acts = $('#acts'); acts.replaceChildren();
       this.acts = this.actions();
