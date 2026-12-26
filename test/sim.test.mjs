@@ -583,9 +583,26 @@ if (part('fight')) {
     s.remove(h); assert.equal(s.nextHouse(0, h.cx, h.cy), null); s.mem[0].set(next.id, []); assert.equal(s.nextHouse(0, h.cx, h.cy).raid, next.id);
   }
 }
+// послали снести здание, а там защитники: отбиваются и сносят; за убежавшим не гонятся; «идти» на удары не отвечает; рабочие не отвлекаются
+{
+  const make = () => { const s = new Sim(arena(), ['gop', 'alco']), c = s.N / 2, h = s.addPlace('alco_army', 1, c, c); s.finish(h); return [s, c, h, (t, o, x, y) => s.addUnit(t, o, c + x, c + y)]; };
+  { const [s, c, h, add] = make(), us = [0, 1, 2, 3, 4, 5].map(i => add(i < 4 ? 'gop_melee' : 'gop_ranged', 0, -12, i)), foes = [0, 1, 2, 3].map(i => add(i < 3 ? 'alco_melee' : 'alco_ranged', 1, -3, i)); s.command(0, { c: 'attack', ids: ids(us), t: h.id });
+    run(s, 15); assert(foes.every(u => !s.ents.has(u.id)), 'отбились'); const l = us.filter(u => s.ents.has(u.id)); assert(l.length >= 3 && l.every(u => u.ord?.t === h.id), 'вернулись к зданию'); run(s, 60); assert(!s.ents.has(h.id), 'снесли'); }
+  { const [s, c, h, add] = make(), u = add('gop_melee', 0, -2, 1), w = add('gop_worker', 0, -2, 3), v = add('alco_ranged', 1, -12, 1); u.hp = v.hp = w.hp = 1e5; s.command(0, { c: 'attack', ids: ids([u, w]), t: h.id }); run(s, 2); assert.equal(u.ord.t, h.id, 'кто не бьёт, не мешает');
+    s.command(1, { c: 'attack', ids: [v.id], t: u.id }); run(s, 3); assert.equal(u.ord.t, v.id, 'отбивается'); assert.equal(w.ord.t, h.id); s.command(1, { c: 'move', ids: [v.id], x: c - 30, y: c }); run(s, 3); assert.equal(u.ord.t, h.id, 'не гонится');
+    s.command(0, { c: 'move', ids: [u.id], x: c - 2, y: c + 20 }); s.command(1, { c: 'attack', ids: [v.id], t: u.id }); run(s, 3); assert.equal(u.ord?.k, 'move', 'уходит, не отвечая'); }
+  { // чужой снос не отменяет приказ игрока, а снесли то самое — идёт к следующему
+    const [s, c, h, add] = make(), h2 = s.addPlace('alco_eco', 1, c + 8, c); s.finish(h2); const u = add('gop_melee', 0, -2, 1), by = add('gop_melee', 0, 5, 1), v = add('alco_melee', 1, -3, 1); v.hp = 1e5; u.hp = 1e5; s.command(0, { c: 'attack', ids: [u.id], t: h.id }); s.command(1, { c: 'attack', ids: [v.id], t: u.id }); run(s, 1); assert.equal(u.ord.back?.t, h.id);
+    s.hurt(h2, 1e5, by); assert.equal(u.ord.back.t, h.id); const h3 = s.addPlace('alco_eco', 1, c, c + 9); s.finish(h3); s.hurt(h, 1e5, by); assert.equal(u.ord.back.raid, h3.id); }
+}
+// мирных местных по «В атаку» не трогают, кто напал сам — получает; щелчком можно любого
+{
+  const go = (k, c, f) => { const s = new Sim(arena()), m = s.N / 2; s.addPost({ k, n: 1, at: [m, m], spots: [[m, m]] }); const l = [...s.all('unit')][0], us = [0, 1, 2, 3].map(i => s.addUnit('gop_melee', 0, m - 9, m + i)); s.command(0, c === 'attack' ? { c, ids: ids(us), t: l.id } : { c, ids: ids(us), x: m + 9, y: m + 2 }); run(s, 12); f(s, l); };
+  go('drunk', 'amove', (s, l) => assert.equal(l.hp, DEF.drunk.hp, 'пьяного не трогают')); go('drunk', 'attack', (s, l) => assert(l.hp < DEF.drunk.hp)); go('fizruk', 'amove', (s, l) => assert(l.hp < DEF.fizruk.hp, 'напал сам — получил'));
+}
 // бьют своего — свободные бойцы рядом вступаются, даже если обидчик дальше AGGRO; дальние, рабочие и посланные игроком нет
 {
-  const s = new Sim(arena()), c = s.N / 2, add = (t, o, x, y = 0) => s.addUnit(t, o, c + x, c + y), v = add('gop_melee', 0, 0), near = [add('gop_melee', 0, -3), add('gop_ranged', 0, -4, 2)], far = add('gop_melee', 0, -MATES - 3), w = add('gop_worker', 0, -2, 2), sent = add('gop_melee', 0, -3, 3), foe = add('goth_ranged', 1, 6.4);
+  const s = new Sim(arena()), c = s.N / 2, add = (t, o, x, y = 0) => s.addUnit(t, o, c + x, c + y), v = add('gop_melee', 0, 0), near = [add('gop_melee', 0, -3), add('gop_ranged', 0, -4, 2)], far = add('gop_melee', 0, -MATES - 3), w = add('gop_worker', 0, -2, 2), sent = add('gop_melee', 0, -3, 3), foe = add('alco_ranged', 1, 6.4);
   assert(near.every(u => Math.hypot(u.x - foe.x, u.y - foe.y) > AGGRO)); s.command(0, { c: 'move', ids: [sent.id], x: c - 3, y: c + 15 });
   s.hurt(v, 5, foe); assert(near.every(u => u.ord?.k === 'attack' && u.ord.t === foe.id), 'вступились'); assert(!far.ord && !w.ord && sent.ord.k === 'move'); run(s, 10); assert(!s.ents.has(foe.id), 'обидчик наказан');
 }
@@ -682,7 +699,8 @@ assert(SIGHT.unit * SIGHT.night > AGGRO && SIGHT.unit * SIGHT.night > DEF.gop_ra
   hit(a); hit(b); w.x = 44; hit(w, u); a.x = 43; assert.equal(s.acquire(u, AGGRO), a, 'рабочий, который ещё не достаёт, не в счёт'); s.remove(a); s.remove(b); hit(w); w.x = 46;
   const h = s.finish(s.addPlace('goth_eco', 1, 36, 39)); assert.equal(s.acquire(u, AGGRO), h); assert.equal(s.acquire(u, AGGRO, true), w); s.remove(w);
   s.command(0, { c: 'amove', ids: [u.id], x: 40, y: 41 }); run(s, 2); assert.equal(u.ord.t, h.id); const c = at('goth_melee', 1, 43, 42); hit(c, u); run(s, 1); assert.equal(u.ord.t, c.id, 'начали бить — здание подождёт'); s.remove(c);
-  s.command(0, { c: 'attack', ids: [u.id], t: h.id }); const d = at('goth_melee', 1, 42, 42); hit(d, u); run(s, 2); assert.equal(u.ord.t, h.id, 'кого указал игрок, того и бьёт'); s.remove(h); run(s, 1); assert.equal(u.ord.t, d.id, 'потом выбирает сам'); s.remove(d);
+  s.command(0, { c: 'attack', ids: [u.id], t: h.id }); const d = at('goth_melee', 1, 42, 42); hit(d, u); run(s, 2); assert.equal(u.ord.t, d.id, 'указали здание — сначала отбивается'); s.remove(d); run(s, 1); assert.equal(u.ord.t, h.id, 'и возвращается к зданию'); s.remove(h);
+  const e = at('goth_melee', 1, 44, 41), g = at('goth_melee', 1, 42, 42); g.hp = e.hp = 1e5; hit(g, u); s.command(0, { c: 'attack', ids: [u.id], t: e.id }); run(s, 2); assert.equal(u.ord.t, e.id, 'указали человека — бьёт его'); s.remove(e); run(s, 1); assert.equal(u.ord.t, g.id, 'потом выбирает сам'); s.remove(g);
   // раненого мента сами бросают, по щелчку добивают
   const cop = at('cop', LOCAL, 41, 40); [u.x, u.y] = [40, 40]; cop.post = { us: [cop], k: 'cop', at: [41, 40] }; u.ord = { k: 'attack', t: cop.id, auto: true, hx: 40, hy: 40 }; cop.hp = 40; s.hurt(cop, 1, u); assert(cop.limp); assert.notEqual(u.ord?.t, cop.id, 'бросил'); assert.equal(s.acquire(u, AGGRO), null);
   s.command(0, { c: 'attack', ids: [u.id], t: cop.id }); run(s, 5); assert(!s.ents.has(cop.id), 'по щелчку добил');
