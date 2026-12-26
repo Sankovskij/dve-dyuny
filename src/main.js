@@ -2,7 +2,7 @@ import { Renderer } from './render.js';
 import { UI } from './ui.js';
 import { View } from './view.js';
 import { Sim } from './sim.js';
-import { genMap, packMap, unpackMap } from './map.js';
+import { genMap, packMap, seatAllies, unpackMap } from './map.js';
 import { BONUS, DEF, FACS, FACTIONS, INCOME, KINDS, MAX_PLAYERS, NONE, SIZES, TICK, WORDS, canPlace, sideOf } from './defs.js';
 import { NAME_MAX, anyName, cleanName, distinct, nameFor } from './names.js';
 import { TEAM_CSS } from './render.js';
@@ -12,6 +12,7 @@ import { report, reportOf, watchErrors } from './errors.js';
 
 const $ = s => document.querySelector(s);
 const anyFac = () => FACS[Math.floor(Math.random() * 3)], newMap = (size, kind, players = 2) => genMap((Math.random() * 1e9) | 0, sideOf(size, players), kind, players); // kind не задан — вид карты случайный
+const sides = l => [0, 1].map(t => l.filter(p => p.t === t).length), evenTeams = l => sides(l).every(n => n > 0 && n < 3); // в команде один или двое
 const MAC = /Mac/.test(navigator.platform);
 const ME = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16)).join(''); // по нему создатель узнаёт вернувшегося гостя, живёт до закрытия вкладки
 
@@ -37,7 +38,12 @@ class Game {
     const loop = () => { requestAnimationFrame(loop); this.frame(); }; loop();
   }
   // --- запуск ---
-  host(sim) { this.sim = sim; this.map = sim.map; this.facs = sim.facs; this.names = sim.names; this.view = new View(TICK * 1.5); this.r.setMap(this.map); this.view.push(sim.snapFor(0), performance.now()); }
+  // Союзники: teams есть только в командной игре
+  ally(o) { return !!this.teams && o < NONE && o !== this.me && this.teams[o] === this.teams[this.me]; }
+  friend(o) { return o === this.me || this.ally(o); }
+  // Выбывшему видна вся карта, а пока союзник ещё играет — только то, что видит он
+  watchAll() { const d = this.view.last?.d; return !!d?.[this.me] && !d.some((v, o) => !v && this.ally(o)); }
+  host(sim, teams = null) { this.sim = sim; this.teams = teams; this.map = sim.map; this.facs = sim.facs; this.names = sim.names; this.view = new View(TICK * 1.5); this.r.setMap(this.map); this.view.push(sim.snapFor(0), performance.now()); }
   enter(me, mode) {
     this.me = me; this.mode = mode; this.sel = []; this.groups = {}; this.twins = new Map(); this.lastSquad = null; this.place = null; this.aim = false; this.ended = this.fallen = false; $('#over2').hidden = $('#giveupbox').hidden = true; $('#giveup').hidden = false;
     this.r.onCard = (x, y, name, c) => this.ui.float(x, y, name, c);
@@ -49,7 +55,7 @@ class Game {
     this.r.onWord = (id, i) => this.ui.bubble(id, WORDS[i]);
     this.ui.setMap(this.map); $('#lobby').hidden = true; $('#hud').hidden = false; $('#wait').hidden = true;
     this.next = performance.now(); this.home(); this.r.dist = 32;
-    $('#giveuptext').textContent = this.names.length > 2 ? 'Ваши люди и здания исчезнут, остальные доиграют без вас.' : 'Партия сразу закончится вашим поражением.';
+    $('#giveuptext').textContent = this.teams ? 'Ваши люди и здания исчезнут. Если союзник ещё держится, он доиграет без вас.' : this.names.length > 2 ? 'Ваши люди и здания исчезнут, остальные доиграют без вас.' : 'Партия сразу закончится вашим поражением.';
     $('#quittext').textContent = mode === 'host' ? 'Игра идёт на вашем компьютере: если вы выйдете, она закончится для всех.' : ''; $('#quittext').hidden = mode !== 'host';
     const nm = r => DEF[`${this.facs[me]}_${r}`].name;
     this.ui.toast(`Щёлкните по зданию «${nm('base')}» и наймите ещё рабочих, они сами пойдут на свалку. Когда освоитесь, стройте «${nm('army')}» и забирайте остальные`);
@@ -59,7 +65,7 @@ class Game {
   // Гости отмечают, что готовы (поле r места), и только тогда «Старт» нажимается.
   // seats — места по порядку, номер места станет номером игрока. У создателя link нет, у отключившегося в партии он null.
   startHost(link) {
-    this.link = link; this.begun = false; this.seats = [{ host: true, f: this.fac, n: this.name }];
+    this.link = link; this.begun = false; this.seats = [{ host: true, f: this.fac, n: this.name, t: 0 }];
     link.on.msg = (l, m) => {
       const i = this.seats.findIndex(s => s.link === l), s = this.seats[i];
       if (m.k === 'h') { if (!s) this.meet(l, m); }
@@ -68,6 +74,7 @@ class Game {
       else if (m.k === 'u') { if (!this.begun) { this.dress(s, m); this.sendRoom(); } }
       else if (m.k === 'err') reportOf(s.n, m.t);
       else if (m.k === 'ready') { if (!this.begun) { s.r = !!m.v; this.sendRoom(); } }
+      else if (m.k === 'team') { if (!this.begun) this.swap(i); }
       else if (m.k === 'again' && this.begun && this.sim.over >= 0) this.gather();
     };
     link.on.lost = l => {
@@ -83,7 +90,7 @@ class Game {
     const id = String(m.id ?? '').slice(0, 40);
     if (!this.begun) {
       if (this.seats.length >= MAX_PLAYERS) return this.link.refuse(l, 'full');
-      const s = { link: l, id }; this.dress(s, m); this.seats.push(s); this.sendRoom(); return;
+      const s = { link: l, id, t: +(this.seats.filter(s => s.t).length * 2 < this.seats.length) }; this.dress(s, m); this.seats.push(s); this.sendRoom(); return;
     }
     // партия идёт: вернуться может тот, кто отключился. Своё место узнаём по id, а после перезагрузки страницы — любое пустое
     const back = s => !s.host && !this.sim.out[this.seats.indexOf(s)], s = this.seats.find(s => s.id && s.id === id && back(s)) || this.seats.find(s => !s.link && back(s));
@@ -91,8 +98,16 @@ class Game {
     const old = s.link; s.link = l; s.id = id; old?.drop(old.conn);
     const i = this.seats.indexOf(s); this.sendInit(i); this.ui.toast(`${this.names[i]}: снова в игре`); this.checkGone();
   }
+  // Командная игра (duo): t — команда места, 0 или 1. Места чередуем, чтобы у команды создателя были синий и зелёный, а у другой красный и фиолетовый
+  setDuo(v) { this.duo = v; if (this.seats && !this.begun) this.sendRoom(); }
+  swap(i) { if (!this.duo || !this.seats?.[i] || this.begun) return; this.seats[i].t ^= 1; this.sendRoom(); }
+  arrange() {
+    const a = this.seats.filter(s => s.t === this.seats[0].t), b = this.seats.filter(s => s.t !== this.seats[0].t);
+    this.seats = Array.from({ length: MAX_PLAYERS }, (_, i) => [a[i], b[i]]).flat().filter(Boolean);
+  }
   sendRoom() {
-    const names = distinct(this.seats.map(s => s.n)), l = this.seats.map((s, i) => ({ n: names[i], f: s.f, r: !!s.r })), d = { k: 'room', l, size: this.size, kind: this.kind };
+    if (this.duo) this.arrange();
+    const names = distinct(this.seats.map(s => s.n)), l = this.seats.map((s, i) => ({ n: names[i], f: s.f, r: !!s.r, t: s.t })), d = { k: 'room', l, duo: !!this.duo, size: this.size, kind: this.kind };
     this.seats.forEach((s, i) => s.link?.send({ ...d, me: i })); this.onRoom?.({ ...d, me: 0, host: true });
   }
   // Поменял имя, фракцию или карту, пока ждём старта
@@ -101,9 +116,10 @@ class Game {
     else if (this.link && !this.seats) this.link.send({ k: 'u', f: this.fac, n: this.name });
   }
   start() {
-    if (!this.seats || this.begun || this.seats.length < 2 || this.seats.some(s => !s.host && !s.r)) return;
-    this.begun = true; const n = this.seats.length;
-    this.host(new Sim(newMap(this.size, this.kind, n), this.seats.map(s => s.f), true, undefined, distinct(this.seats.map(s => s.n))));
+    if (!this.seats || this.begun || this.seats.length < 2 || this.seats.some(s => !s.host && !s.r) || this.duo && !evenTeams(this.seats)) return;
+    this.begun = true; const n = this.seats.length, map = newMap(this.size, this.kind, n), teams = this.duo && n > 2 ? this.seats.map(s => s.t) : null;
+    if (teams) map.starts = seatAllies(map.starts, map.N, teams);
+    this.host(new Sim(map, this.seats.map(s => s.f), true, undefined, distinct(this.seats.map(s => s.n)), teams), teams);
     this.enter(0, 'host'); this.seats.forEach((s, i) => this.sendInit(i)); this.checkGone();
   }
   solo() { this.host(new Sim(newMap(this.size, this.kind), [this.fac, FACS[(FACS.indexOf(this.fac) + 1) % 3]], false, undefined, distinct([this.name, anyName()]))); this.enter(0, 'solo'); }
@@ -114,13 +130,13 @@ class Game {
   checkGone() {
     const gone = this.seats.map((s, i) => i).filter(i => !this.seats[i].host && !this.seats[i].link && !this.sim.out[i]), wait = this.sim.over < 0 && gone.length > 0;
     const who = gone.map(i => this.names[i]).join(', '), text = wait ? `Нет связи: ${who}. Игра на паузе, вернуться можно по коду ${this.link.code}` : null;
-    const rest = this.sim.out.filter(v => !v).length - gone.length;
+    const rest = new Set(this.sim.players.filter(o => !this.sim.out[o] && !gone.includes(o)).map(o => this.sim.teams[o])).size; // сколько сторон останется
     this.pause(text, wait && rest > 1 ? () => { for (const i of gone) this.sim.knock(i, 3); this.checkGone(); } : null, 'Играть дальше без отключившихся');
     for (const s of this.seats) s.link?.send({ k: 'wait', m: text });
   }
   sendInit(i) {
     const m = this.map, s = this.seats[i]; if (!s.link) return; s.fx = [];
-    s.link.send({ k: 'i', me: i, names: this.names, ...packMap(m), facs: this.facs });
+    s.link.send({ k: 'i', me: i, names: this.names, teams: this.teams, ...packMap(m), facs: this.facs });
     s.link.send(this.sim.snapFor(i));
   }
   again() {
@@ -131,7 +147,7 @@ class Game {
   startGuest(link) {
     this.link = link; this.sim = this.seats = null; link.send({ k: 'h', f: this.fac, n: this.name, id: ME });
     link.on.msg = m => {
-      if (m.k === 'i') { this.map = unpackMap(m); this.facs = m.facs; this.names = m.names.map(cleanName); this.view = new View(170); this.r.setMap(this.map); this.enter(m.me, 'guest'); this.pause(null); }
+      if (m.k === 'i') { this.map = unpackMap(m); this.facs = m.facs; this.teams = m.teams; this.names = m.names.map(cleanName); this.view = new View(170); this.r.setMap(this.map); this.enter(m.me, 'guest'); this.pause(null); }
       else if (m.k === 's') { if (this.mode === 'guest') this.view.push(m, performance.now()); }
       else if (m.k === 'e') this.notice(m.m, m.x, m.y);
       else if (m.k === 'room') { if (this.mode === 'guest') { this.pause(null); this.leaveField(); } this.onRoom?.(m); }
@@ -180,7 +196,7 @@ class Game {
 
   // --- выделение и приказы ---
   select(l) { if (l.length && l[0].o === this.me && (l.length !== this.sel.length || l.some((e, i) => e.id !== this.sel[i].id))) this.snd.picked(l); this.sel = l; this.place = null; this.aim = false; }
-  foe(t) { return !!t && t.o !== this.me && t.o !== NONE; } // соперник или местные
+  foe(t) { return !!t && !this.friend(t.o) && t.o !== NONE; } // соперник или местные
   own(kind) { return this.sel.filter(e => e.o === this.me && (!kind || e.kind === kind)); }
   // Щелчок рядом со свалкой или по своему человеку на ней — это щелчок по свалке: иначе рабочие просто встают рядом
   nearDump(x, y) {
@@ -193,7 +209,7 @@ class Game {
   ownPlace(x, y, gap) { return this.view.list.find(e => e.kind === 'building' && e.o === this.me && Math.hypot(Math.max(e.x - x, x - e.x - e.s, 0), Math.max(e.y - y, y - e.y - e.s, 0)) <= gap); }
   orderAt(x, y, t) {
     const us = this.own('unit'), ids = us.map(e => e.id), b = this.own('building').filter(e => DEF[e.type].trains.length);
-    if ((!t || t.kind === 'unit' && t.o === this.me) && (us.length ? us.some(e => e.role === 'worker') : b.length)) t = this.nearDump(x, y) || t;
+    if ((!t || t.kind === 'unit' && this.friend(t.o)) && (us.length ? us.some(e => e.role === 'worker') : b.length)) t = this.nearDump(x, y) || t;
     if (us.length) {
       const ws = us.some(e => e.role === 'worker');
       if (ws && t?.s && (t.o === this.me || t.type === 'dump')) this.r.flash(t.id, t.kind === 'building' && t.prog < 100 ? 0x5ff0ff : 0xffe27a);
@@ -351,18 +367,18 @@ class Game {
   }
   finish(w, gaveUp) {
     this.ended = true; this.place = null; $('#giveup').hidden = $('#giveupbox').hidden = true;
-    const quit = gaveUp >= 0, win = w === this.me, many = this.names.length > 2, title = win ? 'Победа! Район ваш' : 'Поражение. Район потерян';
+    const quit = gaveUp >= 0, win = this.friend(w), many = this.names.length > 2, title = win ? 'Победа! Район ваш' : 'Поражение. Район потерян';
     setTimeout(() => {
       if (!this.ended) return; this.snd.play(win ? 'fx.win' : 'fx.lose'); if (win || !this.fallen) this.snd.sys(win ? 'win' : 'lose');
       $('#overtext').textContent = many ? win ? title : this.fallen ? 'Партия окончена' : title : quit ? win ? 'Соперник сдался' : 'Вы сдались' : title;
-      $('#oversub').textContent = many ? win ? 'Все соперники выбыли.' : `Победитель: ${this.names[w]}.` : quit ? win ? 'Район остался за вами.' : 'Район достался сопернику.' : win ? 'У соперника не осталось ни одного здания.' : 'Соперник снёс все ваши здания.';
+      $('#oversub').textContent = many ? win ? 'Все соперники выбыли.' : this.teams ? `Победители: ${this.names.filter((n, o) => this.teams[o] === this.teams[w]).join(', ')}.` : `Победитель: ${this.names[w]}.` : quit ? win ? 'Район остался за вами.' : 'Район достался сопернику.' : win ? 'У соперника не осталось ни одного здания.' : 'Соперник снёс все ваши здания.';
       $('#watch').hidden = true; $('#again').hidden = false; $('#over2').hidden = false;
     }, quit ? 0 : 1500);
   }
   // Выбыл, а остальные играют дальше: можно смотреть, вся карта открыта
   fall(why) {
     this.fallen = true; this.snd.sys('lose'); this.place = null; this.aim = false; $('#giveup').hidden = $('#giveupbox').hidden = true;
-    $('#overtext').textContent = why === 2 ? 'Вы сдались' : 'Вы выбыли'; $('#oversub').textContent = 'Остальные играют дальше. Можно досмотреть партию: теперь вам видна вся карта.' + (this.mode === 'host' ? ' Не закрывайте игру: она идёт на вашем компьютере.' : '');
+    $('#overtext').textContent = why === 2 ? 'Вы сдались' : 'Вы выбыли'; $('#oversub').textContent = this.names.some((n, o) => this.ally(o)) && !this.watchAll() ? 'Союзник ещё играет, и вам видно всё, что видит он. Победит он — победите и вы.' : 'Остальные играют дальше. Можно досмотреть партию: теперь вам видна вся карта.' + (this.mode === 'host' ? ' Не закрывайте игру: она идёт на вашем компьютере.' : '');
     $('#watch').hidden = false; $('#again').hidden = true; $('#over2').hidden = false;
   }
   frame() {
@@ -383,8 +399,8 @@ class Game {
     for (const f of this.view.fx) r.effect(f, this.view.ents);
     for (const e of this.view.gone) { r.phase.delete(e.id); if (e.fx & 32) r.puff(e.x, .8, e.y, 14, 1.4, 0x6fb4ff); else if (e.s ? e.hp > 0 || e.prog > 0 : true) r.dead.push({ id: e.id, type: e.type, s: e.s, o: e.o, x: e.x, y: e.y, a: e.a, t: 0 }); }
     this.view.fx.length = this.view.gone.length = 0;
-    r.veil((this.mode === 'host' || this.mode === 'guest') && (this.view.last?.w ?? -1) < 0 && !this.view.last?.d?.[this.me], list, this.me, dt);
-    r.draw(list, new Set(this.sel.map(e => e.id)), dt, now, this.me);
+    r.veil((this.mode === 'host' || this.mode === 'guest') && (this.view.last?.w ?? -1) < 0 && !this.watchAll(), list, o => this.friend(o), dt);
+    r.draw(list, new Set(this.sel.map(e => e.id)), dt, now, this.me, o => this.friend(o));
     if (raw > .2) r.acc = r.frames = 0;
     if (this.mode !== 'lobby') {
       for (const d of this.view.drops) if (d.o === this.me) this.ui.float(d.x, d.y, '+' + d.n);
@@ -447,20 +463,26 @@ function boot() {
   g.onRoom = d => {
     solo = !!d.solo; const l = $('#seats'), mine = d.host || solo;
     show('room'); $('#roomhead').textContent = solo ? 'Тренировка' : d.host ? 'Зовите друзей' : 'Вы в игре';
-    $('#invite').hidden = !d.host; $('#mapset').hidden = !mine; $('#mapinfo').hidden = mine; l.hidden = solo;
-    l.replaceChildren(...(solo ? [] : Array.from({ length: MAX_PLAYERS }, (_, i) => {
-      const p = d.l[i], li = document.createElement('li'), b = document.createElement('b'), s = document.createElement('span'); li.style.setProperty('--team', TEAM_CSS[i]); li.className = p ? '' : 'free';
-      b.textContent = p ? p.n : 'Свободно'; s.textContent = p ? [FACTIONS[p.f]?.name, i === d.me ? 'это вы' : '', i === 0 ? 'создатель' : ''].filter(Boolean).join(', ') : '';
+    $('#invite').hidden = !d.host; $('#mapset').hidden = !mine; $('#mapinfo').hidden = mine; $('#modes').hidden = !d.host; for (const b of $('#modes').children) b.setAttribute('aria-pressed', !!b.dataset.duo === !!d.duo); l.hidden = solo;
+    const seat = i => {
+      const p = d.l[i], li = document.createElement('li'), b = document.createElement('b'), s = document.createElement('span'); li.style.setProperty('--team', TEAM_CSS[i] || 'var(--line)'); li.className = p ? '' : 'free';
+      b.textContent = p ? p.n : 'Свободно'; s.textContent = p ? [d.duo ? '' : FACTIONS[p.f]?.name, i === d.me ? 'это вы' : '', i === 0 ? 'создатель' : ''].filter(Boolean).join(', ') : '';
       if (p) { const im = document.createElement('img'); im.src = g.r.icons[`${p.f}_melee${i}`]; im.alt = ''; li.append(im); } li.append(b, s);
       if (p && i) { const r = document.createElement('i'); r.textContent = p.r ? 'Готов' : 'Не готов'; r.className = p.r ? 'on' : ''; li.append(r); }
+      if (p && d.duo && (d.host || i === d.me)) { // своё место меняет каждый, чужое — создатель
+        const c = document.createElement('button'); c.type = 'button'; c.title = c.ariaLabel = i === d.me ? 'Перейти в другую команду' : `${p.n}: в другую команду`; c.textContent = '⇅';
+        c.onclick = () => d.host ? g.swap(i) : g.link?.send({ k: 'team' }); li.append(c);
+      }
       return li;
-    })));
-    const n = solo ? 2 : d.l.length, side = sideOf(d.size, n); $('#mapinfo').textContent = `Карта: ${KINDS[d.kind] || 'любая'}, ${side}×${side}`;
+    }, head = t => { const h = document.createElement('li'); h.className = 'head'; h.textContent = `Команда ${t + 1}`; return h; };
+    const team = t => { const q = d.l.flatMap((p, i) => p.t === t ? [i] : []); while (q.length < 2) q.push(-1); return [head(t), ...q.map(seat)]; };
+    l.replaceChildren(...(solo ? [] : d.duo ? [...team(0), ...team(1)] : Array.from({ length: MAX_PLAYERS }, (_, i) => seat(i))));
+    const n = solo ? 2 : d.l.length, side = sideOf(d.size, n); $('#mapinfo').textContent = `${d.duo ? 'Игра командами' : 'Каждый сам за себя'}. Карта: ${KINDS[d.kind] || 'любая'}, ${side}×${side}`;
     for (const b of $('#sizes').children) { const s = sideOf(+b.dataset.n, n); b.lastChild.textContent = `${s}×${s}`; }
     const wait = solo ? [] : d.l.filter((p, i) => i && !p.r).map(p => p.n), me = !mine && d.l[d.me].r, rb = $('#ready');
     rb.hidden = mine; rb.textContent = me ? 'Я ещё не готов' : 'Готов'; rb.classList.toggle('alt', me); rb.onclick = () => g.link?.send({ k: 'ready', v: !me });
-    const go = $('#go'); go.hidden = !mine; go.disabled = !solo && (n < 2 || wait.length > 0); go.textContent = solo ? 'Старт' : n < 2 ? 'Старт' : `Старт: ${n} ${n > 4 ? 'игроков' : 'игрока'}`;
-    $('#gohint').textContent = solo ? 'Соперник в тренировке ничего не делает.' : d.host ? n < 2 ? 'Начать можно, когда войдёт хотя бы один друг. Всего до четырёх игроков.' : wait.length ? `Начать можно, когда все будут готовы. Ждём: ${wait.join(', ')}.` : n < MAX_PLAYERS ? 'Все готовы. Можно начинать или подождать остальных. Не закрывайте это окно.' : 'Все в сборе и готовы!' : me ? wait.length ? `Ждём, когда будут готовы: ${wait.join(', ')}.` : 'Все готовы. Ждём, когда создатель нажмёт «Старт».' : 'Нажмите «Готов», иначе создатель не сможет начать. Имя и фракцию можно поменять и потом.';
+    const go = $('#go'); go.hidden = !mine; const uneven = !solo && d.duo && n > 1 && !evenTeams(d.l) && (sides(d.l).some(k => k > 2) ? 'В команде может быть не больше двух игроков.' : 'Все в одной команде, играть не с кем.') + ' Перейти в другую можно кнопкой ⇅ у имени.'; go.disabled = !solo && (n < 2 || wait.length > 0 || !!uneven); go.textContent = solo ? 'Старт' : n < 2 ? 'Старт' : `Старт: ${n} ${n > 4 ? 'игроков' : 'игрока'}`;
+    $('#gohint').textContent = solo ? 'Соперник в тренировке ничего не делает.' : d.host ? n < 2 ? 'Начать можно, когда войдёт хотя бы один друг. Всего до четырёх игроков.' : uneven ? uneven : wait.length ? `Начать можно, когда все будут готовы. Ждём: ${wait.join(', ')}.` : n < MAX_PLAYERS ? 'Все готовы. Можно начинать или подождать остальных. Не закрывайте это окно.' : 'Все в сборе и готовы!' : me ? wait.length ? `Ждём, когда будут готовы: ${wait.join(', ')}.` : 'Все готовы. Ждём, когда создатель нажмёт «Старт».' : 'Нажмите «Готов», иначе создатель не сможет начать. Имя и фракцию можно поменять и потом.';
   };
   $('#go').onclick = () => { if (solo) g.solo(); else g.start(); };
   $('#create').onclick = async () => {
@@ -503,6 +525,9 @@ function boot() {
   for (const { N, name } of SIZES) { const b = document.createElement('button'), t = document.createElement('b'), s = document.createElement('span'); b.type = 'button'; b.dataset.n = N; t.textContent = name; s.textContent = `${N}×${N}`; b.append(t, s); b.onclick = () => resize(N); sizes.append(b); }
   let was; try { was = +localStorage.size; } catch {}
   resize(SIZES.some(s => s.N === was) ? was : 80);
+  // каждый сам за себя или командами
+  const setDuo = v => { try { localStorage.duo = v ? 1 : ''; } catch {} g.setDuo(v); }; for (const b of $('#modes').children) b.onclick = () => setDuo(!!b.dataset.duo);
+  try { g.duo = !!localStorage.duo; } catch {}
   // вид карты: случайный или один из KINDS
   const kinds = $('#kinds'), setKind = k => { g.kind = k; try { localStorage.kind = k; } catch {} for (const b of kinds.children) b.setAttribute('aria-pressed', b.dataset.k === k); g.changed(); };
   for (const [k, name] of [['', 'Любая'], ...Object.entries(KINDS)]) { const b = document.createElement('button'), t = document.createElement('b'); b.type = 'button'; b.dataset.k = k; t.textContent = name; b.append(t); b.onclick = () => setKind(k); kinds.append(b); }

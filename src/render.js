@@ -567,9 +567,10 @@ export class Renderer {
   }
 
   // --- туман войны: где видно, светлеет и темнеет плавно ---
-  veil(on, ents, me, dt) {
+  // friend(o) — я или союзник: видят они одно и то же
+  veil(on, ents, friend, dt) {
     const was = FOG.veilOn.value; FOG.veilOn.value = on ? 1 : 0; if (!on) return;
-    const first = !was; if (first || (this.litAt -= dt) <= 0) { this.litAt = .15; look(this.N, this.lit, ents.filter(e => e.o === me && !(e.kind === 'building' && e.prog < 100)), this.map.kind === 'night' ? SIGHT.night : 1); }
+    const first = !was; if (first || (this.litAt -= dt) <= 0) { this.litAt = .15; look(this.N, this.lit, ents.filter(e => friend(e.o) && !(e.kind === 'building' && e.prog < 100)), this.map.kind === 'night' ? SIGHT.night : 1); }
     const px = FOG.tVeil.value.image.data, k = first ? 1 : Math.min(1, dt * 5);
     for (let i = 0; i < this.lit.length; i++) px[i * 4] = (this.litK[i] += (this.lit[i] - this.litK[i]) * k) * 255;
     FOG.tVeil.value.needsUpdate = true;
@@ -577,7 +578,7 @@ export class Renderer {
   get veilOn() { return FOG.veilOn.value > 0; }
 
   // --- кадр ---
-  draw(ents, sel, dt, now, me) {
+  draw(ents, sel, dt, now, me, friend) {
     const B = this.b, t = now / 1000;
     for (const k in B) B[k].begin();
     let rn = 0, dn = 0, hn = 0; const d = this.v2 || (this.v2 = new THREE.Object3D()), col = this.c || (this.c = new THREE.Color());
@@ -644,7 +645,7 @@ export class Renderer {
       if (sel.has(e.id) && rn < 160) {
         const big = e.s ? e.s * .68 : .55;
         d.position.set(e.s ? e.x + e.s / 2 : e.x, .07, e.s ? e.y + e.s / 2 : e.y); d.scale.set(big, 1, big); d.updateMatrix();
-        this.rings.setMatrixAt(rn, d.matrix); this.rings.setColorAt(rn, col.set(e.o === me ? 0xd8ff5a : e.o === NONE ? 0xffe27a : 0xff6a5a)); rn++;
+        this.rings.setMatrixAt(rn, d.matrix); this.rings.setColorAt(rn, col.set(e.o === me ? 0xd8ff5a : e.o === NONE ? 0xffe27a : friend(e.o) ? 0x5ff0ff : 0xff6a5a)); rn++;
       }
     }
     // трамваи: у каждого вагона две тележки на рельсах

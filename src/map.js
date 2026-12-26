@@ -803,4 +803,11 @@ function attempt(seed, N, kind, players, flows) {
 
 // Карта для гостя. По сети идут все поля, кроме мест местных: они нужны только симуляции. Новое поле попадает сюда само.
 export function packMap({ posts, grid, surf, ...m }) { return { ...m, grid: Array.from(grid).join(''), surf: Array.from(surf, v => v.toString(36)).join('') }; }
-export function unpackMap({ k, me, names, facs, grid, surf, ...m }) { return { ...m, grid: Uint8Array.from(grid, Number), surf: Uint8Array.from(surf, v => parseInt(v, 36)) }; }
+export function unpackMap({ k, me, names, facs, teams, grid, surf, ...m }) { return { ...m, grid: Uint8Array.from(grid, Number), surf: Uint8Array.from(surf, v => parseInt(v, 36)) }; }
+// Игра командами: союзники получают соседние углы, а напротив каждого соперник. Втроём пара сидит рядом, одиночка — через угол от одного из них
+export function seatAllies(starts, N, teams) {
+  const opp = ([x, y]) => starts.find(s => s[0] === N - 3 - x && s[1] === N - 3 - y), a = starts.find(opp), b = opp(a), rest = starts.filter(s => s !== a && s !== b), out = [];
+  const [big, few] = [0, 1].map(t => teams.flatMap((v, i) => v === t ? [i] : [])).sort((p, q) => q.length - p.length), two = [a, rest[0]].sort((p, q) => starts.indexOf(p) - starts.indexOf(q));
+  out[big[0]] = two[0]; out[big[1]] = two[1]; out[few[0]] = b; if (few.length > 1) out[few[1]] = rest[1];
+  return out;
+}
