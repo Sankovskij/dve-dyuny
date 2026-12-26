@@ -8,6 +8,8 @@ import { NAME_MAX, anyName, cleanName, distinct, nameFor } from './names.js';
 import { TEAM_CSS } from './render.js';
 import { Sound } from './audio.js';
 import { HostLink, GuestLink, VERSION, cleanCode } from './net.js';
+import { Bot } from './bot.js';
+import { Teach } from './teach.js';
 import { report, reportOf, watchErrors } from './errors.js';
 
 const $ = s => document.querySelector(s);
@@ -29,7 +31,7 @@ class Game {
     this.me = 0; this.mode = 'lobby'; this.snd = new Sound();
     this.fac = 'gop'; this.size = 80; this.host(new Sim(newMap(this.size, this.kind), [anyFac(), anyFac()])); // за меню живёт настоящая карта
     this.r.dist = 27;
-    this.ui = new UI(this); this.ui.setMap(this.map);
+    this.ui = new UI(this); this.ui.setMap(this.map); this.teach = new Teach(this);
     this.input();
     this.next = performance.now(); this.beat = 0;
     clock(() => this.tick());
@@ -51,6 +53,8 @@ class Game {
     this.next = performance.now(); this.home(); this.r.dist = 32;
     $('#giveuptext').textContent = this.names.length > 2 ? 'Ваши люди и здания исчезнут, остальные доиграют без вас.' : 'Партия сразу закончится вашим поражением.';
     $('#quittext').textContent = mode === 'host' ? 'Игра идёт на вашем компьютере: если вы выйдете, она закончится для всех.' : ''; $('#quittext').hidden = mode !== 'host';
+    this.bot = mode === 'solo' ? new Bot(this.sim, 1) : null; this.teach.stop(false); $('#teachagain').hidden = mode !== 'solo';
+    if (mode === 'solo' && this.teach.begin()) return;
     const nm = r => DEF[`${this.facs[me]}_${r}`].name;
     this.ui.toast(`Щёлкните по зданию «${nm('base')}» и наймите ещё рабочих, они сами пойдут на свалку. Когда освоитесь, стройте «${nm('army')}» и забирайте остальные`);
   }
@@ -109,7 +113,7 @@ class Game {
   solo() { this.host(new Sim(newMap(this.size, this.kind), [this.fac, FACS[(FACS.indexOf(this.fac) + 1) % 3]], false, undefined, distinct([this.name, anyName()]))); this.enter(0, 'solo'); }
   // Все, кто на связи, снова собираются в комнате и заново отмечают, что готовы
   gather() { this.begun = false; this.pause(null); this.seats = this.seats.filter(s => s.host || s.link); for (const s of this.seats) s.r = false; this.leaveField(); this.sendRoom(); }
-  leaveField() { this.mode = 'lobby'; this.snd.leave(); for (const k of ['onCard', 'onBonus', 'onIncome', 'onLoot', 'onAlarm', 'onWord']) this.r[k] = null; this.ended = false; this.sel = []; this.place = null; $('#hud').hidden = $('#over2').hidden = true; for (const q of ['#giveupbox', '#quitbox', '#helpbox']) $(q).hidden = true; $('#lobby').hidden = false; this.ui.clear(); }
+  leaveField() { this.mode = 'lobby'; this.bot = null; this.teach.stop(false); this.snd.leave(); for (const k of ['onCard', 'onBonus', 'onIncome', 'onLoot', 'onAlarm', 'onWord']) this.r[k] = null; this.ended = false; this.sel = []; this.place = null; $('#hud').hidden = $('#over2').hidden = true; for (const q of ['#giveupbox', '#quitbox', '#helpbox']) $(q).hidden = true; $('#lobby').hidden = false; this.ui.clear(); }
   // Кто-то отключился посреди партии — все ждут. Создатель может продолжить без него, если останется с кем играть
   checkGone() {
     const gone = this.seats.map((s, i) => i).filter(i => !this.seats[i].host && !this.seats[i].link && !this.sim.out[i]), wait = this.sim.over < 0 && gone.length > 0;
@@ -160,10 +164,10 @@ class Game {
   tick() {
     const now = performance.now();
     if (this.sim) {
-      if (this.paused) this.next = now + TICK;
+      if (this.paused || this.asking) this.next = now + TICK;
       if (now - this.next > 1000) this.next = now - 1000;
       while (this.next <= now) {
-        this.sim.step(); this.next += TICK;
+        this.sim.step(); this.bot?.step(); this.next += TICK;
         if (this.mode !== 'lobby') for (const [o, m, x, y] of this.sim.events) if (o === this.me) this.notice(m, x, y); else this.seats?.[o]?.link?.send({ k: 'e', m, x, y });
         this.sim.events.length = 0;
         const all = this.sim.snapshot(), fx = this.sim.fx.splice(0);
@@ -176,7 +180,7 @@ class Game {
     }
     if (now - this.beat > 1000) { this.beat = now; this.link?.beat(); $('#ping').textContent = this.mode === 'solo' ? 'Тренировка' : this.link?.open ? `Связь ${this.link.ping} мс` : 'Нет связи'; }
   }
-  send(d) { if (this.mode === 'guest') this.link.send({ k: 'c', d }); else this.sim?.command(this.me, d); }
+  send(d) { if (d.c === 'amove' || d.c === 'attack') this.attacked = true; if (this.mode === 'guest') this.link.send({ k: 'c', d }); else this.sim?.command(this.me, d); }
 
   // --- выделение и приказы ---
   select(l) { if (l.length && l[0].o === this.me && (l.length !== this.sel.length || l.some((e, i) => e.id !== this.sel[i].id))) this.snd.picked(l); this.sel = l; this.place = null; this.aim = false; }
@@ -259,7 +263,7 @@ class Game {
   }
 
   input() {
-    const c = $('#c'), box = $('#box'), playing = () => this.mode !== 'lobby' && !this.paused;
+    const c = $('#c'), box = $('#box'), playing = () => this.mode !== 'lobby' && !this.paused && !this.asking;
     addEventListener('contextmenu', e => { if (e.target.tagName !== 'INPUT') e.preventDefault(); });
     addEventListener('pointermove', e => { this.mouse.x = e.clientX; this.mouse.y = e.clientY; this.mouse.in = true; });
     document.addEventListener('pointerleave', () => { this.mouse.in = false; });
@@ -388,7 +392,7 @@ class Game {
     if (raw > .2) r.acc = r.frames = 0;
     if (this.mode !== 'lobby') {
       for (const d of this.view.drops) if (d.o === this.me) this.ui.float(d.x, d.y, '+' + d.n);
-      this.ui.overlay(dt); this.ui.update(); if ((this.fn = (this.fn || 0) + 1) % 5 === 0) this.ui.minimap();
+      this.ui.overlay(dt); this.ui.update(); this.teach.frame(Math.min(raw, .25)); if ((this.fn = (this.fn || 0) + 1) % 5 === 0) this.ui.minimap();
       $('#c').style.cursor = this.place ? 'none' : this.aim ? 'crosshair' : 'default';
       const w = this.view.last?.w ?? -1;
       if (w >= 0 && !this.ended) this.finish(w, this.view.last.g ?? -1);
@@ -460,7 +464,7 @@ function boot() {
     const wait = solo ? [] : d.l.filter((p, i) => i && !p.r).map(p => p.n), me = !mine && d.l[d.me].r, rb = $('#ready');
     rb.hidden = mine; rb.textContent = me ? 'Я ещё не готов' : 'Готов'; rb.classList.toggle('alt', me); rb.onclick = () => g.link?.send({ k: 'ready', v: !me });
     const go = $('#go'); go.hidden = !mine; go.disabled = !solo && (n < 2 || wait.length > 0); go.textContent = solo ? 'Старт' : n < 2 ? 'Старт' : `Старт: ${n} ${n > 4 ? 'игроков' : 'игрока'}`;
-    $('#gohint').textContent = solo ? 'Соперник в тренировке ничего не делает.' : d.host ? n < 2 ? 'Начать можно, когда войдёт хотя бы один друг. Всего до четырёх игроков.' : wait.length ? `Начать можно, когда все будут готовы. Ждём: ${wait.join(', ')}.` : n < MAX_PLAYERS ? 'Все готовы. Можно начинать или подождать остальных. Не закрывайте это окно.' : 'Все в сборе и готовы!' : me ? wait.length ? `Ждём, когда будут готовы: ${wait.join(', ')}.` : 'Все готовы. Ждём, когда создатель нажмёт «Старт».' : 'Нажмите «Готов», иначе создатель не сможет начать. Имя и фракцию можно поменять и потом.';
+    $('#gohint').textContent = solo ? 'Соперник слабый: строится не спеша и иногда присылает пару бойцов.' : d.host ? n < 2 ? 'Начать можно, когда войдёт хотя бы один друг. Всего до четырёх игроков.' : wait.length ? `Начать можно, когда все будут готовы. Ждём: ${wait.join(', ')}.` : n < MAX_PLAYERS ? 'Все готовы. Можно начинать или подождать остальных. Не закрывайте это окно.' : 'Все в сборе и готовы!' : me ? wait.length ? `Ждём, когда будут готовы: ${wait.join(', ')}.` : 'Все готовы. Ждём, когда создатель нажмёт «Старт».' : 'Нажмите «Готов», иначе создатель не сможет начать. Имя и фракцию можно поменять и потом.';
   };
   $('#go').onclick = () => { if (solo) g.solo(); else g.start(); };
   $('#create').onclick = async () => {
