@@ -8,6 +8,7 @@ import { iceList, nearest, shoreK } from '../src/shore.js';
 import { lineOf, nearing, trainOf } from '../src/train.js';
 import { Feed, Mirror, diff, patch } from '../src/delta.js';
 import { View } from '../src/view.js';
+import { ACTS, Keys, SCHEMES, assign, banned, comboOf, same, share } from '../src/keys.js';
 import { armsOf, routes, signal } from '../src/traffic.js';
 import { TYPES, START_HP, builtHp, FROST, RANGER, WOOD_SURF, EDGE, ICE, ICE_SURF, AGGRO, BACK, MONU, ONLY, BIG, HOMES, LIVING, BONUS, DEF, KINDS, TRAFFIC, STEAL, ROB, STORM, QUEUE_MAX, solid, SIGHT, SIZES, SWAT, GUARD, MATES, PUB, DUMP, FACS, INCOME, TRAIN, sideOf, LOCAL, NONE, NPC, TALK, WORDS } from '../src/defs.js';
 
@@ -28,6 +29,19 @@ const spot = (s, type, o, near) => {
 const hire = (s, n) => { for (const o of [0, 1]) for (let i = 0; i < n; i++) { const b = mine(s, o, 'base')[0], u = s.spawn(`${s.facs[o]}_worker`, b); s.orderGather(u, b.rally.f); } };
 const STATUES = Object.values(MONU).flatMap(Object.keys);
 const only = process.argv[2], part = p => !only || only === p; // map, kinds, game, local, police или fight, без аргумента — всё
+if (part('keys')) {
+  const mem = {}, box = { getItem: k => mem[k] ?? null, setItem: (k, v) => { mem[k] = v; } }, ev = (code, m = '') => ({ code, ctrlKey: m.includes('c'), altKey: m.includes('a'), shiftKey: m.includes('s'), metaKey: m.includes('m') });
+  for (const k of ['usual', 'classic']) for (const a in ACTS) for (const c of SCHEMES[k].binds[a]) { assert(c.endsWith('#') || !banned(a, c), `${k}: ${c} можно назначить`); for (const b in ACTS) if (b !== a && !share(a, b)) assert(!SCHEMES[k].binds[b].some(d => same(c, d)), `${k}: ${a} и ${b} не спорят`); }
+  const k = new Keys(box); assert.deepEqual(k.hit(ev('KeyA')), ['left', 'attack']); assert.deepEqual(k.hit(ev('KeyQ', 's')), ['b1'], 'лишний Shift не мешает'); assert.deepEqual(k.hit(ev('KeyQ', 'c')), []);
+  assert.deepEqual([k.hit(ev('Digit3')), k.hit(ev('Digit3', 's')), k.hit(ev('Digit3', 'a'))], [['pick'], ['save'], ['add']]); assert.equal(k.pan(), 'Стрелки, WASD'); assert.equal(k.name('save'), 'Shift + 1–9');
+  k.apply('classic'); assert.deepEqual([k.hit(ev('Digit3', 'c')), k.hit(ev('Digit3', 's')), k.hit(ev('Escape'))], [['save'], ['add'], ['cancel']]); assert(k.adds(ev('', 's')) && !k.adds(ev('')));
+  // сочетания: назначаются, отбираются у прежнего хозяина и переживают перезагрузку вкладки
+  const own = k.of('usual'); assert.deepEqual(assign(own, 'attack', 0, 'Ctrl+Shift+KeyK'), []); assert.deepEqual(assign(own, 'stop', 0, 'Ctrl+Shift+KeyK'), ['attack']); assert.deepEqual(own.attack, []); assert.deepEqual(assign(own, 'b1', 1, 'Digit5'), ['pick'], 'цифра спорит с отрядами');
+  assert.deepEqual(assign(own, 'attack', 0, 'KeyW'), [], 'карта и кнопка уживаются'); k.apply('own', own);
+  const z = new Keys(box); assert.equal(z.scheme, 'own'); assert.deepEqual(z.own, own); assert.deepEqual(z.hit(ev('KeyK', 'cs')), ['stop']); assert.deepEqual(z.hit(ev('KeyK')), []); assert.equal(z.name('stop'), 'Ctrl + Shift + K');
+  assert(banned('home', 'Ctrl+KeyW') && banned('save', 'Ctrl+KeyK') && banned('home', 'Escape') && !banned('cancel', 'Escape') && !banned('save', 'Ctrl+Digit4')); assert.equal(comboOf(ev('ControlLeft', 'c')), ''); assert.equal(comboOf(ev('KeyC', 'm')), '');
+  for (const bad of ['{', 'null', '{"scheme":"own"}', '{"scheme":"own","own":{"up":[5,"Ctrl+KeyW"],"save":["KeyQ"]}}']) { mem.keys = bad; const q = new Keys(box); for (const a in ACTS) assert(Array.isArray(q.binds[a])); assert.deepEqual(q.hit(ev('KeyW', 'c')), []); }
+}
 if (part('map')) {
   // руки и ноги у людей прикреплены к анимации
   for (const k in DEF) if (DEF[k].kind === 'unit' && !DEF[k].drives) { const l = MODELS[k]().attributes.aLimb; assert(l && l.array.some(v => v > 0), 'ноги и руки двигаются: ' + k); }

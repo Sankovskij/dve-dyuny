@@ -83,6 +83,14 @@ h1{font-size:clamp(52px,6.6vw,80px);line-height:.88;margin:0 0 14px;font-weight:
 .modal>div{background:var(--bg);border-radius:10px;padding:24px 28px;max-width:560px;max-height:calc(100vh - 40px);overflow:auto;display:grid;gap:16px;font-size:18px}.modal h2{margin:0;font-size:28px}.row{display:flex;gap:12px;flex-wrap:wrap}
 #helpbox>div{width:min(640px,100%);max-width:none;padding:0;gap:0;overflow:hidden;grid-template-rows:auto minmax(0,1fr) auto}#helpbox header{display:flex;align-items:center;justify-content:space-between;padding:12px 12px 12px 28px;border-bottom:2px solid var(--line)}#helptext{overflow-y:auto;overscroll-behavior:contain;padding:16px 28px;display:grid;gap:16px;outline:0;scrollbar-color:var(--line) transparent}#helpbox footer{padding:12px 28px 18px;border-top:2px solid var(--line);display:grid}
 #helpx{width:44px;height:44px;border:0;border-radius:6px;background:var(--bg2);display:grid;place-items:center}#helpx:hover{background:#66342c}
+#keybox>div{width:min(680px,100%);max-width:none;padding:0;gap:0;overflow:hidden;grid-template-rows:auto minmax(0,1fr) auto}#keybox header{display:flex;align-items:center;justify-content:space-between;padding:12px 12px 12px 28px;border-bottom:2px solid var(--line)}#keybody{overflow-y:auto;overscroll-behavior:contain;padding:16px 28px;scrollbar-color:var(--line) transparent}#keybox footer{padding:12px 28px 18px;border-top:2px solid var(--line);display:grid;gap:12px}
+#keyx{width:44px;height:44px;border:0;border-radius:6px;background:var(--bg2);display:grid;place-items:center}#keyx:hover{background:#66342c}
+#schemes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}#schemes button{border:3px solid transparent;border-radius:8px;background:var(--bg2);padding:8px 8px 10px;display:grid;align-content:start;justify-items:center;line-height:1.15}#schemes button:hover{background:#66342c}#schemes button[aria-pressed=true]{border-color:var(--hot);background:#66342c}#schemes b{font-size:20px}#schemes span{color:var(--dim);font-size:15px;margin-top:3px}
+#keyfrom{display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center;margin-top:10px;font-size:17px}#keyfrom .link{font-size:17px;padding:4px 0}
+#keylist h3{margin:18px 0 4px;font-size:18px;color:var(--hot)}.krow{display:grid;grid-template-columns:minmax(0,1fr) 150px 150px;gap:8px;align-items:center;padding:3px 0}
+.kcell{position:relative}.key{width:100%;min-height:38px;border:2px solid var(--line);border-radius:6px;background:#240e10;font-weight:700;font-size:17px;padding:4px 22px}.key:disabled{cursor:default;border-color:transparent}.key.none{color:var(--dim)}.key.none:disabled{background:none}.key:enabled:hover{background:#66342c}.key.wait{border-color:var(--glow);color:var(--glow);padding:4px}
+.kx{position:absolute;right:2px;top:2px;width:24px;height:34px;border:0;background:none;color:var(--dim);font-size:20px;line-height:1}.kx:hover{color:#fff}.key.wait+.kx{display:none}
+#keynote{min-height:2.7em;font-size:17px;line-height:1.35}#keynote.bad{color:#ffb35f}@media(max-width:560px){.krow{grid-template-columns:minmax(0,1fr) 92px 92px}.key{padding:4px 14px 4px 4px;font-size:15px}}
 dl{display:grid;grid-template-columns:auto 1fr;gap:7px 18px;margin:0}dt{font-weight:700;color:var(--hot)}dd{margin:0}
 #squads{position:absolute;left:12px;bottom:216px;display:flex;flex-wrap:wrap-reverse;gap:6px;max-width:min(620px,60vw)}
 #squads button{position:relative;display:flex;height:58px;padding:0 0 0 14px;border:3px solid transparent;border-radius:6px;background:var(--bg)}#squads button:hover{background:#66342c}#squads .on{border-color:var(--hot)}
@@ -125,7 +133,8 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:7px 18px;margin:0}dt{font-wei
   <h2>Настройки</h2>
   <div><label for="vsfx">Звуки<input type="range" id="vsfx" min="0" max="100" step="5"><output></output></label>
   <label for="vmusic">Музыка<input type="range" id="vmusic" min="0" max="100" step="5"><output></output></label></div>
-  <button class="btn">Готово</button>
+  <button class="btn alt openkeys" id="keyset">Управление</button>
+  <button class="btn" id="setok">Готово</button>
 </div></div>
 
 <div id="over2" class="modal" hidden><div><h2 id="overtext"></h2><p id="oversub"></p><div class="row"><button class="btn" id="watch" hidden>Смотреть дальше</button><button class="btn" id="again">Сыграть ещё</button><button class="btn alt" id="overquit">Выйти в меню</button></div></div></div>
@@ -137,11 +146,11 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:7px 18px;margin:0}dt{font-wei
   <dl>
     <dt>Левая кнопка</dt><dd>выделить, рамкой — нескольких, двойной щелчок — всех таких же на экране, и людей, и здания. Несколько выделенных зданий нанимают сразу все, а если денег мало — то, где очередь короче. Shift + щелчок — добавить к выделенным или убрать</dd>
     <dt>Правая кнопка</dt><dd>идти, бить врага, собирать добычу, помочь стройке. У здания — точка сбора новичков, у нескольких выделенных зданий она станет общей. Поставьте её на свалку или на свой ларёк, палатку, разливнушку, и новые рабочие сразу начнут там собирать. Бойцы встанут вокруг выбранного здания. На Mac: два пальца или Ctrl + щелчок</dd>
-    <dt>Стрелки, WASD</dt><dd>двигать карту. Ещё можно увести мышь к краю экрана. Когда выделены ваши люди, A и S — это атака и стоп</dd>
+    <dt data-keys="pan"></dt><dd>двигать карту. Ещё можно увести мышь к краю экрана. <span id="helpover"></span></dd>
     <dt>Колесо</dt><dd>ближе и дальше</dd>
-    <dt>A, потом щелчок</dt><dd>идти в атаку и бить всех по пути: сначала тех, кто бьёт вас, потом ближних</dd>
-    <dt>S</dt><dd>стоп: бросить текущее дело</dd>
-    <dt>Q, E, R, X</dt><dd>кнопки внизу справа</dd>
+    <dt><span data-keys="attack"></span>, потом щелчок</dt><dd>идти в атаку и бить всех по пути: сначала тех, кто бьёт вас, потом ближних</dd>
+    <dt data-keys="stop"></dt><dd>стоп: бросить текущее дело</dd>
+    <dt data-keys="b1 b2 b3 cancel"></dt><dd>кнопки внизу справа. Поменять любые клавиши можно в настройках, в разделе «Управление»</dd>
     <dt>Дошик</dt><dd>один на карте. Подойдите к нему любым человеком первым и получите 200. Новый появится через 3 минуты в другом месте. На миникарте это оранжевая точка</dd>
     <dt>Местные</dt><dd>белые точки на миникарте, нападают на всех игроков. Рабочие стерегут стройки, бабки — огороды у дач. Поп ходит у церкви и бьёт магией издалека. От своего места далеко не отходят, так что можно убежать. Вместо убитых приходят новые: бабки через минуту, строители через две, поп через две с половиной, полиция через три. На рынке, стадионе, вокзале, кладбище и у школы тоже есть свои. Рядом с вашими людьми и зданиями они не появляются: постройтесь на месте убитых или вплотную к нему, и туда больше никто не придёт</dd>
     <dt>Полиция</dt><dd>ходит по дорогам, на больших картах патрулей больше. Драку слышит вдвое дальше, чем видит, а снос здания и избиение местных втрое. На снос ближайший патруль прибегает всегда, а местных можно побить без полиции, пока патруль далеко. Бьёт всех, кто под руку попадёт: и нападающих, и хозяев. Стихнет шум — уйдёт</dd>
@@ -158,14 +167,24 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:7px 18px;margin:0}dt{font-wei
     <dt>Трамвай</dt><dd>бывает не на каждой карте. Ездит по кольцу и насмерть сбивает всех, кто на рельсах. Рабочие с добычей пропускают его сами, бойцы — нет. На миникарте рельсы пунктиром, сам трамвай красный</dd>
     <dt>Поезд</dt><dd>если на карте есть железная дорога, проезжает раз в 1–3 минуты. На промзоне он есть всегда, ходит раз в 1–2 минуты и очень длинный. На переезде загораются красные фонари и опускаются шлагбаумы, все люди и машины ждут. Но кто дерётся или стоит без дела прямо на рельсах, того поезд собьёт</dd>
     <dt>Рабочие</dt><dd>без дела не стоят: сами идут к ближайшей добыче возле базы, где есть место. На дальние свалки отправляйте их сами, по дороге опасно. Если вы отправили рабочего в точку или остановили, он подождёт там 5 секунд</dd>
-    <dt>F</dt><dd>следующий рабочий без дела</dd>
-    <dt>Пробел</dt><dd>вернуться на базу</dd>
-    <dt>Shift + 1–9</dt><dd>запомнить выделенных как отряд. Это могут быть люди или здания. Потом 1–9 — выбрать отряд, дважды подряд — ещё и показать на карте. Отряды видно над миникартой: значки показывают, кто в них</dd>
-    <dt>Alt + 1–9</dt><dd>добавить выделенных в уже созданный отряд, на Mac — Option + 1–9. Можно и щёлкнуть по отряду над миникартой с той же клавишей</dd>
+    <dt data-keys="idle"></dt><dd>следующий рабочий без дела</dd>
+    <dt data-keys="home"></dt><dd>вернуться на базу</dd>
+    <dt data-keys="save"></dt><dd>запомнить выделенных как отряд. Это могут быть люди или здания. Потом <span data-keys="pick"></span> — выбрать отряд, дважды подряд — ещё и показать на карте. Отряды видно над миникартой: значки показывают, кто в них</dd>
+    <dt data-keys="add"></dt><dd>добавить выделенных в уже созданный отряд. Можно и щёлкнуть по отряду над миникартой с той же клавишей</dd>
     <dt>Shift при стройке</dt><dd>поставить несколько зданий подряд. Рабочие построят их по очереди. Правый щелчок по стройке — сначала эту</dd>
   </dl>
   </div>
   <footer><button class="btn">Понятно</button></footer>
+</div></div>
+
+<div id="keybox" class="modal" role="dialog" aria-label="Настройка управления" hidden><div>
+  <header><h2>Настройка управления</h2><button id="keyx" title="Закрыть" aria-label="Закрыть"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M5 5l14 14M19 5L5 19"/></svg></button></header>
+  <div id="keybody">
+    <div id="schemes" role="group" aria-label="Схема управления"></div>
+    <div id="keyfrom" hidden>Начать заново с <button type="button" class="link" data-from="usual">«Обычного»</button><button type="button" class="link" data-from="classic">«Классики»</button></div>
+    <div id="keylist"></div>
+  </div>
+  <footer><p id="keynote" role="status"></p><div class="row"><button class="btn" id="keyapply">Применить</button><button class="btn alt" id="keycancel">Отмена</button></div></footer>
 </div></div>
 
 <div id="wait" class="modal" hidden><div><h2 id="waittext"></h2><div class="row"><button class="btn" id="retry" hidden></button><button class="btn alt" id="waitquit">Выйти в меню</button></div></div></div>

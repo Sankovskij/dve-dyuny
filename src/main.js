@@ -9,6 +9,8 @@ import { TEAM_CSS } from './render.js';
 import { Sound } from './audio.js';
 import { HostLink, GuestLink, VERSION, cleanCode } from './net.js';
 import { Feed, Mirror } from './delta.js';
+import { BTN, keys } from './keys.js';
+import { keybox } from './keybox.js';
 import { report, reportOf, watchErrors } from './errors.js';
 
 const $ = s => document.querySelector(s);
@@ -28,7 +30,7 @@ const tell = (st, how) => `${how(!!st.relay)}, потеряно ${+st.lost || 0}
 
 class Game {
   constructor() {
-    this.r = new Renderer($('#c')); this.sel = []; this.groups = {}; this.twins = new Map(); this.keys = new Set(); this.mouse = { x: innerWidth / 2, y: innerHeight / 2, in: false };
+    this.r = new Renderer($('#c')); this.sel = []; this.groups = {}; this.twins = new Map(); this.keys = new Map(); this.mouse = { x: innerWidth / 2, y: innerHeight / 2, in: false };
     this.me = 0; this.mode = 'lobby'; this.snd = new Sound();
     this.fac = 'gop'; this.size = 80; this.host(new Sim(newMap(this.size, this.kind), [anyFac(), anyFac()])); // за меню живёт настоящая карта
     this.r.dist = 27;
@@ -248,7 +250,7 @@ class Game {
     const ok = canPlace(type, x, y, m.N, m.grid, (i, j) => this.view.list.some(e => e.s && i >= e.x && j >= e.y && i < e.x + e.s && j < e.y + e.s));
     return { x, y, ok, s };
   }
-  // --- отряды: Shift + цифра запоминает, Alt + цифра добавляет, цифра выбирает, второе нажатие подряд показывает отряд ---
+  // --- отряды: клавиши в keys.js (обычно Shift + цифра запоминает, Alt + цифра добавляет, цифра выбирает), второе нажатие подряд показывает отряд ---
   // Отряд — это люди или здания, вместе они не бывают. Двойники таролога ходят с его отрядом, но в самом списке их нет: они живут 10 секунд
   squad(n) {
     const ids = this.groups[n] || [], l = ids.map(i => this.view.ents.get(i)).filter(Boolean);
@@ -350,28 +352,30 @@ class Game {
     c.addEventListener('wheel', e => { e.preventDefault(); if (this.mode !== 'lobby') this.r.zoom(Math.exp(Math.max(-60, Math.min(60, e.deltaY * (e.deltaMode ? 20 : 1))) * (e.ctrlKey ? .01 : .0022))); }, { passive: false });
     addEventListener('wheel', e => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
     addEventListener('keydown', e => {
-      const dg = /^Digit([1-9])$/.exec(e.code);
-      if (!playing() || e.target.tagName === 'INPUT' || e.metaKey || e.ctrlKey || e.altKey && !dg) return;
-      if (!$('#helpbox').hidden && e.code !== 'Escape' && e.code !== 'KeyH') return; // открыта справка: стрелки и пробел листают её, а не карту
-      this.keys.add(e.code);
-      if (e.code === 'Escape') { if (!$('#giveupbox').hidden) $('#giveupbox').hidden = true; else if (!$('#quitbox').hidden) $('#quitbox').hidden = true; else if (!$('#helpbox').hidden) this.ui.toggleHelp(false); else if (this.place || this.aim) { this.place = null; this.aim = false; } else this.select([]); }
-      else if (e.code === 'Space') { e.preventDefault(); this.home(); }
-      else if (e.code === 'KeyF') this.nextIdle();
-      else if (e.code === 'KeyH') this.ui.toggleHelp();
-      else if (dg) {
-        if (e.altKey) e.preventDefault(); // на Mac Option + цифра печатает значок
-        if (!e.repeat) { if (e.shiftKey || e.altKey) this.saveSquad(dg[1], e.altKey); else this.pickSquad(dg[1]); }
-      } else if (!e.repeat) this.ui.hotkey(e.code);
-      if (e.code.startsWith('Arrow')) e.preventDefault();
+      if (!playing() || e.target.tagName === 'INPUT' || e.metaKey) return;
+      const hit = keys.hit(e), has = a => hit.includes(a); if ((e.ctrlKey || e.altKey) && !hit.length) return; // чужое сочетание оставляем браузеру
+      if (!$('#helpbox').hidden && e.code !== 'Escape' && !has('help')) return; // открыта справка: стрелки и пробел листают её, а не карту
+      if (hit.length || e.code.startsWith('Arrow')) e.preventDefault();
+      if (e.code === 'Escape') {
+        if (!$('#giveupbox').hidden) return $('#giveupbox').hidden = true; if (!$('#quitbox').hidden) return $('#quitbox').hidden = true; if (!$('#helpbox').hidden) return this.ui.toggleHelp(false);
+        if (this.place || this.aim) { this.place = null; this.aim = false; return; }
+      }
+      this.keys.set(e.code, hit);
+      if (has('home')) this.home(); else if (has('idle')) this.nextIdle(); else if (has('help')) this.ui.toggleHelp();
+      else if (!e.repeat) {
+        const n = e.code.slice(-1);
+        if (has('pick')) this.pickSquad(n); else if (has('save') || has('add')) this.saveSquad(n, has('add'));
+        else if (!hit.some(a => BTN.includes(a) && this.ui.hotkey(a)) && e.code === 'Escape') this.select([]); // в «Классике» Esc сначала отменяет найм
+      }
     });
     addEventListener('keyup', e => this.keys.delete(e.code));
     addEventListener('beforeunload', e => { if (this.link?.open && !this.leaving) e.preventDefault(); });
   }
   scroll(dt) {
-    if (!$('#helpbox').hidden) return;
-    const k = this.keys, m = this.mouse, E = 10, edge = m.in && document.hasFocus();
-    const free = !this.own('unit').length; // у выделенных людей A и S — атака и стоп
-    let x = (k.has('ArrowRight') || k.has('KeyD')) - (k.has('ArrowLeft') || free && k.has('KeyA')), z = (k.has('ArrowDown') || free && k.has('KeyS')) - (k.has('ArrowUp') || k.has('KeyW'));
+    if (!$('#helpbox').hidden || !$('#keybox').hidden) return;
+    const m = this.mouse, E = 10, edge = m.in && document.hasFocus();
+    const on = d => [...this.keys.values()].some(l => l.includes(d) && !l.some(a => BTN.includes(a) && this.ui.shows(a))); // клавиша общая с кнопкой, и кнопка видна: карта стоит
+    let x = on('right') - on('left'), z = on('down') - on('up');
     if (edge) { x ||= (m.x > innerWidth - E) - (m.x < E); z ||= (m.y > innerHeight - E) - (m.y < E); }
     if (x || z) { const s = this.r.dist * .85 * dt / Math.hypot(x, z); this.r.moveCam(this.r.look.x + x * s, this.r.look.z + z * s); }
   }
@@ -447,8 +451,9 @@ function settings(snd) {
   };
   const show = v => { box.hidden = !v; $('#gear').setAttribute('aria-expanded', v); if (v) draw(); };
   $('#gear').onclick = () => { show(box.hidden); $('#gear').blur(); };
-  $('#setbox .btn').onclick = () => show(false);
+  $('#setok').onclick = () => show(false);
   box.addEventListener('pointerdown', e => { if (e.target === box) show(false); });
+  keybox(() => show(false)); // свои нажатия окно клавиш ловит раньше настроек
   addEventListener('keydown', e => { if (e.code === 'Escape' && !box.hidden) { show(false); e.stopImmediatePropagation(); } }, { capture: true });
   for (const k of ['sfx', 'music']) $('#v' + k).oninput = e => { snd.change({ [k]: e.target.value / 100 }); draw(); };
   $('#vsfx').onchange = () => { if (!snd.play('fx.click', { gap: 0 })) snd.sys('alarm'); }; // отпустили — слышно, насколько громко
