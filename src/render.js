@@ -415,10 +415,10 @@ export class Renderer {
     if (this.eyes.length) for (const [i, on] of this.lampOn.entries()) {
       const k = this.lampK[i], to = +on; if (k === to) continue;
       const q = this.lampK[i] = Math.abs(to - k) < .01 ? to : k + (to - k) * Math.min(1, dt * 4), o = this.lampO || (this.lampO = new THREE.Object3D()), [x, z] = this.lampAt[i];
-      o.position.set(x, .05, z); o.rotation.set(-Math.PI / 2, 0, 0); o.scale.setScalar(1 + q * 1.1); o.updateMatrix(); this.lampM[0].setMatrixAt(i, o.matrix); this.lampM[0].instanceMatrix.needsUpdate = true;
-      for (const m of this.lampM) { m.setColorAt(i, c.setScalar(LAMP_DIM + (1.15 - LAMP_DIM) * q)); m.instanceColor.needsUpdate = true; }
+      o.position.set(x, .05, z); o.rotation.set(-Math.PI / 2, 0, 0); o.scale.setScalar(1 + q * .55); o.updateMatrix(); this.lampM[0].setMatrixAt(i, o.matrix); this.lampM[0].instanceMatrix.needsUpdate = true;
+      for (const m of this.lampM) { m.setColorAt(i, c.setScalar(LAMP_DIM + (.9 - LAMP_DIM) * q)); m.instanceColor.needsUpdate = true; }
     }
-    for (const i of this.badLamps) { const k = (this.eyes.length ? LAMP_DIM + (1.15 - LAMP_DIM) * this.lampK[i] : 1) * (Math.sin(i * 7 + t * .7) > .2 ? 1 : Math.sin(t * 37 + i) * Math.sin(t * 23 + i * 3) > -.1 ? .9 : .08); for (const m of this.lampM) m.setColorAt(i, c.setScalar(k)); }
+    for (const i of this.badLamps) { const k = (this.eyes.length ? LAMP_DIM + (.9 - LAMP_DIM) * this.lampK[i] : 1) * (Math.sin(i * 7 + t * .7) > .2 ? 1 : Math.sin(t * 37 + i) * Math.sin(t * 23 + i * 3) > -.1 ? .9 : .08); for (const m of this.lampM) m.setColorAt(i, c.setScalar(k)); }
     if (this.badLamps.length) for (const m of this.lampM) m.instanceColor.needsUpdate = true;
     this.haze.update(t, this.look, this.dist, this.h * this.ratio, (x, y) => this.seen(x, y));
   }

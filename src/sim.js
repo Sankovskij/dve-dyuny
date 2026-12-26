@@ -1023,6 +1023,7 @@ export class Sim {
     for (const u of this.all('unit')) {
       if (u.role === 'worker' || u.charmed || !this.allied(u.o, by.o)) continue;
       const o = u.ord, hit = o?.k === 'attack' && o.t === b.id, way = o?.k === 'amove' ? o : o?.back;
+      if (way?.k === 'attack') { if (way.t === b.id) o.back = this.nextHouse(u.o, b.cx, b.cy); continue; } // отбивается по пути к зданию: чужой снос его приказа не меняет
       if (!hit && (u.o !== by.o || Math.hypot(u.x - b.cx, u.y - b.cy) > MATES || o && !way && !o.auto || o?.guard)) continue;
       if (way && !way.raid && Math.hypot(u.x - way.x, u.y - way.y) > MATES) { way.razed = true; continue; }
       const next = this.nextHouse(u.o, b.cx, b.cy); if (!next) { if (way && !way.raid) way.razed = true; continue; }
@@ -1053,12 +1054,14 @@ export class Sim {
   // Бьёт ли t наших: боец — уже когда бежит на нас, рабочий — только если достаёт (иначе бегущие на защиту рабочие сманивали бы бойцов от здания)
   bites(u, t) { const v = !t.s && t.ord?.k === 'attack' && this.ents.get(t.ord.t); return !!v && this.allied(v.o, u.o) && (t.role !== 'worker' || this.gap(t, v) <= DEF[t.type].range + .3); }
   far(u, t) { return this.gap(u, t) + (t.s ? 3 : t.role === 'worker' ? 1 : 0); } // рабочие и здания считаются чуть дальше, чем они есть
+  wrecks(u) { return u.ord?.back?.k === 'attack'; } // послан снести здание и только отбивается: кто нас не бьёт, тот не интересен
   // Ближняя цель, но сначала те, кто бьёт наших. Раненого мента сами не замечаем: добить его можно только щелчком. men — только люди, без зданий
   acquire(u, r, men) {
-    const way = u.ord?.k === 'amove' ? u.ord : u.ord?.back; let best = null, bd = r, bb = false;
+    const busy = this.wrecks(u); let best = null, bd = r, bb = false;
     for (const t of this.ents.values()) {
       if (!this.hostile(u, t) || t.charmed || u.charmed && t.s || u.post && !u.charmed && !this.within(u, t) || u.squad && !u.charmed && !this.wanted(u, t)) continue;
-      if (this.strolls(t) && !u.charmed && (!way || way.raid)) continue; // без приказа «В атаку» мирных местных не трогаем
+      if (this.strolls(t) && !u.charmed) continue; // мирных местных сами не трогаем, даже по «В атаку»: только щелчком
+      if (busy && !this.bites(u, t)) continue;
       if (men && t.s || t.limp) continue;
       const d = this.far(u, t); if (d >= r) continue;
       if (u.o < NONE && !this.sees(u.o, t)) continue; // ночью видно ближе, чем бойцы лезут в драку: на невидимого не бросаемся
@@ -1080,6 +1083,11 @@ export class Sim {
       else u.ord = o.auto && !u.charmed && Math.hypot(u.x - o.hx, u.y - o.hy) > 2 ? { k: 'amove', x: o.hx, y: o.hy } : null;
       return;
     }
+    // Послали снести здание, а нас бьют: отбиваемся и возвращаемся к зданию. Рабочие сносят, не отвлекаясь
+    if (!o.auto && t.s && u.role !== 'worker' && !u.charmed && this.tick % 10 === u.id % 10) {
+      const n = this.acquire(u, AGGRO, true); if (n && this.bites(u, n)) { u.ord = { k: 'attack', t: n.id, auto: true, back: o, hx: u.x, hy: u.y }; u.path = null; return; }
+    }
+    if (!o.guard && this.wrecks(u) && !this.bites(u, t) && this.gap(u, t) > d.range) { u.ord = o.back; u.path = null; return; } // обидчик отстал: не гонимся
     if (!t.s && u.o < NONE && !u.charmed && !this.sees(u.o, t)) { u.ord = o.back || { k: 'amove', x: t.x, y: t.y }; u.path = null; return; } // цель ушла в туман: идём туда, где видели
     // Сам выбрал цель — сам и меняет: нас начали бить или, пока догоняет, кто-то оказался заметно ближе. Начатого бойца добивает, а кого указал игрок, бьёт до конца
     if (o.auto && !o.guard && (!u.post || u.type === 'cop') && this.tick % 10 === u.id % 10 && !(this.gap(u, t) <= d.range && !t.s && t.role !== 'worker')) {

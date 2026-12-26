@@ -127,7 +127,7 @@ export class UI {
   actions() {
     const { sel, me } = this.g, own = sel.filter(e => e.o === me), a = [];
     if (own.some(e => e.role === 'worker')) buildable(this.g.facs[me]).forEach((t, i) => a.push({ k: `b${i + 1}`, label: DEF[t].name, hint: DEF[t].hint, cost: DEF[t].cost, icon: t, run: () => this.g.startPlace(t) }));
-    if (own.some(e => e.kind === 'unit')) a.push({ k: 'attack', label: 'В атаку', hint: 'Идти к точке и бить всех по пути: сначала тех, кто бьёт вас, потом ближних', run: () => this.g.startAttack() });
+    if (own.some(e => e.kind === 'unit')) a.push({ k: 'attack', label: 'В атаку', hint: 'Идти к точке и бить врагов по пути: сначала тех, кто бьёт вас, потом ближних', run: () => this.g.startAttack() });
     if (own.some(e => e.kind === 'unit')) a.push({ k: 'stop', label: 'Стоп', hint: 'Бросить текущее дело', run: () => this.g.send({ c: 'stop', ids: this.g.own('unit').map(e => e.id) }) });
     const b = own.length === 1 && own[0].kind === 'building' ? own[0] : null;
     if (b) {
