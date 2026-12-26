@@ -11,7 +11,7 @@ import { Bot as Rival } from '../src/bot.js';
 import { STEPS, survey } from '../src/teach.js';
 import { Bot, style } from './bot.mjs';
 import { armsOf, routes, signal } from '../src/traffic.js';
-import { FACTIONS, RIVAL, START_HP, builtHp, FROST, RANGER, WOOD_SURF, EDGE, ICE, ICE_SURF, AGGRO, BACK, MONU, ONLY, BIG, HOMES, LAMP, LIVING, BONUS, DEF, KINDS, TRAFFIC, STEAL, ROB, STORM, QUEUE_MAX, solid, SIGHT, SIZES, SWAT, GUARD, MATES, PUB, DUMP, FACS, INCOME, TRAIN, sideOf, LOCAL, NONE, NPC, TALK, WORDS, TYPES } from '../src/defs.js';
+import { RAID, FACTIONS, RIVAL, START_HP, builtHp, FROST, RANGER, WOOD_SURF, EDGE, ICE, ICE_SURF, AGGRO, BACK, MONU, ONLY, BIG, HOMES, LAMP, LIVING, BONUS, DEF, KINDS, TRAFFIC, STEAL, ROB, STORM, QUEUE_MAX, solid, SIGHT, SIZES, SWAT, GUARD, MATES, PUB, DUMP, FACS, INCOME, TRAIN, sideOf, LOCAL, NONE, NPC, TALK, WORDS, TYPES } from '../src/defs.js';
 import { Feed, Mirror, diff, patch } from '../src/delta.js';
 import { View } from '../src/view.js';
 import { ACTS, Keys, SCHEMES, assign, banned, comboOf, same, share } from '../src/keys.js';
@@ -562,6 +562,27 @@ const start = () => { const s = new Sim({ ...genMap(5), posts: [], tram: null })
 { const [s, b, v, ws] = start(); s.remove(v); s.food[0] = 1e3; const h = spot(s, 'gop_eco', 0, b), u = ws.find(u => u.ord?.k === 'build'); run(s, 4); const w = s.addUnit('goth_worker', 1, ...s.path.nearestFree(b.cx, b.y + 3.6)); w.hp = 60; s.command(1, { c: 'attack', ids: [w.id], t: b.id }); run(s, 40); assert(h.prog >= 1, 'строитель вернулся и достроил'); }
 }
 if (part('fight')) {
+// снесли здание — бойцы сами берутся за следующее; рабочие, далёкие здания и невиданные в тумане не в счёт
+{
+  const base = fog => { const s = new Sim(arena(), ['gop', 'goth'], fog), c = s.N / 2; const put = (x, y) => { const b = s.addPlace('goth_eco', 1, c + x, c + y); s.finish(b); b.hp = 60; return b; }; return [s, c, put, (t, x, y) => s.addUnit(t, 0, c + x, c + y)]; };
+  { // приказ «бить это здание»: сносят всю базу, до дальнего не идут, рабочий остаётся
+    const [s, c, put, add] = base(false), hs = [put(0, 0), put(9, 0), put(9, 10), put(0, 12)], far = put(-RAID - 14, 0), us = [add('gop_melee', -2, 0), add('gop_ranged', -4, 1), add('gop_melee', -3, 3)], idle = add('gop_melee', -5, 4), w = add('gop_worker', -2, 2);
+    s.command(0, { c: 'attack', ids: [...ids(us), w.id], t: hs[0].id }); run(s, 4); assert(!s.ents.has(hs[0].id)); assert([...us, idle].every(u => u.ord), 'не стоят, и сосед тоже'); assert(!w.ord?.raid, 'рабочий сам не идёт');
+    run(s, 60); assert(hs.every(b => !s.ents.has(b.id)), 'снесли все'); assert(s.ents.has(far.id)); assert([...us, idle].every(u => !u.ord), 'закончили и встали');
+  }
+  { // «В атаку» в глубину базы: сначала доходят, потом сносят остальное; приказ игрока важнее
+    const [s, c, put, add] = base(false), hs = [put(0, 0), put(18, 0), put(18, 12)], u = add('gop_melee', -3, 0), v = add('gop_melee', -3, 1); s.command(0, { c: 'amove', ids: ids([u, v]), x: c + 12, y: c });
+    for (let i = 0; i < 400 && s.ents.has(hs[0].id); i++) s.step(); assert(!s.ents.has(hs[0].id)); s.command(0, { c: 'move', ids: [v.id], x: c - 8, y: c }); run(s, 60); assert(!s.ents.has(hs[1].id) && !s.ents.has(hs[2].id), 'снёс остальное'); assert(Math.hypot(v.x - c + 8, v.y - c) < 2 && !v.ord, 'послушался');
+  }
+  { // защитник отвлёк — после драки идут дальше
+    const [s, c, put, add] = base(false), hs = [put(0, 0), put(10, 0)], us = [add('gop_melee', -2, 0), add('gop_melee', -2, 1), add('gop_melee', -2, 2)]; s.command(0, { c: 'attack', ids: ids(us), t: hs[0].id });
+    s.addUnit('goth_melee', 1, c - 2, c + 6); run(s, 45); assert(!s.ents.has(hs[1].id), 'после драки снесли и второе');
+  }
+  { // туман: о здании, которого не видели, бойцы не знают, а виденное помнят
+    const [s, c, put, add] = base(true), h = put(0, 0), next = put(RAID - 2, 0), u = add('gop_melee', -3, 0); s.stepFog(); assert(!s.sees(0, next)); s.command(0, { c: 'attack', ids: [u.id], t: h.id }); assert.equal(s.nextHouse(0, h.cx, h.cy)?.raid, h.id);
+    s.remove(h); assert.equal(s.nextHouse(0, h.cx, h.cy), null); s.mem[0].set(next.id, []); assert.equal(s.nextHouse(0, h.cx, h.cy).raid, next.id);
+  }
+}
 // бьют своего — свободные бойцы рядом вступаются, даже если обидчик дальше AGGRO; дальние, рабочие и посланные игроком нет
 {
   const s = new Sim(arena()), c = s.N / 2, add = (t, o, x, y = 0) => s.addUnit(t, o, c + x, c + y), v = add('gop_melee', 0, 0), near = [add('gop_melee', 0, -3), add('gop_ranged', 0, -4, 2)], far = add('gop_melee', 0, -MATES - 3), w = add('gop_worker', 0, -2, 2), sent = add('gop_melee', 0, -3, 3), foe = add('goth_ranged', 1, 6.4);
