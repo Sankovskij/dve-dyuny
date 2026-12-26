@@ -6,10 +6,13 @@ import { BEACH, coast, seaAxes } from '../src/water.js';
 import { MODELS } from '../src/models.js';
 import { iceList, nearest, shoreK } from '../src/shore.js';
 import { lineOf, nearing, trainOf } from '../src/train.js';
+import { Bot as Rival } from '../src/bot.js';
+import { STEPS, survey } from '../src/teach.js';
+import { Bot, style } from './bot.mjs';
+import { armsOf, routes, signal } from '../src/traffic.js';
+import { FACTIONS, RIVAL, START_HP, builtHp, FROST, RANGER, WOOD_SURF, EDGE, ICE, ICE_SURF, AGGRO, BACK, MONU, ONLY, BIG, HOMES, LIVING, BONUS, DEF, KINDS, TRAFFIC, STEAL, ROB, STORM, QUEUE_MAX, solid, SIGHT, SIZES, SWAT, GUARD, MATES, PUB, DUMP, FACS, INCOME, TRAIN, sideOf, LOCAL, NONE, NPC, TALK, WORDS, TYPES } from '../src/defs.js';
 import { Feed, Mirror, diff, patch } from '../src/delta.js';
 import { View } from '../src/view.js';
-import { armsOf, routes, signal } from '../src/traffic.js';
-import { TYPES, START_HP, builtHp, FROST, RANGER, WOOD_SURF, EDGE, ICE, ICE_SURF, AGGRO, BACK, MONU, ONLY, BIG, HOMES, LIVING, BONUS, DEF, KINDS, TRAFFIC, STEAL, ROB, STORM, QUEUE_MAX, solid, SIGHT, SIZES, SWAT, GUARD, MATES, PUB, DUMP, FACS, INCOME, TRAIN, sideOf, LOCAL, NONE, NPC, TALK, WORDS } from '../src/defs.js';
 
 class Sim extends Game { constructor(map, facs, fog) { super(map, facs, fog, 0); this.trains = []; this.cars.all = []; } } // без стартовых рабочих: их каждая проверка нанимает сама; без поездов и машин: они проверяются отдельно, в частях train и cars
 
@@ -841,6 +844,47 @@ if (part('cars')) {
   }
   // бобик едет по вызову сквозь поток и доезжает
   for (const [m, id] of maps.slice(0, 40).filter((_, i) => i % 4 === 0)) { const s = new Game({ ...m, posts: [], tram: null, rails: [] }, ['gop', 'goth', 'alco', 'gop'], false, 0); run(s, 25); const by = s.addUnit('gop_worker', 0, ...s.path.nearestFree(m.N / 2, m.N / 2)); by.stun = 1e9; const q = s.dispatch({ by }); q.bold = false; assert(live(s, by, 40, () => q.k !== 'ride'), 'бобик доехал, ' + id); }
+}
+// Слабый соперник в тренировке и обучение
+if (part('rival')) {
+  let reached = 0, games = 0;
+  Object.keys(KINDS).forEach((kind, n) => {
+    const s = new Game(genMap(100 + n, 80, kind), [FACS[n % 3], FACS[(n + 1) % 3]]), r = new Rival(s, 1), id = `${kind}, ${s.facs[1]}`; let most = 0, came = false;
+    for (let i = 0; i < 570 * 20; i++) {
+      s.step(); r.step(); const now = s.tick / 20; if (s.over >= 0) break;
+      if (r.raid) { most = Math.max(most, r.raid.ids.size); came ||= r.raid.till > 0; assert(now >= RIVAL.late, 'пока у игрока нет бойцов, первая волна ждёт, ' + id); }
+      if (now === 240) { assert(mine(s, 1, 'worker').length >= 5, 'соперник завёл рабочих, ' + id); assert(mine(s, 1, 'army').some(b => b.prog >= 1), 'соперник построил здание с бойцами, ' + id); }
+      if (now === 300) assert(mine(s, 1, 'eco').some(b => b.prog >= 1), 'соперник построил точку добычи, ' + id);
+      if (now === 510) assert.equal(s.over, -1, 'слабый соперник не сносит беззащитного игрока сразу, ' + id);
+    }
+    assert(r.wave >= 1 && most <= Math.max(...RIVAL.waves.slice(0, r.wave)), 'волны пошли, и они небольшие, ' + id); games++; reached += came;
+  });
+  assert(reached >= games / 2, `волны доходят до игрока: ${reached} из ${games}`);
+
+  // появились бойцы у игрока — первая волна не ждёт до late; обычный игрок слабого побеждает. Без местных: простой бот на них теряет больше, чем на сопернике
+  let won = 0;
+  for (const [n, f] of FACS.entries()) {
+    const s = new Game({ ...genMap(200 + n, 80, 'day'), posts: [] }, [f, FACS[(n + 1) % 3]]), a = new Bot(s, 0, { ...style(), wave: 600, workers: 11 }), r = new Rival(s, 1); let first = 0;
+    for (let i = 0; i < 900 * 20 && s.over < 0; i++) { s.step(); r.step(); if (i % 10 === 0) a.think(); if (r.wave && !first) first = s.tick / 20; }
+    assert(!first || first >= RIVAL.first, 'раньше срока волн нет'); won += s.over === 0;
+  }
+  assert(won >= 2, `обычный игрок побеждает слабого соперника: ${won} из 3`);
+
+  // соперник остался без базы, но с рабочими и деньгами — строит новую
+  { const s = new Sim(genMap(3), ['gop', 'goth']), r = new Rival(s, 1); hire(s, 3); const b = mine(s, 1, 'army')[0] || s.finish(s.addPlace('goth_army', 1, ...r.site('goth_army'))); s.food[1] = 500; s.remove(mine(s, 1, 'base')[0]); for (let i = 0; i < 60 * 20; i++) { s.step(); r.step(); } assert(b && mine(s, 1, 'base').some(q => q.prog >= 1), 'соперник отстроил базу'); }
+
+  // обучение: каждая подсказка читается у любой фракции, закрывается делом и не выдаёт порядков мира
+  for (const f of FACS) {
+    const e = (role, o = 0, more = {}) => ({ id: Math.random(), type: `${f}_${role}`, role, o, x: 5, y: 5, s: DEF[`${f}_${role}`].size || 0, kind: DEF[`${f}_${role}`].kind, prog: 100, q: [], ...more });
+    const start = [e('base'), e('worker'), e('worker'), { type: 'dump', role: 'dump', o: NONE, x: 9, y: 9, s: 4 }, e('base', 1)], see = (l, food = 999, sel = []) => survey([...start, ...l], 0, f, sel, food);
+    const done = [see([e('worker')]), null, see([e('army')]), see([e('army'), e('melee'), e('melee'), e('ranged')]), see([e('army'), e('eco')])];
+    STEPS.forEach((p, i) => {
+      for (const s of [see([]), see([], 10), see([e('army'), e('eco')], 999, [start[1]]), see([e('army', 0, { prog: 20 }), e('eco', 0, { prog: 20 })])]) {
+        const text = p.text(s, FACTIONS[f]); assert(text.length > 20 && text.length < 170 && !/undefined|null|NaN/.test(text), 'подсказка: ' + text); assert(!/мент|полици|местн|поезд|трамва|лёд|дошик|туман|поп|бабк/i.test(text), 'о порядках мира молчим: ' + text); p.aim?.(s); p.press?.(s);
+      }
+      assert(p.done || p.hold, 'подсказка когда-нибудь закрывается'); if (done[i]) { assert(!p.done(see([]), {}), 'ещё не сделано'); assert(p.done(done[i], {}), 'сделано'); }
+    });
+  }
 }
 if (part('net')) {
   // сеть теряет каждый пятый пакет и путает порядок, а гость видит то же, что послал создатель
