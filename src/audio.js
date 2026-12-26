@@ -115,17 +115,18 @@ export class Sound {
   leave() { this.where = 'menu'; this.seen = null; this.hush(); this.queue.length = 0; this.music.kick(); }
 
   // Звук, который тянется, пока рядом едет машина или трамвай. Не помеченный «по кругу» повторяется с паузами
-  loop(id, at, vol = 1) {
+  // rest — сколько секунд тишины между повторами: у поезда и звонка её почти нет
+  loop(id, at, vol = 1, rest = 5) {
     const L = this.loops[id]; if (!at || !this.has(id)) { if (L) { delete this.loops[id]; L.s?.stop(); } return; }
     const pos = this.spot(...at), l = L || (this.loops[id] = { next: 0 }), now = this.ctx.currentTime;
     if (l.s && this.live.has(l.s)) { if (l.s.g) { l.s.g.gain.setTargetAtTime(pos.v * vol, now, .08); l.s.p?.pan.setTargetAtTime(pos.p, now, .08); } if (pos.v < .02) { l.s.stop(); l.s = null; } }
-    else if (now > l.next) { l.s = this.play(id, { x: at[0], y: at[1], vol, loop: true, gap: 0 }); if (l.s && !l.s.loop) l.next = now + 5 + Math.random() * 3; }
+    else if (now > l.next) { l.s = this.play(id, { x: at[0], y: at[1], vol, loop: true, gap: 0 }); if (l.s && !l.s.loop) l.next = now + rest * (1 + Math.random() * .6); }
   }
   // Каждый кадр партии: по тому, что изменилось на экране, решаем, что слышно
   frame(g, list, fx, gone, drops) {
     if (!this.ctx || this.ctx.state !== 'running' || g.mode === 'lobby') return;
     const r = g.r, me = g.me, now = performance.now(), t = this.ctx.currentTime, first = !this.seen || now - this.since < 1200, seen = new Map(), near = (x, y) => Math.hypot(x - r.look.x, y - r.look.z) < r.dist;
-    this.cam = { x: r.look.x, z: r.look.z, d: r.dist }; let bobik, ded, auto, fight = 0; const work = [];
+    this.cam = { x: r.look.x, z: r.look.z, d: r.dist }; let bobik, ded, auto, fight = 0; const work = [], down = [];
     for (const e of list) {
       const was = this.seen?.get(e.id), mine = e.o === me;
       if (e.type === 'bobik') bobik = e; else if (e.type === 'ded') ded = e; else if (DEF[e.type].hw) { if (!auto || this.away(e) < this.away(auto)) auto = e; if (e.st === 6 && was && was.st !== 6) this.beep(e); }
@@ -137,41 +138,57 @@ export class Sound {
       else {
         if ((e.s ? e.lost > was.lost : e.hp < was.hp) && !r.sees(e.s ? e.x + e.s / 2 : e.x, e.s ? e.y + e.s / 2 : e.y)) this.shout(e.kind === 'building' ? 'base_hurt' : e.role === 'worker' ? 'worker_hurt' : 'army_hurt', e.kind === 'building' ? 12 : 9);
         if (e.kind === 'building' && was.prog < 100 && e.prog >= 100) { this.play('fx.done'); this.shout('built', 3); }
-        if (e.kind === 'unit' && e.fx & FX.stun && !was.stun && [ded, auto].some(m => m && Math.hypot(m.x - e.x, m.y - e.y) < 3)) this.play('fx.thud', { x: e.x, y: e.y });
+        if (e.kind === 'unit' && e.fx & FX.stun && !was.stun) down.push(e);
       }
     }
-    this.seen = seen;
+    this.seen = seen; // машина в списке бывает и после человека, поэтому наезды разбираем в конце
+    for (const e of down) if (list.some(m => (m.type === 'ded' || DEF[m.type].hw) && Math.hypot(m.x - e.x, m.y - e.y) < 3)) { this.play('fx.thud', { x: e.x, y: e.y }); this.play('fx.brakes', { x: e.x, y: e.y, vol: .7, gap: 2 }); }
     for (const f of fx) {
       if (f[1] === 'h') { let b = null, bd = 2.2; for (const e of list) if (e.kind === 'unit' && e.st === 4) { const d = Math.hypot(e.x - f[2], e.y - f[3]); if (d < bd && DEF[e.type].range < 2) { bd = d; b = e; } } this.play('fx.' + (HIT[b?.type] || 'punch'), { x: f[2], y: f[3] }); }
       else if (f[1] === 's') { const type = TYPES[f[2]]; this.play('fx.' + (THROW[type] || 'throw'), { x: f[5], y: f[6], vol: .7 }); const l = LAND[type]; if (l) setTimeout(() => this.play('fx.' + l, { x: f[5], y: f[6] }), f[7] * 50); }
-      else if (f[1] === 'k') setTimeout(() => this.play('fx.brick', { x: f[2], y: f[3] }), f[4] * 50); // камень с неба
+      else if (f[1] === 'k') { this.play('fx.fire', { x: f[2], y: f[3], vol: .7, gap: .5 }); setTimeout(() => this.play('fx.brick', { x: f[2], y: f[3] }), f[4] * 50); } // камень с неба
       else if (f[1] === 'i') { for (const k of this.has('fx.ice') ? ['ice'] : ['brick', 'bottle']) this.play('fx.' + k, { x: f[2], y: f[3], gap: 0 }); this.play('fx.splash', { x: f[2], y: f[3] }); } // лёд проломился
       else if (f[1] === 'm') this.play('fx.magic', { x: f[2], y: f[3] });
       else if (f[1] === 'b' && f[4] === me) this.play('fx.doshik');
       else if (f[1] === 'e' && f[4] === me) this.play('fx.income', { x: f[2], y: f[3], vol: .5 });
+      else if (f[1] === 'z' && f[4] === me && f[5] < 0) this.play('fx.steal', { x: f[2], y: f[3] }); // обокрали
       else if (f[1] === 'w') this.word(list.find(e => e.id === f[2]), WORDS[f[3]]);
     }
     for (const e of gone) if (!(e.fx & 32)) { if (e.kind === 'building') { if (e.hp > 0 || e.prog > 0) this.play('fx.crash', { x: e.x, y: e.y }); } else if (e.kind === 'unit') { this.play('fx.fall', { x: e.x, y: e.y, vol: .8 }); if (e.o === me) this.shout('death', 6); } }
     if (this.fac === 'alco') for (const d of drops) if (d.o === me) this.play('fx.clink', { x: d.x, y: d.y, vol: .5, gap: .5 });
     if (work.length && t > (this.workAt || 0)) { this.workAt = t + .7 + Math.random() * .8; const e = work[Math.random() * work.length | 0]; this.play(e.st === 3 ? 'fx.build' : 'fx.dig', { x: e.x, y: e.y, vol: .4 }); }
     const close = l => l.reduce((a, b) => !a || Math.hypot(b[0] - r.look.x, b[1] - r.look.z) < Math.hypot(a[0] - r.look.x, a[1] - r.look.z) ? b : a, null), tram = close(r.tramCars.map(c => [c.x, c.y]));
-    this.loop('fx.siren', bobik && [bobik.x, bobik.y], .7); this.loop('fx.engine', (ded || auto) && (!auto || ded && this.away(ded) < this.away(auto) ? [ded.x, ded.y] : [auto.x, auto.y]), .4); this.loop('fx.tram', tram, .5);
-    this.loop('fx.brawl', fight > 7 ? [r.look.x, r.look.z] : null, .4); this.loop('fx.night', this.kind === 'night' ? [r.look.x, r.look.z] : null, .3); this.loop('fx.wind', this.kind === 'winter' ? [r.look.x, r.look.z] : null, .3);
+    this.loop('fx.siren', bobik && [bobik.x, bobik.y], .7); this.motor(ded, auto); this.loop('fx.tram', tram, .5);
+    this.loop('fx.brawl', fight > 7 ? [r.look.x, r.look.z] : null, .4); this.loop('fx.night', this.kind === 'night' ? [r.look.x, r.look.z] : null, .3); this.loop('fx.wind', this.kind === 'winter' ? [r.look.x, r.look.z] : null, .3); this.loop('fx.sea', this.kind === 'sea' ? [r.look.x, r.look.z] : null, .3, 1);
     this.railway(r, t, g.paused); this.horn(r, list.filter(e => e.kind === 'unit' && e.o === me && !(e.fx & FX.ghost)));
     if (ded && list.some(e => e.kind === 'unit' && e.o === me && Math.hypot(e.x - ded.x, e.y - ded.y) < 3.5)) this.play('fx.car', { x: ded.x, y: ded.y, gap: 7 });
     if (t > (this.airAt ||= t + 15)) { this.airAt = t + 25 + Math.random() * 35; const c = g.map.props.find(p => p[0] === 'church' && near(p[1], p[2]));
-      if (c && Math.random() < .6) this.play('fx.church', { x: c[1], y: c[2], vol: .7 }); else this.play(Math.random() < .5 ? 'fx.dogs' : 'fx.crows', { vol: .25 }); }
+      if (c && Math.random() < .6) this.play('fx.church', { x: c[1], y: c[2], vol: .7 }); else this.air(g.map.props, near); }
+  }
+  // Что слышно вокруг, когда тихо: собаки, вороны, кошка, а у моря, речки, леса и качелей своё. Чего не записали, того не ждём
+  air(props, near) {
+    const tree = props.some(p => ['sosna', 'el', 'bereza'].includes(p[0]) && near(p[1], p[2])), sw = props.find(p => p[0] === 'swing' && near(p[1], p[2]));
+    const l = ['dogs', 'crows', 'cat', this.kind === 'sea' && 'gulls', this.kind === 'river' && 'frogs', tree && this.kind !== 'winter' && 'kukushka', sw && 'swing'].filter(k => k && this.has('fx.' + k)), k = l[Math.random() * l.length | 0];
+    if (k === 'swing') this.play('fx.swing', { x: sw[1], y: sw[2], vol: .5 }); else if (k) this.play('fx.' + k, { vol: .25 });
+  }
+  // Мотор слышно один, ближайший: «Запорожец», автобус или обычная машина. Своей записи нет — гудит «Запорожец»
+  motor(ded, auto) {
+    const e = !auto || ded && this.away(ded) < this.away(auto) ? ded : auto, id = !e ? null : [e.type === 'pazik' && 'fx.bus', e !== ded && 'fx.auto'].find(k => k && this.has(k)) || 'fx.engine';
+    for (const k of ['fx.engine', 'fx.bus', 'fx.auto']) this.loop(k, k === id ? [e.x, e.y] : null, .4, id === 'fx.engine' ? 5 : 1);
   }
   away(e) { return Math.hypot(e.x - this.cam.x, e.y - this.cam.z); }
-  // Машина сигналит толпе на дороге: у каждой свой тон, записи тоже нет
-  beep(e) { const t = this.ctx.currentTime, p = this.spot(e.x, e.y), f = 340 + e.id * 37 % 120; if (p.v > .03) for (const at of [0, .3]) for (const k of [1, 1.26]) this.tone('square', f * k, t + at, at ? .4 : .14, p, .03, 1500, true); }
-  // --- поезд и переезд: записей нет, звук складываем из простых тонов ---
+  // Машина сигналит толпе на дороге. Пока это никто не записал, у каждой свой тон
+  beep(e) { if (this.has('fx.beep')) return void this.play('fx.beep', { x: e.x, y: e.y, vol: .7, gap: .8 }); const t = this.ctx.currentTime, p = this.spot(e.x, e.y), f = 340 + e.id * 37 % 120; if (p.v > .03) for (const at of [0, .3]) for (const k of [1, 1.26]) this.tone('square', f * k, t + at, at ? .4 : .14, p, .03, 1500, true); }
+  // --- поезд и переезд: чего не записали, складываем из простых тонов ---
   railway(r, t, paused) {
     const near = r.gates.filter(g => g.on && !paused).map(g => [this.spot(g.x, g.y), g]).sort((a, b) => b[0].v - a[0].v)[0];
-    if (near && near[0].v > .05 && t > (this.dingAt || 0)) { this.dingAt = t + .55; for (const [f, v] of [[1180, .1], [2790, .035]]) this.tone('sine', f, t, .45, near[0], v); } // звонок переезда
+    const ding = this.has('fx.crossing'); this.loop('fx.crossing', ding && near ? [near[1].x, near[1].y] : null, .4, .1);
+    for (const g of r.gates) { const on = !!g.on; if (!paused && this.shut && this.shut.has(g) !== on) this.play('fx.gates', { x: g.x, y: g.y, vol: .6, gap: 1 }); } this.shut = new Set(r.gates.filter(g => g.on));
+    if (!ding && near && near[0].v > .05 && t > (this.dingAt || 0)) { this.dingAt = t + .55; for (const [f, v] of [[1180, .1], [2790, .035]]) this.tone('sine', f, t, .45, near[0], v); } // звонок переезда
     // гудок: тепловоз подъезжает к переезду
-    for (const c of r.trainCars) if (!c.i && !paused) for (const g of r.gates) if (g.line === c.line) { const d = (g.x - c.x) * c.dx + (g.y - c.y) * c.dy; if (d > 22 && d < 30 && t > (this.hornAt || 0)) { const p = this.spot(g.x, g.y); this.hornAt = t + 6; if (p.v > .03) for (const [at, n] of [[0, .9], [1.15, .5]]) for (const f of [311, 370, 466]) this.tone('sawtooth', f, t + at, n, p, .05, 1100, true); } }
-    const v = paused ? null : r.trainCars.map(c => this.spot(c.x, c.y)).sort((a, b) => b.v - a.v)[0]; this.rumble(v ? v.v * .5 : 0, v?.p);
+    for (const c of r.trainCars) if (!c.i && !paused) for (const g of r.gates) if (g.line === c.line) { const d = (g.x - c.x) * c.dx + (g.y - c.y) * c.dy; if (d > 22 && d < 30 && t > (this.hornAt || 0)) { const p = this.spot(g.x, g.y); this.hornAt = t + 6; if (this.has('fx.train_horn')) this.play('fx.train_horn', { x: g.x, y: g.y }); else if (p.v > .03) for (const [at, n] of [[0, .9], [1.15, .5]]) for (const f of [311, 370, 466]) this.tone('sawtooth', f, t + at, n, p, .05, 1100, true); } }
+    const c = paused || !r.trainCars.length ? null : r.trainCars.reduce((a, b) => this.away(b) < this.away(a) ? b : a), v = c && this.spot(c.x, c.y), own = this.has('fx.train');
+    this.loop('fx.train', own && c ? [c.x, c.y] : null, .6, .05); this.rumble(v && !own ? v.v * .5 : 0, v?.p);
   }
   tone(type, f, at, len, pos, vol, cut, hold) { // hold — держит ровно, иначе затухает, как колокол
     if (!this.set.sfx) return; const c = this.ctx, o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.value = f; g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol * pos.v, at + (hold ? .06 : .004)); let n = g;
