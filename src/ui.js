@@ -2,11 +2,10 @@ import { FROST, ICE_SURF, WALK_SURF, WOOD_SURF, BACK, HOMES, MONU, DEF, INCOME, 
 import { iceList, shore } from './shore.js';
 import { seaAxes } from './water.js';
 import { TEAM_CSS, blinkOn, raided } from './render.js';
+import { keys } from './keys.js';
 
 const $ = s => document.querySelector(s);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
-export const ALT = /Mac|iPhone|iPad/.test(navigator.platform) ? 'Option' : 'Alt';
-export const KEYS = ['KeyQ', 'KeyE', 'KeyR'], KN = ['Q', 'E', 'R'];
 
 // Панели внизу и вверху экрана. Все действия уходят наружу через g.act(...)
 export class UI {
@@ -21,6 +20,7 @@ export class UI {
     });
     this.mm.addEventListener('pointermove', e => { if (this.mdrag) g.r.moveCam(...at(e)); });
     for (const n of ['pointerup', 'pointercancel']) this.mm.addEventListener(n, () => { this.mdrag = false; });
+    keys.onChange(() => { this.acts = null; this.skey = ''; }); // на кнопках и плашках новые клавиши
     $('#idle').addEventListener('click', () => g.nextIdle());
     $('#help').addEventListener('click', () => this.toggleHelp());
     for (const b of document.querySelectorAll('#helpbox button')) b.addEventListener('click', () => this.toggleHelp(false));
@@ -123,18 +123,18 @@ export class UI {
   }
   icon(type, o) { const i = el('img'); i.src = this.g.r.icons[type + (DEF[type].f && o < NONE ? o : 0)]; i.alt = ''; i.draggable = false; return i; }
 
-  // Кнопки для выделенного: [{id, key, label, hint, cost, icon, run}]
+  // Кнопки для выделенного: [{k — действие из keys.js, label, hint, cost, icon, run}]
   actions() {
     const { sel, me } = this.g, own = sel.filter(e => e.o === me), a = [];
-    if (own.some(e => e.role === 'worker')) buildable(this.g.facs[me]).forEach((t, i) => a.push({ k: KEYS[i], kn: KN[i], label: DEF[t].name, hint: DEF[t].hint, cost: DEF[t].cost, icon: t, run: () => this.g.startPlace(t) }));
-    if (own.some(e => e.kind === 'unit')) a.push({ k: 'KeyA', kn: 'A', label: 'В атаку', hint: 'Идти к точке и бить всех по пути: сначала тех, кто бьёт вас, потом ближних', run: () => this.g.startAttack() });
-    if (own.some(e => e.kind === 'unit')) a.push({ k: 'KeyS', kn: 'S', label: 'Стоп', hint: 'Бросить текущее дело', run: () => this.g.send({ c: 'stop', ids: this.g.own('unit').map(e => e.id) }) });
+    if (own.some(e => e.role === 'worker')) buildable(this.g.facs[me]).forEach((t, i) => a.push({ k: `b${i + 1}`, label: DEF[t].name, hint: DEF[t].hint, cost: DEF[t].cost, icon: t, run: () => this.g.startPlace(t) }));
+    if (own.some(e => e.kind === 'unit')) a.push({ k: 'attack', label: 'В атаку', hint: 'Идти к точке и бить всех по пути: сначала тех, кто бьёт вас, потом ближних', run: () => this.g.startAttack() });
+    if (own.some(e => e.kind === 'unit')) a.push({ k: 'stop', label: 'Стоп', hint: 'Бросить текущее дело', run: () => this.g.send({ c: 'stop', ids: this.g.own('unit').map(e => e.id) }) });
     const b = own.length === 1 && own[0].kind === 'building' ? own[0] : null;
     if (b) {
-      if (b.prog < 100) a.push({ k: 'KeyX', kn: 'X', label: 'Отменить стройку', hint: 'Вся еда вернётся', run: () => this.g.send({ c: 'cancel', t: b.id }) });
+      if (b.prog < 100) a.push({ k: 'cancel', label: 'Отменить стройку', hint: 'Вся еда вернётся', run: () => this.g.send({ c: 'cancel', t: b.id }) });
       else {
-        DEF[b.type].trains.forEach((t, i) => a.push({ k: KEYS[i], kn: KN[i], label: DEF[t].name, hint: DEF[t].hint, cost: DEF[t].cost, icon: t, full: () => this.g.sel[0]?.q?.length >= QUEUE_MAX, run: () => this.g.send({ c: 'train', t: b.id, u: t }) }));
-        if (DEF[b.type].trains.length) a.push({ k: 'KeyX', kn: 'X', label: 'Отменить найм', hint: 'Последний в очереди', off: () => !this.g.sel[0]?.q?.length, run: () => this.g.send({ c: 'cancel', t: b.id }) });
+        DEF[b.type].trains.forEach((t, i) => a.push({ k: `b${i + 1}`, label: DEF[t].name, hint: DEF[t].hint, cost: DEF[t].cost, icon: t, full: () => this.g.sel[0]?.q?.length >= QUEUE_MAX, run: () => this.g.send({ c: 'train', t: b.id, u: t }) }));
+        if (DEF[b.type].trains.length) a.push({ k: 'cancel', label: 'Отменить найм', hint: 'Последний в очереди', off: () => !this.g.sel[0]?.q?.length, run: () => this.g.send({ c: 'cancel', t: b.id }) });
       }
     }
     // несколько зданий: каждого бойца нанимают все, кто умеет, а если денег мало, то где очередь короче (решает train в sim.js); отменяет то, где длиннее
@@ -142,8 +142,8 @@ export class UI {
     if (who.length) {
       const ready = t => this.g.own('building').filter(e => e.prog >= 100 && DEF[e.type].trains.length && (!t || DEF[e.type].trains.includes(t)));
       const can = [...new Set(who.sort((p, q) => (q.role === 'base') - (p.role === 'base')).flatMap(e => DEF[e.type].trains))]; // рабочий всегда первый
-      can.forEach((t, i) => a.push({ k: KEYS[i], kn: KN[i], label: DEF[t].name, hint: `${DEF[t].hint}. По одному в каждое выделенное здание, где его нанимают, а если денег мало — туда, где очередь короче`, cost: DEF[t].cost, icon: t, full: () => ready(t).every(e => e.q.length >= QUEUE_MAX), run: () => this.g.send({ c: 'train', ts: ready(t).map(e => e.id), u: t }) }));
-      a.push({ k: 'KeyX', kn: 'X', label: 'Отменить найм', hint: 'Последний в самой длинной очереди', off: () => !ready().some(e => e.q.length), run: () => { const e = ready().sort((p, q) => q.q.length - p.q.length)[0]; if (e?.q.length) this.g.send({ c: 'cancel', t: e.id }); } });
+      can.forEach((t, i) => a.push({ k: `b${i + 1}`, label: DEF[t].name, hint: `${DEF[t].hint}. По одному в каждое выделенное здание, где его нанимают, а если денег мало — туда, где очередь короче`, cost: DEF[t].cost, icon: t, full: () => ready(t).every(e => e.q.length >= QUEUE_MAX), run: () => this.g.send({ c: 'train', ts: ready(t).map(e => e.id), u: t }) }));
+      a.push({ k: 'cancel', label: 'Отменить найм', hint: 'Последний в самой длинной очереди', off: () => !ready().some(e => e.q.length), run: () => { const e = ready().sort((p, q) => q.q.length - p.q.length)[0]; if (e?.q.length) this.g.send({ c: 'cancel', t: e.id }); } });
     }
     return a;
   }
@@ -170,9 +170,9 @@ export class UI {
     }
     const key = JSON.stringify(rows); if (key === this.skey) return; this.skey = key;
     $('#squads').replaceChildren(...rows.map(r => {
-      const b = el('button', r.on ? 'on' : ''); b.title = `Отряд ${r.n}: ${r.t.map(([k, c]) => `${DEF[k].name} — ${c}`).join(', ')}. Клавиша ${r.n} — выбрать, дважды — показать на карте. ${ALT} + ${r.n} или ${ALT} + щелчок — добавить выделенных`;
+      const b = el('button', r.on ? 'on' : ''); b.title = `Отряд ${r.n}: ${r.t.map(([k, c]) => `${DEF[k].name} — ${c}`).join(', ')}. Клавиша ${keys.name('pick', r.n)} — выбрать, дважды — показать на карте. ${[keys.name('add', r.n), ...keys.mods('add').map(m => `${m} + щелчок`)].join(' или ')} — добавить выделенных`;
       b.append(el('kbd', '', r.n)); for (const [k, c] of r.t) { const s = el('span'); s.append(this.icon(k, g.me), el('b', '', c)); b.append(s); }
-      b.onpointerdown = e => { if (e.button === 0) e.altKey ? g.saveSquad(r.n, true) : g.pickSquad(r.n); }; return b;
+      b.onpointerdown = e => { if (e.button === 0) keys.adds(e) ? g.saveSquad(r.n, true) : g.pickSquad(r.n); }; return b;
     }));
   }
   // Кто играет: цвет, имя, фракция. Выбывшие зачёркнуты. В командной игре сначала своя команда, потом соперники
@@ -220,7 +220,7 @@ export class UI {
       for (const a of this.acts) {
         const b = el('button', a.icon ? 'act' : 'act plain'); b.title = a.hint;
         if (a.icon) b.append(this.icon(a.icon, me));
-        b.append(el('span', '', a.label)); if (a.cost) b.append(a.em = el('em', '', a.cost)); b.append(el('kbd', '', a.kn));
+        b.append(el('span', '', a.label)); if (a.cost) b.append(a.em = el('em', '', a.cost)); if (keys.short(a.k)) b.append(el('kbd', keys.short(a.k).length > 5 ? 'long' : '', keys.short(a.k)));
         b.onclick = () => { a.run(); b.blur(); }; a.el = b; acts.append(b);
       }
     }
@@ -232,5 +232,7 @@ export class UI {
     // Очередь полна: кнопка гаснет, вместо цены написано почему. Нажать её можно, игра ответит «Очередь заполнена»
     for (const a of this.acts) if (a.full) { const f = a.full(); if (f !== a.was) { a.was = f; a.el.classList.toggle('full', f); a.el.setAttribute('aria-disabled', f); a.em.textContent = f ? 'Очередь полна' : a.cost; } }
   }
-  hotkey(code) { this.update(); const a = this.acts?.find(q => q.k === code); if (a && !a.el.disabled) { a.run(); a.el.classList.add('hit'); setTimeout(() => a.el.classList.remove('hit'), 120); } return !!a; }
+  shows(act) { return !!this.acts?.some(a => a.k === act); }
+  // Нажать кнопку клавишей. false — такой кнопки сейчас нет или она погашена
+  hotkey(act) { this.update(); const a = this.acts?.find(q => q.k === act && !q.el.disabled); if (a) { a.run(); a.el.classList.add('hit'); setTimeout(() => a.el.classList.remove('hit'), 120); } return !!a; }
 }

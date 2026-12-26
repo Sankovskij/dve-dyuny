@@ -1,6 +1,7 @@
 // Обучение в тренировке: короткие подсказки по одной, каждая закрывается сама, когда игрок сделал то, о чём она говорит.
 // Рассказывает только, как развиваться и драться. Про местных, поезд, лёд и прочие порядки мира молчит: владелец просил, чтобы их узнавали сами.
 import { DEF, FACTIONS, INCOME, NONE, START_CREW } from './defs.js';
+import { keys } from './keys.js';
 
 const $ = s => document.querySelector(s);
 let kept = null; // если браузер не даёт sessionStorage, помним хотя бы до перезагрузки
@@ -24,7 +25,7 @@ export const STEPS = [
   raise('army', s => `${nm(s, 'army')}: тут нанимают бойцов.`),
   { text: s => s.picked('army') ? `Наймите трёх бойцов. Сейчас их ${s.troops.length}, в очереди ${s.queue}` : `Здание ${nm(s, 'army')} готово. Щёлкните по нему и наймите трёх бойцов`, aim: s => s.picked('army') ? null : s.done(s.army)[0], press: s => s.t('melee'), done: s => s.troops.length >= 3 },
   raise('eco', s => `${nm(s, 'eco')}: зарабатывает без рабочих, по ${INCOME.give} каждые ${INCOME.every} секунд.`),
-  { text: () => 'Соперник будет присылать небольшие отряды. Наберите бойцов побольше, выделите их рамкой, нажмите A и щёлкните по его зданию', aim: s => near(s.foes, s.base[0]), done: (s, g) => g.attacked, hold: 40 },
+  { text: () => `Соперник будет присылать небольшие отряды. Наберите бойцов побольше, выделите их рамкой, нажмите ${keys.binds.attack.length ? keys.name('attack') : 'кнопку «В атаку»'} и щёлкните по его зданию`, aim: s => near(s.foes, s.base[0]), done: (s, g) => g.attacked, hold: 40 },
   { text: () => 'Снесёте все его здания — победа. Остальное про район узнаете сами', hold: 9 },
 ];
 
