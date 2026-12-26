@@ -13,7 +13,7 @@ export class Bot {
   step() { if (this.s.tick % SEC === 0 && this.s.over < 0 && !this.s.out[this.o]) this.think(this.s.tick / SEC); }
   go(c) { this.s.command(this.o, c); }
   mine(role) { return [...this.s.ents.values()].filter(e => e.o === this.o && !e.ghost && (!role || e.role === role)); }
-  foes() { return [...this.s.ents.values()].filter(e => e.o < NONE && e.o !== this.o && !e.ghost); }
+  foes() { return [...this.s.ents.values()].filter(e => e.o < NONE && !this.s.allied(e.o, this.o) && !e.ghost); }
 
   think(now) {
     const { s, o, f } = this, ws = this.mine('worker'), ready = r => this.mine(r).filter(b => b.prog >= 1), army = [...this.mine('melee'), ...this.mine('ranged')];
