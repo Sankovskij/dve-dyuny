@@ -483,7 +483,9 @@ function boot() {
     try { await l.join(code); if (pending !== l) return l.close(); g.startGuest(l); }
     catch (x) { if (pending === l) lobbyError(x.message); }
   };
-  $('#codein').oninput = e => { e.target.value = cleanCode(e.target.value); };
+  // три пути на главном экране одинаковы по виду, «Войти» становится яркой, только когда код вписан целиком
+  const setCode = v => { const c = $('#codein').value = cleanCode(v); $('#joinform button').classList.toggle('alt', c.length !== 5); };
+  $('#codein').oninput = e => setCode(e.target.value);
   $('#solo').onclick = () => { err.hidden = true; g.onRoom({ solo: true, size: g.size, kind: g.kind }); };
   $('#again').onclick = () => g.again();
   $('#watch').onclick = () => { $('#over2').hidden = true; };
@@ -520,6 +522,6 @@ function boot() {
   for (const b of [$('#leave'), $('#waitquit'), $('#overquit')]) b.onclick = () => { g.leaving = true; g.link?.close(); history.replaceState(null, '', location.pathname + location.search); location.reload(); };
   show('start');
   // пришёл по ссылке с кодом: осталось нажать «Войти»
-  const asked = cleanCode(location.hash.slice(1)); if (asked.length === 5) { $('#codein').value = asked; $('#lead').textContent = 'Вас позвали в игру, код уже вписан. Нажмите «Войти», а за кого играть, выберете потом.'; $('#create').classList.add('alt'); }
+  const asked = cleanCode(location.hash.slice(1)); if (asked.length === 5) { setCode(asked); $('#lead').textContent = 'Вас позвали в игру, код уже вписан. Нажмите «Войти», а за кого играть, выберете потом.'; }
 }
 boot();
