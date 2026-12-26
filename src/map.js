@@ -150,7 +150,7 @@ function attempt(seed, N, kind, players, flows) {
   const allRoads = roads.flat();
 
   // --- трамвайное кольцо вокруг центра: каждый раз своей формы, базы обходит стороной ---
-  const trams = kind === 'river' || frozen || kind === 'prom' && R() < .6 ? 0 : pick(TRAM.count), loop = trams && (() => {
+  const trams = kind === 'river' || frozen || kind === 'prom' ? 0 : pick(TRAM.count), loop = trams && (() => {
     for (let t = 0; t < 40; t++) {
       const half = [], a0 = R() * Math.PI / 4;
       for (let k = 0; k < 4; k++) {
@@ -241,7 +241,7 @@ function attempt(seed, N, kind, players, flows) {
 
   // --- железная дорога от края до края: переезды. Только там, где нет трамвая. Вагоны на путях не стоят: там ездит поезд ---
   const rails = [], gates = [];
-  if (!loop && !frozen && !['river', 'sea'].includes(kind) && R() < .85) for (let t = 0; t < 30 && !rails.length; t++) {
+  if (!loop && !frozen && !['river', 'sea'].includes(kind) && (kind === 'prom' || R() < .85)) for (let t = 0; t < 30 && !rails.length; t++) {
     const q = int(big(21), Math.min(big(33), C - 4)), at = (a, b) => vert ? [a, b] : [b, a], cell = (a, b) => { const [x, y] = at(a, b); return y * N + x; }, L = [...Array(N).keys()];
     if (crosses.some(c => Math.abs((vert ? c[1] : c[0]) - q) < 8 || Math.abs(N - (vert ? c[1] : c[0]) - q) < 8) || L.some(a => away(...at(a + .5, q)) < 10) || L.filter(a => surf[cell(a, q)] === 9).length > 18) continue;
     // Каждой дороге через пути — два шлагбаума, с обеих сторон. Столбик на обочине, стрела через всю дорогу. Не помещаются — ищем другое место для путей
@@ -276,6 +276,8 @@ function attempt(seed, N, kind, players, flows) {
   }
   for (const c of crosses) disc(keep, ...c, 5.5, 1); // на углах ничего не растёт: водителям нужен обзор
   for (const r of roads) for (const [x, y] of r) if (water.some(l => l.some(q => Math.hypot(q[0] - x, q[1] - y) < q[2] + 1))) disc(keep, x, y, 3.6, 1); // и у мостов: деревья не лезут на перила
+
+  if (kind === 'prom' && !rails.length) return null; // на промзоне поезд есть всегда
 
   // --- свалки: одна небольшая у дома, остальные далеко и почти на равном расстоянии от игроков ---
   const spare = new Set(); // втроём: свалки, которые были бы у пустого угла, не нужны

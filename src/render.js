@@ -10,7 +10,7 @@ import { BEACH, coast, seaAxes, seaPlace, shoreField } from './water.js';
 import { bed, buildSea, dotBeach, paintBeach } from './sea.js';
 import { Haze } from './haze.js';
 import { Ice } from './ice.js';
-import { lineOf, nearing, place } from './train.js';
+import { lineOf, nearing, place, trainOf } from './train.js';
 import { signal } from './traffic.js';
 import { LINK, links, paved, roadField } from './roads.js';
 import { LENS } from './autos.js';
@@ -318,7 +318,7 @@ export class Renderer {
     for (const t of TYPES) sc.add((this.b[t] = new Batch(t, DEF[t].kind === 'unit' ? 260 : t === 'dump' ? 24 : 164, this.mat, true, DEF[t].kind === 'building')).obj);
     for (const [t, n] of [['gop_carry', 210], ['goth_carry', 210], ['alco_carry', 210], ['scaffold', 80], ['spark', 300], ['brick', 80], ['card', 80], ['flask', 80], ['orb', 40], ['meteor', 60], ['bullet', 60], ['dot', 400], ['tram', 4]]) sc.add((this.b[t] = new Batch(t, n, this.mat)).obj);
     for (const k in this.b) if (this.b[k].sign) veiled(this.b[k].sign.material);
-    for (const [t, n] of [['arm', 400], ['loco', 4], ['wagon', 40]]) sc.add((this.b[t] = new Batch(t, n, this.matG)).obj);
+    for (const [t, n] of [['arm', 400], ['loco', 4], ['wagon', 160]]) sc.add((this.b[t] = new Batch(t, n, this.matG)).obj);
     this.dead = []; this.shots = []; this.sky = []; this.sirens = []; this.autos = []; this.flashes = new Map(); this.ordered = 0;
 
     const flat = (g, m, n, ord) => { const q = new THREE.InstancedMesh(g, m, n); q.frustumCulled = false; q.renderOrder = ord; q.count = 0; q.setColorAt(0, c.set(0xffffff)); sc.add(q); return q; };
@@ -659,11 +659,12 @@ export class Renderer {
       }
     }
     // поезд: тепловоз впереди, за ним вагоны
-    this.trainCars.length = 0;
+    this.trainCars.length = 0; const speed = trainOf(this.map.kind).speed;
     this.trainAt?.forEach((q, line) => {
-      const l = this.tracks[line]; if (!q || !l) return;
+      const l = this.tracks[line]; if (!q || !l) return; q.speed = speed;
       for (let i = 0; i <= q.n; i++) {
-        const a = place(q, this.N, 2 + i * 4), x = l.h ? a : l.q, y = l.h ? l.q : a, dx = l.h ? q.dir : 0, dy = l.h ? 0 : q.dir; this.trainCars.push({ x, y, dx, dy, i, line });
+        const a = place(q, this.N, 2 + i * 4); if (i && (a < -60 || a > this.N + 60)) continue; // товарняк длиннее карты: хвост в дымке не рисуем
+        const x = l.h ? a : l.q, y = l.h ? l.q : a, dx = l.h ? q.dir : 0, dy = l.h ? 0 : q.dir; this.trainCars.push({ x, y, dx, dy, i, line });
         B[i ? 'wagon' : 'loco'].add(x, .02 + Math.abs(Math.sin(q.s * 1.6 + i)) * .025, y, -Math.atan2(dy, dx), 1, i ? this.wagonCol[(i * 7 + q.n) % this.wagonCol.length] : null);
         if (!i && Math.random() < dt * 14) this.puff(x + dx, 2.1, y + dy, 1, .5, 0x55525a);
       }
