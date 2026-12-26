@@ -7,7 +7,7 @@ import { MODELS } from '../src/models.js';
 import { iceList, nearest, shoreK } from '../src/shore.js';
 import { lineOf } from '../src/train.js';
 import { armsOf, routes, signal } from '../src/traffic.js';
-import { FROST, RANGER, WOOD_SURF, EDGE, ICE, ICE_SURF, AGGRO, BACK, MONU, ONLY, BIG, HOMES, LIVING, BONUS, DEF, KINDS, TRAFFIC, STEAL, ROB, STORM, QUEUE_MAX, solid, SIGHT, SIZES, SWAT, GUARD, MATES, PUB, DUMP, FACS, INCOME, TRAIN, sideOf, LOCAL, NONE, NPC, TALK, WORDS } from '../src/defs.js';
+import { START_HP, builtHp, FROST, RANGER, WOOD_SURF, EDGE, ICE, ICE_SURF, AGGRO, BACK, MONU, ONLY, BIG, HOMES, LIVING, BONUS, DEF, KINDS, TRAFFIC, STEAL, ROB, STORM, QUEUE_MAX, solid, SIGHT, SIZES, SWAT, GUARD, MATES, PUB, DUMP, FACS, INCOME, TRAIN, sideOf, LOCAL, NONE, NPC, TALK, WORDS } from '../src/defs.js';
 
 class Sim extends Game { constructor(map, facs, fog) { super(map, facs, fog, 0); this.trains = []; this.cars.all = []; } } // без стартовых рабочих: их каждая проверка нанимает сама; без поездов и машин: они проверяются отдельно, в частях train и cars
 
@@ -146,7 +146,7 @@ for (const f of FACS) for (const seed of [7, 8, 9]) {
 }
 // несколько выделенных зданий: по одному в каждое, а если денег мало — туда, где очередь короче
 {
-  const s = new Sim(arena()), h = mine(s, 0, 'base')[0], c = DEF.gop_worker.cost, add = (x, y) => { const b = s.addPlace('gop_base', 0, h.x + x, h.y + y); b.prog = 1; return b; }, a = add(8, 0), b = add(0, 8), all = [h, a, b], ts = ids(all), go = l => s.command(0, { c: 'train', ts: l, u: 'gop_worker' }), len = () => all.map(e => e.q.length);
+  const s = new Sim(arena()), h = mine(s, 0, 'base')[0], c = DEF.gop_worker.cost, add = (x, y) => s.finish(s.addPlace('gop_base', 0, h.x + x, h.y + y)), a = add(8, 0), b = add(0, 8), all = [h, a, b], ts = ids(all), go = l => s.command(0, { c: 'train', ts: l, u: 'gop_worker' }), len = () => all.map(e => e.q.length);
   s.food[0] = c * 3; go(ts); assert.deepEqual(len(), [1, 1, 1]); assert.equal(s.food[0], 0);
   s.food[0] = c; go([h.id]); s.food[0] = c * 2 + 5; go(ts); assert.deepEqual(len(), [2, 2, 2]); assert.equal(s.food[0], 5);
   h.q.push('gop_worker'); a.q.push('gop_worker'); s.food[0] = c; go(ts); assert.deepEqual(len(), [3, 3, 3], 'где короче');
@@ -155,7 +155,7 @@ for (const f of FACS) for (const seed of [7, 8, 9]) {
 }
 // точка сбора на своём здании: рабочие сразу собирают или достраивают, бойцы встают вокруг стен
 for (const f of FACS) {
-  const s = new Sim(arena(), [f, f]), h = mine(s, 0, 'base')[0], put = (r, x, y, prog = 1) => { const b = s.addPlace(`${f}_${r}`, 0, x, y); b.prog = prog; return b; };
+  const s = new Sim(arena(), [f, f]), h = mine(s, 0, 'base')[0], put = (r, x, y, prog = 1) => { const b = s.addPlace(`${f}_${r}`, 0, x, y); if (prog) s.finish(b); return b; };
   const e = put('eco', 38, 38), a = put('army', 46, 38), rally = (b, t) => s.command(0, { c: 'rally', t: b.id, x: t.cx, y: t.cy, f: t.id }), hireAt = (b, r) => { b.q.push(`${f}_${r}`); b.tp = 1e3; s.step(); return [...s.all('unit')].at(-1); };
   rally(h, e); const w = [1, 2, 3, 4].map(() => hireAt(h, 'worker')); assert(w.every(u => u.ord?.k === 'gather' && u.ord.t === e.id), 'рабочие идут к ларьку'); const had = s.food[0]; run(s, 60); assert(s.food[0] > had + INCOME.give * 2, 'и носят из него');
   rally(a, e); const us = Array.from({ length: 10 }, (_, i) => hireAt(a, i % 2 ? 'melee' : 'ranged')); run(s, 15);
@@ -217,7 +217,7 @@ for (const f of FACS) {
   const s = new Sim({ ...genMap(5), posts: [], tram: null }), home = mine(s, 1, 'base')[0]; hire(s, 1); s.food[1] = 1000;
   const eco = spot(s, 'goth_eco', 1, home); for (const u of [...s.all('unit')]) s.remove(u);
   const f0 = s.food[1]; run(s, INCOME.every + 1); assert.equal(s.food[1], f0);
-  eco.prog = 1; run(s, INCOME.every * 3 + 1); assert.equal(s.food[1], f0 + INCOME.give * 3); assert.equal(DUMP.home, 1250);
+  s.finish(eco); run(s, INCOME.every * 3 + 1); assert.equal(s.food[1], f0 + INCOME.give * 3); assert.equal(DUMP.home, 1250);
 }
 // сдаться: партия кончается сразу, снимок говорит, кто сдался
 {
@@ -466,7 +466,7 @@ for (const k of ['builder', 'granny']) for (const leave of [false, true]) {
   const s = new Sim(clean(80, m => m.posts.some(p => p.say === 'grave'))), p = [...s.all('unit')].find(u => u.post.say === 'grave').post; s.lost = [];
   for (const u of [...s.all('unit')]) if (u.post !== p) s.ents.delete(u.id); s.patrols = [];
   const n = s.N, S = DEF.gop_eco.size; let at; for (let y = 2; y < n - 5 && !at; y++) for (let x = 2; x < n - 5 && !at; x++) if ([...Array(S * S)].every((_, i) => !s.blocked[(y + (i / S | 0)) * n + x + i % S]) && p.spots.some(([a, b]) => s.distPlace({ x: a, y: b }, { x, y, s: S }) < 2)) at = [x, y];
-  const b = s.addPlace('gop_eco', 0, ...at); b.prog = 1; for (const u of p.us) s.remove(u);
+  const b = s.finish(s.addPlace('gop_eco', 0, ...at)); for (const u of p.us) s.remove(u);
   const alive = () => p.us.filter(u => s.ents.has(u.id)).length; run(s, NPC.back.granny * 3); assert.equal(alive(), 0, 'место занято');
   s.remove(b); run(s, 5); assert.equal(alive(), p.n, 'здание снесли — вернулись');
 }
@@ -594,6 +594,17 @@ assert(SIGHT.unit * SIGHT.night > AGGRO && SIGHT.unit * SIGHT.night > DEF.gop_ra
   s.over = 0; assert.equal(s.snapFor(1).e.length, s.snapshot().e.length, 'после конца видно всё');
   const open = new Sim(m); assert.equal(open.snapFor(0).e.length, open.snapshot().e.length, 'в тренировке тумана нет');
 }
+// недостроенное здание: никого не нанимает, здоровье растёт со стройкой, туман не открывает
+{
+  const s = new Sim(arena(), ['gop', 'goth'], true), h = mine(s, 0, 'base')[0], x = 40, y = 40, m = DEF.gop_army.hp, seen = () => { s.stepFog(); return s.lit(0, x + 2, y + 9); };
+  s.food[0] = 1e4; const w = s.addUnit('gop_worker', 0, x + 2, y - 1); s.command(0, { c: 'build', ids: [w.id], b: 'gop_army', x, y }); const b = mine(s, 0, 'army')[0], food = s.food[0], row = () => s.snapshot().e.find(q => q[0] === b.id);
+  const hireAll = () => { s.command(0, { c: 'train', t: b.id, u: 'gop_melee' }); s.command(0, { c: 'train', ts: [b.id], u: 'gop_ranged' }); };
+  assert.equal(b.hp, m * START_HP, 'у фундамента здоровья мало'); w.x = h.cx; w.y = h.cy; assert(!seen(), 'стройка туман не открывает'); assert(s.snapFor(0).e.some(q => q[0] === b.id), 'но хозяин её видит');
+  [w.x, w.y] = [x + 2, y - .6]; w.path = null; while (b.prog < .5) { hireAll(); s.step(); } assert(!b.q.length && s.food[0] === food, 'найма до конца стройки нет'); assert(Math.abs(b.hp - builtHp(b.type, b.prog)) < 1e-6 && b.hp < m * .6, 'половина стройки — половина здоровья');
+  const foe = s.addUnit('goth_melee', 1, h.cx, h.cy + 4), hp = b.hp; s.hurt(b, 300, foe); assert.equal(b.hp, hp - 300); assert.equal(row()[11], 300, 'экран узнаёт об уроне'); s.remove(foe);
+  s.command(0, { c: 'help', ids: [w.id], t: b.id }); for (let i = 0; i < 600 && b.prog < 1; i++) s.step(); assert.equal(b.prog, 1); assert(Math.abs(b.hp - (m - 300)) < 1e-6, 'урон остался'); assert(!mine(s, 0, 'melee').length);
+  s.remove(w); assert(seen(), 'готовое открывает туман'); hireAll(); assert.equal(b.q.length, 2, 'готовое нанимает');
+}
 // снимок говорит, к какой стройке идёт рабочий
 {
   const s = new Sim(genMap(5)), home = mine(s, 0, 'base')[0]; hire(s, 1); s.food[0] = 1000;
@@ -607,7 +618,7 @@ assert(SIGHT.unit * SIGHT.night > AGGRO && SIGHT.unit * SIGHT.night > DEF.gop_ra
   const u = s.addUnit('gop_melee', 0, 40, 40), w = at('goth_worker', 1, 41.5, 40), a = at('goth_melee', 1, 45, 40), b = at('goth_ranged', 1, 40, 46), hit = (e, t) => { e.ord = t && { k: 'attack', t: t.id }; };
   assert.equal(s.acquire(u, AGGRO), w, 'рабочий рядом важнее бойца подальше'); hit(b, u); assert.equal(s.acquire(u, AGGRO), b, 'сначала тот, кто бьёт'); hit(a, u); assert.equal(s.acquire(u, AGGRO), a, 'стенка на стенку — ближний');
   hit(a); hit(b); w.x = 44; hit(w, u); a.x = 43; assert.equal(s.acquire(u, AGGRO), a, 'рабочий, который ещё не достаёт, не в счёт'); s.remove(a); s.remove(b); hit(w); w.x = 46;
-  const h = s.addPlace('goth_eco', 1, 36, 39); h.prog = 1; assert.equal(s.acquire(u, AGGRO), h); assert.equal(s.acquire(u, AGGRO, true), w); s.remove(w);
+  const h = s.finish(s.addPlace('goth_eco', 1, 36, 39)); assert.equal(s.acquire(u, AGGRO), h); assert.equal(s.acquire(u, AGGRO, true), w); s.remove(w);
   s.command(0, { c: 'amove', ids: [u.id], x: 40, y: 41 }); run(s, 2); assert.equal(u.ord.t, h.id); const c = at('goth_melee', 1, 43, 42); hit(c, u); run(s, 1); assert.equal(u.ord.t, c.id, 'начали бить — здание подождёт'); s.remove(c);
   s.command(0, { c: 'attack', ids: [u.id], t: h.id }); const d = at('goth_melee', 1, 42, 42); hit(d, u); run(s, 2); assert.equal(u.ord.t, h.id, 'кого указал игрок, того и бьёт'); s.remove(h); run(s, 1); assert.equal(u.ord.t, d.id, 'потом выбирает сам'); s.remove(d);
   // раненого мента сами бросают, по щелчку добивают

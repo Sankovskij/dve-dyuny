@@ -1,5 +1,5 @@
 // Симуляция. Работает только у создателя сессии; все игроки видят её через снимки.
-import { DEF, TI, TYPES, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, START_CREW, CARRY, INCOME, AGGRO, RUSH, SPLASH, BONUS, STEAL, ROB, STORM, REST, SIGHT, FACTIONS, FX, LOCAL, NONE, NPC, SWAT, RANGER, TRAIN, FROST, ICE, ICE_SURF, GUARD, MATES, PUB, TALK, WORDS, TRAM, buildable, canPlace, solid } from './defs.js';
+import { DEF, TI, TYPES, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, START_CREW, CARRY, INCOME, AGGRO, RUSH, SPLASH, BONUS, STEAL, ROB, STORM, REST, SIGHT, builtHp, FACTIONS, FX, LOCAL, NONE, NPC, SWAT, RANGER, TRAIN, FROST, ICE, ICE_SURF, GUARD, MATES, PUB, TALK, WORDS, TRAM, buildable, canPlace, solid } from './defs.js';
 import { Driver, Pather } from './path.js';
 import { look } from './fog.js';
 import { Cars } from './cars.js';
@@ -23,7 +23,7 @@ export class Sim {
     this.path = new Pather(this.N, this.blocked, this.rail);
     for (const [x, y, n] of map.res) this.addPlace('dump', NONE, x, y).amount = n;
     map.starts.forEach(([x, y], o) => {
-      const b = this.addPlace(`${facs[o]}_base`, o, x, y); b.prog = 1;
+      const b = this.addPlace(`${facs[o]}_base`, o, x, y); this.finish(b);
       const d = this.nearestFood({ x: b.cx, y: b.cy, o }, 14); // новички сами идут на домашнюю свалку
       if (d) b.rally = { x: d.cx, y: d.cy, f: d.id };
       for (let i = 0; i < crew; i++) { const u = this.spawn(`${facs[o]}_worker`, b); if (d) this.orderGather(u, d.id); }
@@ -191,10 +191,13 @@ export class Sim {
   // --- сущности ---
   addPlace(type, o, x, y) {
     const s = DEF[type].size;
-    const e = { id: this.nextId++, type, role: DEF[type].role, hp: DEF[type].hp, kind: DEF[type].kind, o, x, y, s, cx: x + s / 2, cy: y + s / 2, prog: 0, q: [], tp: 0, rally: null, nb: 0 };
+    const e = { id: this.nextId++, type, role: DEF[type].role, hp: DEF[type].kind === 'building' ? builtHp(type, 0) : DEF[type].hp, lost: 0, kind: DEF[type].kind, o, x, y, s, cx: x + s / 2, cy: y + s / 2, prog: 0, q: [], tp: 0, rally: null, nb: 0 };
     this.ents.set(e.id, e); this.stampPlace(e, 1);
     return e;
   }
+  // Стройка продвинулась до доли k: здоровья прибавляется столько же, а полученный урон остаётся
+  raise(b, k) { b.hp = Math.min(DEF[b.type].hp, b.hp + builtHp(b.type, k) - builtHp(b.type, b.prog)); b.prog = k; }
+  finish(b) { this.raise(b, 1); return b; }
   stampPlace(e, v) {
     for (let j = 0; j < e.s; j++) for (let i = 0; i < e.s; i++) {
       const c = (e.y + j) * this.N + e.x + i;
@@ -532,7 +535,7 @@ export class Sim {
   stepBuilding(b) {
     const d = DEF[b.type];
     if (b.prog < 1) {
-      if (b.nb) b.prog = Math.min(1, b.prog + DT / d.time * (1 + (b.nb - 1) * .6));
+      if (b.nb) this.raise(b, Math.min(1, b.prog + DT / d.time * (1 + (b.nb - 1) * .6)));
       if (b.prog >= 1) this.say(b.o, `${d.name}: стройка закончена`);
       b.nb = 0; return;
     }
@@ -1115,7 +1118,7 @@ export class Sim {
   }
   hurt(t, dmg, by) {
     if (t.hp <= 0 || !dmg || DEF[t.type].proof) return;
-    t.hp -= t.ghost ? dmg * 2 : dmg;
+    t.hp -= t.ghost ? dmg * 2 : dmg; if (t.s) t.lost += dmg;
     if (this.ice.length) for (const u of [t, by]) { const i = u.s ? -1 : this.iceAt(u.x, u.y); if (i >= 0) this.ice[i].hit = this.tick; } // на льду дерутся
     if (t.squad && by.o < NONE) (t.squad.hit ||= new Set()).add(by.o);
     const crash = DEF[by.type].hw; // сбила машина: это не нападение
@@ -1189,7 +1192,8 @@ export class Sim {
     return o.k === 'gather' ? (o.ph === 'back' ? o.home : o.t) || 0 : 0;
   }
   // --- туман войны ---
-  stepFog() { if (this.fog) for (const o of this.players) look(this.N, this.vis[o], [...this.ents.values()].filter(e => e.o === o), this.map.kind === 'night' ? SIGHT.night : 1); }
+  stepFog() { if (this.fog) for (const o of this.players) look(this.N, this.vis[o], [...this.ents.values()].filter(e => e.o === o && !(e.kind === 'building' && e.prog < 1)), // недостроенное здание туман не открывает
+    this.map.kind === 'night' ? SIGHT.night : 1); }
   lit(o, x, y) { return !this.fog || this.over >= 0 || !!this.out[o] || !!this.vis[o][Math.max(0, Math.min(this.N - 1, y | 0)) * this.N + Math.max(0, Math.min(this.N - 1, x | 0))]; }
   litPlace(o, x, y, s) { for (let j = 0; j < s; j++) for (let i = 0; i < s; i++) if (this.lit(o, x + i, y + j)) return true; return false; }
   sees(o, e) { return e.o === o || e.o === NONE || (e.s ? this.litPlace(o, e.x, e.y, e.s) : this.lit(o, e.x, e.y)); }
@@ -1222,7 +1226,7 @@ export class Sim {
       if (u.kind === 'unit') e.push([u.id, t, u.o, Math.round(u.x * 100), Math.round(u.y * 100), Math.round(u.a * 40), u.st, u.carry, u.ord ? 1 : 0, Math.ceil(u.hp), this.mask(u), u.seq, this.target(u)]);
       else if (u.kind === 'bonus') e.push([u.id, t, u.o, Math.round(u.x * 100), Math.round(u.y * 100)]);
       else if (u.kind === 'resource') e.push([u.id, t, u.o, u.x, u.y, u.amount, w.get(u.id) || 0]);
-      else e.push([u.id, t, u.o, u.x, u.y, Math.floor(u.prog * 100), u.q.map(k => TI[k]), u.q.length ? Math.floor(u.tp / DEF[u.q[0]].time * 100) : 0, u.rally ? [+u.rally.x.toFixed(1), +u.rally.y.toFixed(1)] : 0, w.get(u.id) || 0, Math.ceil(u.hp)]);
+      else e.push([u.id, t, u.o, u.x, u.y, Math.floor(u.prog * 100), u.q.map(k => TI[k]), u.q.length ? Math.floor(u.tp / DEF[u.q[0]].time * 100) : 0, u.rally ? [+u.rally.x.toFixed(1), +u.rally.y.toFixed(1)] : 0, w.get(u.id) || 0, Math.ceil(u.hp), Math.ceil(u.lost)]);
     }
     return { k: 's', t: this.tick, f: this.food, w: this.over, g: this.gaveUp, d: this.out, r: this.tram ? Math.round(this.tram.s * 100) : -1, i: this.iceState(), v: this.trains.map(t => t.s === null ? 0 : [Math.round(t.s * 100), t.dir * t.n]), e };
   }

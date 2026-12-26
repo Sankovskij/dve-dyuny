@@ -130,12 +130,12 @@ export class Sound {
       const was = this.seen?.get(e.id), mine = e.o === me;
       if (e.type === 'bobik') bobik = e; else if (e.type === 'ded') ded = e; else if (DEF[e.type].hw) { if (!auto || this.away(e) < this.away(auto)) auto = e; if (e.st === 6 && was && was.st !== 6) this.beep(e); }
       if (e.kind === 'unit') { if (e.st === 4 && near(e.x, e.y)) fight++; if ((e.st === 2 || e.st === 3) && near(e.x, e.y)) work.push(e); if (e.st === 5 && was && was.st !== 5) this.play('fx.radio', { x: e.x, y: e.y }); }
-      if (e.kind === 'unit' || e.kind === 'building') seen.set(e.id, { hp: e.hp, prog: e.prog, st: e.st, stun: e.fx & FX.stun, limp: e.fx & FX.limp });
+      if (e.kind === 'unit' || e.kind === 'building') seen.set(e.id, { hp: e.hp, lost: e.lost, prog: e.prog, st: e.st, stun: e.fx & FX.stun, limp: e.fx & FX.limp });
       if (e.type === 'cop' && was && !was.limp && e.fx & FX.limp && near(e.x, e.y)) this.sys('cop_runs');
       if (!mine || first || e.fx & FX.ghost && e.kind === 'unit') continue;
       if (!was) { if (e.kind === 'unit') this.shout(e.role + '_new', .8); }
       else {
-        if (e.hp < was.hp && !r.sees(e.s ? e.x + e.s / 2 : e.x, e.s ? e.y + e.s / 2 : e.y)) this.shout(e.kind === 'building' ? 'base_hurt' : e.role === 'worker' ? 'worker_hurt' : 'army_hurt', e.kind === 'building' ? 12 : 9);
+        if ((e.s ? e.lost > was.lost : e.hp < was.hp) && !r.sees(e.s ? e.x + e.s / 2 : e.x, e.s ? e.y + e.s / 2 : e.y)) this.shout(e.kind === 'building' ? 'base_hurt' : e.role === 'worker' ? 'worker_hurt' : 'army_hurt', e.kind === 'building' ? 12 : 9);
         if (e.kind === 'building' && was.prog < 100 && e.prog >= 100) { this.play('fx.done'); this.shout('built', 3); }
         if (e.kind === 'unit' && e.fx & FX.stun && !was.stun && [ded, auto].some(m => m && Math.hypot(m.x - e.x, m.y - e.y) < 3)) this.play('fx.thud', { x: e.x, y: e.y });
       }

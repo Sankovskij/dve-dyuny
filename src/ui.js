@@ -193,7 +193,7 @@ export class UI {
 
     this.squads();
     const one = sel.length === 1 ? sel[0] : null;
-    const key = sel.map(e => e.id).join() + '|' + (one?.kind === 'building' ? `${one.prog < 100}${one.q}` : '');
+    const key = sel.map(e => e.id).join() + '|' + (one?.kind === 'building' ? `${one.prog < 100}${one.q}` : sel.filter(e => e.prog < 100).length);
     if (key !== this.key) {
       this.key = key;
       const info = $('#info'); info.replaceChildren(); this.live = null;
@@ -207,7 +207,7 @@ export class UI {
         }
       } else if (sel.length) {
         const by = new Map(); for (const e of sel) by.set(e.type, (by.get(e.type) || 0) + 1);
-        for (const [t, c] of by) { const b = el('button', 'grp'); b.append(this.icon(t, me), el('b', '', c), el('span', '', DEF[t].name)); b.onclick = () => this.g.select(this.g.sel.filter(e => e.type === t)); info.append(b); }
+        for (const [t, c] of by) { const raw = sel.filter(e => e.type === t && e.prog < 100).length; const b = el('button', 'grp'); b.append(this.icon(t, me), el('b', '', c), el('span', '', DEF[t].name + (raw ? `, строится: ${raw}` : ''))); b.onclick = () => this.g.select(this.g.sel.filter(e => e.type === t)); info.append(b); }
       } else info.append(el('p', 'none', 'Щёлкните по своему человеку или дому. Рамкой можно выделить сразу нескольких.'));
     }
     // Кнопки не пересоздаём, когда меняется только очередь: иначе они выскакивают из-под мыши и быстрый щелчок теряется
