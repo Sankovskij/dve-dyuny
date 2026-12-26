@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { genMap, packMap, seatAllies, unpackMap } from '../src/map.js';
 import { links } from '../src/roads.js';
 import { Sim as Game } from '../src/sim.js';
@@ -596,7 +597,7 @@ for (const k of ['guard', 'fizruk', 'fan', 'mechanic', 'loader', 'groom', 'bride
 for (const have of [200, 30]) {
   let s, us; for (let seed = 1; !us; seed++) { const m = genMap(seed), p = m.posts.find(p => p.mix?.includes('bride')); if (!p || m.starts.some(([x, y]) => Math.hypot(x - p.at[0], y - p.at[1]) < 22)) continue; s = new Sim({ ...m, posts: [p], tram: null }); us = [...s.all('unit')]; }
   const v = s.addUnit('gop_melee', 0, ...s.path.nearestFree(us[0].x + .6, us[0].y)); v.stun = 1e9; v.hp = 1e6; s.food[0] = have; s.food[1] = 0; const n = Math.min(have, ROB.take);
-  run(s, 6); assert.equal(s.food[0], have - n); assert(v.hp < 1e6); assert.equal(us.reduce((a, u) => a + (u.loot || 0), 0), n); assert(s.events.some(e => e[0] === 0 && e[1].includes(`у вас ${n}.`)));
+  run(s, 6); assert.equal(s.food[0], have - n); assert(v.hp < 1e6); assert.equal(us.reduce((a, u) => a + (u.loot || 0), 0), n); assert(s.events.some(e => e[0] === 0 && e[1].endsWith(`у вас ${n}`)));
   const b = s.addUnit('goth_melee', 1, us[0].x, us[0].y); for (const u of us) s.hurt(u, 1e4, b); assert.equal(s.food[1], n, 'добыча победителю');
 }
 // поп: огненный дождь бьёт людей игроков рядом, но не местных и не здания; от него можно отойти; оглушённый поп не колдует
@@ -887,6 +888,10 @@ if (part('rival')) {
   // соперник остался без базы, но с рабочими и деньгами — строит новую
   { const s = new Sim(genMap(3), ['gop', 'goth']), r = new Rival(s, 1); hire(s, 3); const b = mine(s, 1, 'army')[0] || s.finish(s.addPlace('goth_army', 1, ...r.site('goth_army'))); s.food[1] = 500; s.remove(mine(s, 1, 'base')[0]); for (let i = 0; i < 60 * 20; i++) { s.step(); r.step(); } assert(b && mine(s, 1, 'base').some(q => q.prog >= 1), 'соперник отстроил базу'); }
 
+  // справка и описания местных лор не раскрывают
+  const help = /id="helpbox"[\s\S]*?<\/dl>/.exec(readFileSync(new URL('../src/index.html', import.meta.url), 'utf8'))[0];
+  assert(!/полици|патрул|местны|поезд|трамва|лёд|льд|туман|бабк|гадалк|невест|лесник|бобик/i.test(help), 'справка о порядках мира молчит');
+  for (const [t, d] of Object.entries(DEF)) if (d.role === 'local') assert(!/бейте|ударите|разозлите|отнима|добыч|стреля|держитесь|сбива/i.test(d.hint), 'описание не раскрывает лор: ' + t);
   // обучение: каждая подсказка читается у любой фракции, закрывается делом и не выдаёт порядков мира
   for (const f of FACS) {
     const e = (role, o = 0, more = {}) => ({ id: Math.random(), type: `${f}_${role}`, role, o, x: 5, y: 5, s: DEF[`${f}_${role}`].size || 0, kind: DEF[`${f}_${role}`].kind, prog: 100, q: [], ...more });

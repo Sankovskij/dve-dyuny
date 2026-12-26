@@ -683,7 +683,7 @@ export class Sim {
     u.mark = t.id;
     if (this.gap(u, t) < .6) {
       const n = Math.min(STEAL.take, this.food[t.o]); this.food[t.o] -= n; u.loot = (u.loot || 0) + n;
-      this.fx.push([now, 'z', +t.x.toFixed(1), +t.y.toFixed(1), t.o, -n]); this.say(t.o, 'Гадалка обчистила вашего рабочего. Побейте её, и всё вернётся', t.x, t.y);
+      this.fx.push([now, 'z', +t.x.toFixed(1), +t.y.toFixed(1), t.o, -n]); this.say(t.o, 'Гадалка обчистила вашего рабочего', t.x, t.y);
       u.mark = 0; u.path = null; u.calm = now + STEAL.rest / DT; return false;
     }
     if (!u.path || now % 10 === u.id % 10) this.goPoint(u, t.x, t.y);
@@ -696,7 +696,7 @@ export class Sim {
     const n = Math.min(ROB.take, this.food[t.o]); if (!n) return;
     this.food[t.o] -= n; u.loot = (u.loot || 0) + n; if (u.post) u.post.robbed = this.tick + ROB.rest / DT;
     this.fx.push([this.tick, 'z', +t.x.toFixed(1), +t.y.toFixed(1), t.o, -n]);
-    this.say(t.o, u.type === 'bride' ? `Невеста отняла у вас ${n}. Побейте её, и всё вернётся` : `Жених отнял у вас ${n}. Побейте его, и всё вернётся`, t.x, t.y);
+    this.say(t.o, u.type === 'bride' ? `Невеста отняла у вас ${n}` : `Жених отнял у вас ${n}`, t.x, t.y);
   }
   // --- огненный дождь попа ---
   // Пока он жив и не оглушён, камни падают туда, где гуще всего стояли враги. Место каждого камня видно заранее (событие k)
