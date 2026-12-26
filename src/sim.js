@@ -1,7 +1,7 @@
 // Симуляция. Работает только у создателя сессии; все игроки видят её через снимки.
-import { DEF, TI, TYPES, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, START_CREW, CARRY, INCOME, AGGRO, RUSH, SPLASH, BONUS, STEAL, ROB, STORM, REST, SIGHT, builtHp, FACTIONS, FX, LOCAL, NONE, NPC, SWAT, RANGER, TRAIN, FROST, ICE, ICE_SURF, GUARD, MATES, PUB, TALK, WORDS, TRAM, buildable, canPlace, solid } from './defs.js';
+import { DEF, TI, TYPES, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, START_CREW, CARRY, INCOME, AGGRO, RUSH, SPLASH, BONUS, STEAL, ROB, STORM, REST, builtHp, FACTIONS, FX, LOCAL, NONE, NPC, SWAT, RANGER, TRAIN, FROST, ICE, ICE_SURF, GUARD, MATES, PUB, TALK, WORDS, TRAM, buildable, canPlace, solid } from './defs.js';
 import { Driver, Pather } from './path.js';
-import { look } from './fog.js';
+import { look, lampsOf } from './fog.js';
 import { Cars } from './cars.js';
 import { iceList, nearest, shoreK } from './shore.js';
 import { lineOf, nearing, trainLen, trainOf } from './train.js';
@@ -29,7 +29,7 @@ export class Sim {
       if (d) b.rally = { x: d.cx, y: d.cy, f: d.id };
       for (let i = 0; i < crew; i++) { const u = this.spawn(`${facs[o]}_worker`, b); if (d) this.orderGather(u, d.id); }
     });
-    this.fog = fog; this.vis = []; for (const o of this.players) this.vis[o] = this.vis[this.lead(o)] || new Uint8Array(this.N * this.N); /* у союзников одна таблица на всех */ this.mem = each(() => new Map()); // что видно сейчас и какие чужие здания игрок помнит
+    this.fog = fog; this.lamps = lampsOf(map); this.vis = []; for (const o of this.players) this.vis[o] = this.vis[this.lead(o)] || new Uint8Array(this.N * this.N); /* у союзников одна таблица на всех */ this.mem = each(() => new Map()); // что видно сейчас и какие чужие здания игрок помнит
     this.stepFog(); this.patrols = []; this.pubs = []; this.woods = [];
     for (const p of map.posts || []) this.addPost(p);
     for (let i = 0; this.tram && i < 50 && this.underTram(4).length; i++) this.tram.s = Math.random() * this.tram.L; // трамвай не появляется на людях
@@ -1039,6 +1039,7 @@ export class Sim {
       if (this.strolls(t) && !u.charmed && u.ord?.k !== 'amove' && !u.ord?.back) continue; // без приказа «В атаку» мирных местных не трогаем
       if (men && t.s || t.limp) continue;
       const d = this.far(u, t); if (d >= r) continue;
+      if (u.o < NONE && !this.sees(u.o, t)) continue; // ночью видно ближе, чем бойцы лезут в драку: на невидимого не бросаемся
       const b = this.bites(u, t); if (b === bb ? d < bd : b) { bb = b; bd = d; best = t; }
     }
     return best;
@@ -1199,8 +1200,7 @@ export class Sim {
   }
   // --- туман войны ---
   // Союзники видят одно и то же: всё, что видит любой из них
-  stepFog() { if (this.fog) for (const o of this.players) if (this.lead(o) === o) look(this.N, this.vis[o], [...this.ents.values()].filter(e => this.allied(e.o, o) && !(e.kind === 'building' && e.prog < 1)), // недостроенное здание туман не открывает
-    this.map.kind === 'night' ? SIGHT.night : 1); }
+  stepFog() { if (this.fog) for (const o of this.players) if (this.lead(o) === o) look(this.map, this.vis[o], [...this.ents.values()].filter(e => this.allied(e.o, o) && !(e.kind === 'building' && e.prog < 1)), this.lamps); } // недостроенное здание туман не открывает
   open(o) { return !this.fog || this.over >= 0 || !!this.out[o] && !this.players.some(p => !this.out[p] && this.allied(p, o)); } // выбывший видит всю карту, но пока союзник играет — только то же, что и он: иначе подсказывал бы
   lit(o, x, y) { return this.open(o) || !!this.vis[o][Math.max(0, Math.min(this.N - 1, y | 0)) * this.N + Math.max(0, Math.min(this.N - 1, x | 0))]; }
   litPlace(o, x, y, s) { for (let j = 0; j < s; j++) for (let i = 0; i < s; i++) if (this.lit(o, x + i, y + j)) return true; return false; }

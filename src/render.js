@@ -3,9 +3,9 @@ import { Batch, makeMaterial, makeSign, MODELS, WORLD } from './models.js';
 import { STELA } from './sights3.js';
 import { phone, pose } from './poses.js';
 import { paintWood, thicket } from './les.js';
-import { FROST, ICE_SURF, EDGE, WALK_SURF, WOOD_SURF, DEF, HOMES, TYPES, FACS, FX, CARDS, SIGHT, builtHp, STORM, TRAIN, MAX_PLAYERS, NONE } from './defs.js';
+import { FROST, ICE_SURF, EDGE, WALK_SURF, WOOD_SURF, DEF, HOMES, TYPES, FACS, FX, CARDS, builtHp, STORM, TRAIN, MAX_PLAYERS, NONE } from './defs.js';
 import { noise2, rng } from './map.js';
-import { look } from './fog.js';
+import { look, lampsOf, awake } from './fog.js';
 import { BEACH, coast, seaAxes, seaPlace, shoreField } from './water.js';
 import { bed, buildSea, dotBeach, paintBeach } from './sea.js';
 import { Haze } from './haze.js';
@@ -31,11 +31,12 @@ const CARD_COL = [0xff8a2c, 0xe8f0e0, 0xff2c4a, 0x6fb4ff].map(c => new THREE.Col
 const LOOK = {
   day:    { sky: 0x8d9296, hemi: [0xe2e8f0, 0x6c6862, 1.95], sun: [0xf2e6d6, 1.75], lit: .25, lamp: 1, lift: 0, water: 0x56676c },
   winter: { sky: 0xb9c3cc, hemi: [0xe6eefa, 0x8d97a4, 1.75], sun: [0xffeed8, 1.5], lit: .35, lamp: .9, lift: 0, water: 0x24475a, snow: 1 },
-  night:  { sky: 0x0d1220, hemi: [0x8ea2d8, 0x1d2236, .95], sun: [0xa9bcff, .6], lit: .55, lamp: 1.9, lift: .16, water: 0x1c2c40 },
+  night:  { sky: 0x0d1220, hemi: [0x8ea2d8, 0x1d2236, .95], sun: [0xa9bcff, .6], lit: .55, lamp: 1.9, lift: .16, water: 0x1c2c40, veil: .55 }, // veil — насколько темнее туман войны, 1 — как днём
   prom:   { sky: 0x8f8877, hemi: [0xeae2d0, 0x6a6052, 1.85], sun: [0xf6dcb8, 1.7], lit: .3, lamp: 1.1, lift: 0, water: 0x5e6450 },
   river:  { sky: 0x97a5ac, hemi: [0xe6eef2, 0x6a7060, 2.0], sun: [0xf8ead2, 1.9], lit: .22, lamp: 1, lift: 0, water: 0x4d6a76 },
   sea:    { sky: 0xa9c3d0, hemi: [0xecf4fa, 0x8a8064, 2.05], sun: [0xffeccb, 2.2], lit: .18, lamp: .9, lift: 0, water: 0x4d6a76, sea: [0x5fb0ae, 0x1f5f7e, 0xf2f8f6] }, // sea — цвет моря у берега, на глубине и пены
 };
+const LAMP_DIM = .4; // яркость фонаря ночью, пока рядом нет своих
 const ROAD_EDGE = 2.15; // от середины дороги до воды и перил
 const DECK = 2.2; // полуширина моста: полотно ложится поверх земли, поэтому край у него ровный
 const ST = { stun: 0xffe23a, slow: 0x58c8ff, weak: 0xb060ff, charm: 0xff3a6a };
@@ -51,7 +52,7 @@ const grass = (nz, x, y, kind) => {
 };
 
 // Туман войны: одна общая картинка «где видно», каждый материал сам притемняет себя по ней
-const FOG = { tVeil: { value: null }, veilOn: { value: 0 }, veilN: { value: 80 }, veilSea: { value: new THREE.Vector3() } };
+const FOG = { tVeil: { value: null }, veilOn: { value: 0 }, veilN: { value: 80 }, veilDim: { value: 1 }, veilSea: { value: new THREE.Vector3() } };
 const veiled = m => {
   if (m.userData.veil) return m;
   const old = m.onBeforeCompile, key = m.customProgramCacheKey() + 'veil'; m.userData.veil = true;
@@ -65,13 +66,13 @@ const veiled = m => {
             w = instanceMatrix * w;
           #endif
           vVeil = (modelMatrix * w).xz; }`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vVeil; uniform sampler2D tVeil; uniform float veilOn, veilN; uniform vec3 veilSea;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vVeil; uniform sampler2D tVeil; uniform float veilOn, veilN, veilDim; uniform vec3 veilSea;')
       .replace('#include <fog_fragment>', `#include <fog_fragment>
         { vec2 p = vVeil - veilN * .5, q = abs(p) - veilN * .5; // за забором видно хуже, а море почти не темнеет: прятаться там некому
           float off = max(max(-p.x * veilSea.x, p.x * veilSea.y), -p.y * veilSea.z) - veilN * .5, open = smoothstep(-3.0, 1.0, off); // дальше кромки моря
           if (p.x < 0.0 ? veilSea.x > .5 : veilSea.y > .5) q.x = 0.0; if (p.y < 0.0 && veilSea.z > .5) q.y = 0.0;
           float k = veilOn * (1.0 - texture2D(tVeil, vVeil / veilN).r * (1.0 - clamp(max(q.x, q.y) / 6.0, 0.0, 1.0))) * (1.0 - open * .85);
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(dot(gl_FragColor.rgb, vec3(.3, .59, .11))) * vec3(.36, .39, .46), k * .92); }`);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(dot(gl_FragColor.rgb, vec3(.3, .59, .11))) * vec3(.36, .39, .46) * veilDim, k * .92); }`);
   };
   return m;
 };
@@ -130,7 +131,7 @@ export class Renderer {
     WORLD.uLit.value = V.lit; WORLD.uSalt.value = Math.random() * 97; WORLD.uSnow.value = V.snow || 0; WORLD.uLift.value = V.lift; this.r.setClearColor(V.sky, 1);
     this.N = N; this.map = map;
     FOG.tVeil.value?.dispose(); this.lit = new Uint8Array(N * N); this.litK = new Float32Array(N * N); this.litAt = 0;
-    FOG.tVeil.value = new THREE.DataTexture(new Uint8Array(N * N * 4), N, N); FOG.tVeil.value.magFilter = FOG.tVeil.value.minFilter = THREE.LinearFilter; FOG.veilN.value = N; FOG.veilOn.value = 0; FOG.veilSea.value.set(+(sea?.side === 'l'), +(sea?.side === 'r'), +(sea?.side === 't'));
+    FOG.tVeil.value = new THREE.DataTexture(new Uint8Array(N * N * 4), N, N); FOG.tVeil.value.magFilter = FOG.tVeil.value.minFilter = THREE.LinearFilter; FOG.veilN.value = N; FOG.veilOn.value = 0; FOG.veilDim.value = V.veil || 1; FOG.veilSea.value.set(+(sea?.side === 'l'), +(sea?.side === 'r'), +(sea?.side === 't'));
     const sc = this.scene = new THREE.Scene();
     sc.fog = new THREE.Fog(V.sky, 62, 125);
     this.sun = this.lights(sc, V);
@@ -275,10 +276,10 @@ export class Renderer {
     }
     // фонари горят: пятно света на земле и ореол у лампы
     if (!this.glowTex) { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d'), k = g.createRadialGradient(32, 32, 0, 32, 32, 32); for (let q = 0; q <= 1; q += .125) { const v = Math.round(255 * (1 - q) ** 2.6); k.addColorStop(q, `rgb(${v},${v},${v})`); } g.fillStyle = k; g.fillRect(0, 0, 64, 64); this.glowTex = new THREE.CanvasTexture(cv); this.glowTex.colorSpace = THREE.SRGBColorSpace; }
-    this.lampM = []; this.badLamps = lamps.map((_, i) => i).filter(() => R() < .13);
+    this.lampM = []; this.eyes = lampsOf(map); this.lampK = lamps.map(() => 0); this.lampOn = lamps.map(() => false); this.lampAt = lamps; this.badLamps = lamps.map((_, i) => i).filter(() => R() < .13);
     for (const [size, h, tilt, color, opacity] of [[kind === 'night' ? 9 : 6.4, .05, -Math.PI / 2, 0xffb95a, .5], [1.7, 2.44, -.95, 0xffdc98, .8]]) {
       const m = new THREE.InstancedMesh(new THREE.PlaneGeometry(size, size), veiled(new THREE.MeshBasicMaterial({ map: this.glowTex, color, opacity: Math.min(1, opacity * V.lamp), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })), Math.max(1, lamps.length)), o = new THREE.Object3D();
-      lamps.forEach(([x, z], i) => { o.position.set(x, h, z); o.rotation.set(tilt, 0, 0); o.updateMatrix(); m.setMatrixAt(i, o.matrix); m.setColorAt(i, c.set(0xffffff)); }); this.lampM.push(m); m.count = lamps.length; m.frustumCulled = false; m.renderOrder = 1; sc.add(m);
+      lamps.forEach(([x, z], i) => { o.position.set(x, h, z); o.rotation.set(tilt, 0, 0); o.updateMatrix(); m.setMatrixAt(i, o.matrix); m.setColorAt(i, c.setScalar(kind === 'night' ? LAMP_DIM : 1)); }); this.lampM.push(m); m.count = lamps.length; m.frustumCulled = false; m.renderOrder = 1; sc.add(m);
     }
     // переезды: шлагбаумы и красные фонари. up — насколько поднята стрела, on — сколько секунд горят фонари (0 — путь открыт)
     this.tracks = (map.rails || []).map(lineOf); this.gates = (map.gates || []).map(([x, y, rot, len, line]) => ({ x, y, a: rot * Math.PI / 2, len, line, up: 1, on: 0 })); this.wagonCol = COL.wagon.map(v => new THREE.Color(v)); this.trainCars = [];
@@ -410,7 +411,14 @@ export class Renderer {
     }
     this.sirens.length = 0;
     b.count = n; b.instanceMatrix.needsUpdate = b.instanceColor.needsUpdate = true;
-    for (const i of this.badLamps) { const k = Math.sin(i * 7 + t * .7) > .2 ? 1 : Math.sin(t * 37 + i) * Math.sin(t * 23 + i * 3) > -.1 ? .9 : .08; for (const m of this.lampM) m.setColorAt(i, c.setScalar(k)); }
+    // ночью фонарь тусклый, пока рядом нет своих, а с ними разгорается и светит шире
+    if (this.eyes.length) for (const [i, on] of this.lampOn.entries()) {
+      const k = this.lampK[i], to = +on; if (k === to) continue;
+      const q = this.lampK[i] = Math.abs(to - k) < .01 ? to : k + (to - k) * Math.min(1, dt * 4), o = this.lampO || (this.lampO = new THREE.Object3D()), [x, z] = this.lampAt[i];
+      o.position.set(x, .05, z); o.rotation.set(-Math.PI / 2, 0, 0); o.scale.setScalar(1 + q * 1.1); o.updateMatrix(); this.lampM[0].setMatrixAt(i, o.matrix); this.lampM[0].instanceMatrix.needsUpdate = true;
+      for (const m of this.lampM) { m.setColorAt(i, c.setScalar(LAMP_DIM + (1.15 - LAMP_DIM) * q)); m.instanceColor.needsUpdate = true; }
+    }
+    for (const i of this.badLamps) { const k = (this.eyes.length ? LAMP_DIM + (1.15 - LAMP_DIM) * this.lampK[i] : 1) * (Math.sin(i * 7 + t * .7) > .2 ? 1 : Math.sin(t * 37 + i) * Math.sin(t * 23 + i * 3) > -.1 ? .9 : .08); for (const m of this.lampM) m.setColorAt(i, c.setScalar(k)); }
     if (this.badLamps.length) for (const m of this.lampM) m.instanceColor.needsUpdate = true;
     this.haze.update(t, this.look, this.dist, this.h * this.ratio, (x, y) => this.seen(x, y));
   }
@@ -569,8 +577,13 @@ export class Renderer {
   // --- туман войны: где видно, светлеет и темнеет плавно ---
   // friend(o) — я или союзник: видят они одно и то же
   veil(on, ents, friend, dt) {
-    const was = FOG.veilOn.value; FOG.veilOn.value = on ? 1 : 0; if (!on) return;
-    const first = !was; if (first || (this.litAt -= dt) <= 0) { this.litAt = .15; look(this.N, this.lit, ents.filter(e => friend(e.o) && !(e.kind === 'building' && e.prog < 100)), this.map.kind === 'night' ? SIGHT.night : 1); }
+    const first = !FOG.veilOn.value; FOG.veilOn.value = on ? 1 : 0;
+    if (on && first || (this.litAt -= dt) <= 0) {
+      this.litAt = .15; const own = ents.filter(e => friend(e.o) && !(e.kind === 'building' && e.prog < 100));
+      this.eyes.forEach((l, i) => { this.lampOn[i] = awake(l, own); });
+      if (on) look(this.map, this.lit, own, this.eyes);
+    }
+    if (!on) return;
     const px = FOG.tVeil.value.image.data, k = first ? 1 : Math.min(1, dt * 5);
     for (let i = 0; i < this.lit.length; i++) px[i * 4] = (this.litK[i] += (this.lit[i] - this.litK[i]) * k) * 255;
     FOG.tVeil.value.needsUpdate = true;
