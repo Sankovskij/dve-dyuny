@@ -25,7 +25,7 @@ function clock(fn) {
 
 class Game {
   constructor() {
-    this.r = new Renderer($('#c')); this.sel = []; this.groups = {}; this.keys = new Set(); this.mouse = { x: innerWidth / 2, y: innerHeight / 2, in: false };
+    this.r = new Renderer($('#c')); this.sel = []; this.groups = {}; this.twins = new Map(); this.keys = new Set(); this.mouse = { x: innerWidth / 2, y: innerHeight / 2, in: false };
     this.me = 0; this.mode = 'lobby'; this.snd = new Sound();
     this.fac = 'gop'; this.size = 80; this.host(new Sim(newMap(this.size, this.kind), [anyFac(), anyFac()])); // за меню живёт настоящая карта
     this.r.dist = 27;
@@ -39,7 +39,7 @@ class Game {
   // --- запуск ---
   host(sim) { this.sim = sim; this.map = sim.map; this.facs = sim.facs; this.names = sim.names; this.view = new View(TICK * 1.5); this.r.setMap(this.map); this.view.push(sim.snapFor(0), performance.now()); }
   enter(me, mode) {
-    this.me = me; this.mode = mode; this.sel = []; this.groups = {}; this.lastSquad = null; this.place = null; this.aim = false; this.ended = this.fallen = false; $('#over2').hidden = $('#giveupbox').hidden = true; $('#giveup').hidden = false;
+    this.me = me; this.mode = mode; this.sel = []; this.groups = {}; this.twins = new Map(); this.lastSquad = null; this.place = null; this.aim = false; this.ended = this.fallen = false; $('#over2').hidden = $('#giveupbox').hidden = true; $('#giveup').hidden = false;
     this.r.onCard = (x, y, name, c) => this.ui.float(x, y, name, c);
     this.r.onBonus = (x, y, o) => { if (o === this.me) this.ui.float(x, y, `Дошик +${BONUS.give}`, '#ffb04a'); };
     this.r.onIncome = (x, y, o) => { if (o === this.me) this.ui.float(x, y, `+${INCOME.give}`); };
@@ -222,18 +222,34 @@ class Game {
     const ok = canPlace(type, x, y, m.N, m.grid, (i, j) => this.view.list.some(e => e.s && i >= e.x && j >= e.y && i < e.x + e.s && j < e.y + e.s));
     return { x, y, ok, s };
   }
-  // --- отряды: Shift + цифра запоминает, цифра выбирает, второе нажатие подряд показывает отряд ---
-  squad(n) { return (this.groups[n] || []).map(i => this.view.ents.get(i)).filter(Boolean); }
-  saveSquad(n) {
-    const l = this.own(); if (!l.length) return this.ui.toast('Сначала выделите, кого взять в отряд');
-    this.groups[n] = l.map(u => u.id); this.ui.toast(`Отряд ${n} сохранён`);
+  // --- отряды: Shift + цифра запоминает, Alt + цифра добавляет, цифра выбирает, второе нажатие подряд показывает отряд ---
+  // Отряд — это люди или здания, вместе они не бывают. Двойники таролога ходят с его отрядом, но в самом списке их нет: они живут 10 секунд
+  squad(n) {
+    const ids = this.groups[n] || [], l = ids.map(i => this.view.ents.get(i)).filter(Boolean);
+    for (const [g, m] of this.twins) if (ids.includes(m)) { const e = this.view.ents.get(g); if (e) l.push(e); }
+    return l;
+  }
+  saveSquad(n, add) {
+    const l = this.own().filter(e => !this.twins.has(e.id)), was = add ? this.squad(n).filter(e => !this.twins.has(e.id)) : [];
+    if (!l.length) return this.ui.toast('Сначала выделите, кого взять в отряд');
+    if (was.length && was[0].kind !== l[0].kind) return this.ui.toast(was[0].kind === 'unit' ? `В отряде ${n} люди, здания к ним не добавить` : `В отряде ${n} здания, людей к ним не добавить`);
+    const ids = [...new Set([...was, ...l].map(e => e.id))]; this.groups[n] = ids;
+    this.ui.toast(!was.length ? `Отряд ${n} сохранён` : ids.length > was.length ? `Отряд ${n}: добавлено ${ids.length - was.length}, всего ${ids.length}` : `Все выделенные уже в отряде ${n}`);
+  }
+  // Появился двойник, а его таролог выделен — выделяем и двойника. Приказ и прицел при этом не сбиваются
+  joinTwins() {
+    for (const f of this.view.fx) if (f[1] === 'm') {
+      const e = this.view.ents.get(f[4]); if (!e || e.o !== this.me) continue;
+      this.twins.set(e.id, f[5]); if (!this.sel.includes(e) && this.sel.some(u => u.id === f[5])) this.sel = [...this.sel, e];
+    }
+    for (const id of this.twins.keys()) if (!this.view.ents.has(id)) this.twins.delete(id);
   }
   pickSquad(n) {
     const l = this.squad(n), now = performance.now(); if (!l.length) return;
     if (this.lastSquad?.n === n && now - this.lastSquad.t < 400) {
       // камера идёт к тому, кто ближе всех к середине: сама середина разбросанного отряда может быть пустой
-      const x = l.reduce((s, u) => s + u.x, 0) / l.length, y = l.reduce((s, u) => s + u.y, 0) / l.length, far = u => Math.hypot(u.x - x, u.y - y);
-      const u = l.reduce((a, b) => far(b) < far(a) ? b : a); this.r.moveCam(u.x, u.y + 2);
+      const X = u => u.x + u.s / 2, Y = u => u.y + u.s / 2, x = l.reduce((s, u) => s + X(u), 0) / l.length, y = l.reduce((s, u) => s + Y(u), 0) / l.length, far = u => Math.hypot(X(u) - x, Y(u) - y);
+      const u = l.reduce((a, b) => far(b) < far(a) ? b : a); this.r.moveCam(X(u), Y(u) + 2);
     }
     this.lastSquad = { n, t: now }; this.select(l);
   }
@@ -308,15 +324,17 @@ class Game {
     c.addEventListener('wheel', e => { e.preventDefault(); if (this.mode !== 'lobby') this.r.zoom(Math.exp(Math.max(-60, Math.min(60, e.deltaY * (e.deltaMode ? 20 : 1))) * (e.ctrlKey ? .01 : .0022))); }, { passive: false });
     addEventListener('wheel', e => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
     addEventListener('keydown', e => {
-      if (!playing() || e.target.tagName === 'INPUT' || e.metaKey || e.ctrlKey || e.altKey) return;
-      this.keys.add(e.code);
       const dg = /^Digit([1-9])$/.exec(e.code);
+      if (!playing() || e.target.tagName === 'INPUT' || e.metaKey || e.ctrlKey || e.altKey && !dg) return;
+      if (!$('#helpbox').hidden && e.code !== 'Escape' && e.code !== 'KeyH') return; // открыта справка: стрелки и пробел листают её, а не карту
+      this.keys.add(e.code);
       if (e.code === 'Escape') { if (!$('#giveupbox').hidden) $('#giveupbox').hidden = true; else if (!$('#quitbox').hidden) $('#quitbox').hidden = true; else if (!$('#helpbox').hidden) this.ui.toggleHelp(false); else if (this.place || this.aim) { this.place = null; this.aim = false; } else this.select([]); }
       else if (e.code === 'Space') { e.preventDefault(); this.home(); }
       else if (e.code === 'KeyF') this.nextIdle();
       else if (e.code === 'KeyH') this.ui.toggleHelp();
       else if (dg) {
-        if (!e.repeat) { if (e.shiftKey) this.saveSquad(dg[1]); else this.pickSquad(dg[1]); }
+        if (e.altKey) e.preventDefault(); // на Mac Option + цифра печатает значок
+        if (!e.repeat) { if (e.shiftKey || e.altKey) this.saveSquad(dg[1], e.altKey); else this.pickSquad(dg[1]); }
       } else if (!e.repeat) this.ui.hotkey(e.code);
       if (e.code.startsWith('Arrow')) e.preventDefault();
     });
@@ -324,6 +342,7 @@ class Game {
     addEventListener('beforeunload', e => { if (this.link?.open && !this.leaving) e.preventDefault(); });
   }
   scroll(dt) {
+    if (!$('#helpbox').hidden) return;
     const k = this.keys, m = this.mouse, E = 10, edge = m.in && document.hasFocus();
     const free = !this.own('unit').length; // у выделенных людей A и S — атака и стоп
     let x = (k.has('ArrowRight') || k.has('KeyD')) - (k.has('ArrowLeft') || free && k.has('KeyA')), z = (k.has('ArrowDown') || free && k.has('KeyS')) - (k.has('ArrowUp') || k.has('KeyW'));
@@ -351,6 +370,7 @@ class Game {
     if (this.mode === 'lobby') { const a = now / 9000; const [x, y] = this.map.starts[0]; this.r.moveCam(x + 4 + Math.cos(a) * 4, y + 4 + Math.sin(a) * 3); } else if (!this.paused) this.scroll(dt);
     const list = this.view.update(now);
     this.sel = this.sel.map(e => this.view.ents.get(e.id)).filter(Boolean);
+    this.joinTwins();
     const r = this.r;
     for (const t in r.ghost) r.ghost[t].visible = false;
     if (this.place) {
