@@ -649,6 +649,8 @@ assert(SIGHT.unit * SIGHT.night > AGGRO && SIGHT.unit * SIGHT.night > DEF.gop_ra
   };
   console.log('бои на равную сумму: гопники–готы', fight('gop', 'goth'), ' готы–алкоголики', fight('goth', 'alco'), ' алкоголики–гопники', fight('alco', 'gop'));
   assert.deepEqual([...seen].sort(), ['charm', 'ghost', 'rush', 'slow', 'stun', 'weak']);
+  { const s = new Sim(genMap(5), ['goth', 'gop'], true, 0), u = s.addUnit('goth_ranged', 0, ...s.path.nearestFree(...s.map.starts[0])); s.stepFog(); s.fx = []; s.illusion(u);
+    const f = s.fxFor(0, s.fx).find(q => q[1] === 'm'); assert(f && f[5] === u.id && s.ents.get(f[4]).ghost, 'хозяин узнаёт, чей двойник'); }
 }
 }
 console.log('OK');
