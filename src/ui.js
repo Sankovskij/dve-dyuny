@@ -107,12 +107,12 @@ export class UI {
     for (const e of this.g.view.list) if (e.role === 'base' && this.g.names[e.o]) {
       const p = r.screen(e.x + e.s / 2, e.prog < 100 ? 2.6 : 4.6, e.y + e.s / 2); if (p.x < -80 || p.y < -20 || p.x > r.w + 80 || p.y > r.h) continue;
       let t = this.tags[q]; if (!t) { t = this.tags[q] = el('span', 'tag'); $('#over').append(t); } q++;
-      if (t.textContent !== this.g.names[e.o]) t.textContent = this.g.names[e.o];
+      const n = this.g.names[e.o] + (this.g.ally(e.o) ? ', союзник' : ''); if (t.textContent !== n) t.textContent = n;
       t.hidden = false; t.style.setProperty('--team', TEAM_CSS[e.o]); t.style.transform = `translate(${p.x}px,${p.y}px) translate(-50%,-50%)`;
     }
     for (; q < this.tags.length; q++) this.tags[q].hidden = true;
     let n = 0;
-    for (const e of this.g.view.list) if (e.kind === 'building' && (e.prog < 100 || e.q.length && e.o === this.g.me)) {
+    for (const e of this.g.view.list) if (e.kind === 'building' && (e.prog < 100 || e.q.length && this.g.friend(e.o))) {
       const p = r.screen(e.x + e.s / 2, e.prog < 100 ? 1.8 : 3.9, e.y + e.s / 2);
       if (p.x < -60 || p.y < -60 || p.x > r.w + 60 || p.y > r.h) continue;
       let b = this.bars[n]; if (!b) { b = this.bars[n] = el('div', 'bar'); b.append(el('i')); $('#over').append(b); } n++;
@@ -175,12 +175,14 @@ export class UI {
       b.onpointerdown = e => { if (e.button === 0) keys.adds(e) ? g.saveSquad(r.n, true) : g.pickSquad(r.n); }; return b;
     }));
   }
-  // Кто играет: цвет, имя, фракция. Выбывшие зачёркнуты
+  // Кто играет: цвет, имя, фракция. Выбывшие зачёркнуты. В командной игре сначала своя команда, потом соперники
   players() {
-    const { names, facs, me, view } = this.g, out = view.last?.d || [], key = JSON.stringify([names, facs, me, out]); if (key === this.pkey) return; this.pkey = key;
-    $('#players').replaceChildren(...names.map((n, o) => {
+    const { names, facs, me, view } = this.g, out = view.last?.d || [], key = JSON.stringify([names, facs, me, out, this.g.teams]); if (key === this.pkey) return; this.pkey = key;
+    const row = o => {
+      const n = names[o];
       const d = el('div', out[o] ? 'out' : ''); d.style.setProperty('--team', TEAM_CSS[o]); d.append(el('b', '', n), el('small', '', out[o] ? 'выбыл' : FACTIONS[facs[o]].name + (o === me ? ', это вы' : ''))); return d;
-    }));
+    }, all = names.map((_, o) => o), ours = all.filter(o => this.g.friend(o));
+    $('#players').replaceChildren(...(this.g.teams ? [el('p', '', 'Ваша команда'), ...ours.map(row), el('p', '', 'Соперники'), ...all.filter(o => !ours.includes(o)).map(row)] : all.map(row)));
   }
   update() {
     this.players();
@@ -222,7 +224,7 @@ export class UI {
         b.onclick = () => { a.run(); b.blur(); }; a.el = b; acts.append(b);
       }
     }
-    if (one && this.live) this.live.textContent = (one.o < NONE && one.o !== me ? `${this.g.names[one.o]}. ` : one.o === LOCAL ? 'Местные. ' : '') + this.status(one);
+    if (one && this.live) this.live.textContent = (one.o < NONE && one.o !== me ? `${this.g.names[one.o]}${this.g.ally(one.o) ? ', союзник' : ''}. ` : one.o === LOCAL ? 'Местные. ' : '') + this.status(one);
     if (one && this.hp) this.hp.textContent = one.kind === 'resource' ? '' : `Здоровье ${one.hp} из ${DEF[one.type].hp}` + (one.kind === 'unit' ? `, урон ${DEF[one.type].dmg}` : '');
     if (one?.q?.length && this.prog) this.prog.style.width = one.tp + '%';
     for (const a of this.acts) if (a.off) a.el.disabled = a.off();

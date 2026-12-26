@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { genMap, packMap, unpackMap } from '../src/map.js';
+import { genMap, packMap, seatAllies, unpackMap } from '../src/map.js';
 import { links } from '../src/roads.js';
 import { Sim as Game } from '../src/sim.js';
 import { BEACH, coast, seaAxes } from '../src/water.js';
@@ -405,6 +405,26 @@ if (part('many')) {
   { const s = game(4), foe = mine(s, 3, 'base')[0], u = s.addUnit('goth_melee', 2, ...s.path.nearestFree(foe.cx, foe.cy + 3)); s.stepFog(); assert(s.snapFor(2).e.some(q => q[0] === foe.id));
     s.command(2, { c: 'attack', ids: [u.id], t: foe.id }); run(s, 6); assert(foe.hp < DEF.goth_base.hp, 'третий бьёт четвёртого'); s.remove(u); s.stepFog(); assert(s.snapFor(2).e.some(q => q[0] === foe.id), 'дом запомнился');
     s.knock(3, 2); assert(!s.snapFor(2).e.some(q => q[0] === foe.id)); assert.equal(s.snapFor(1).f.filter(Boolean).length, 1, 'чужие запасы не видно'); }
+  // командами: союзники сидят рядом, напротив каждого соперник, и это не ломает расстановку углов
+  for (const teams of [[0, 1, 0, 1], [0, 0, 1, 1], [1, 0, 0, 1], [0, 1, 0], [0, 1, 1], [0, 0, 1]]) for (let seed = 1; seed <= 12; seed++) {
+    const n = teams.length, m = genMap(seed, 100, 'day', n), l = seatAllies(m.starts, 100, teams), far = (a, b) => l[a][0] + l[b][0] === 97 && l[a][1] + l[b][1] === 97;
+    assert.deepEqual([...l].sort(), [...m.starts].sort(), 'углы те же'); for (let a = 0; a < n; a++) for (let b = 0; b < a; b++) if (teams[a] === teams[b]) assert(!far(a, b), 'союзники не напротив друг друга');
+  }
+  const pair = (fog = true, crew = 0) => { const m = { ...genMap(4, 100, 'day', 4), posts: [], tram: null }, t = [0, 1, 0, 1]; m.starts = seatAllies(m.starts, m.N, t); const s = new Game(m, Array(4).fill('goth'), fog, crew, ['Лёха', 'Толик', 'Вова', 'Жора'], t); s.trains = []; s.cars.all = []; return s; };
+  { const s = pair(), at = mine(s, 0, 'base')[0], put = (o, d, t = 'goth_melee') => s.addUnit(t, o, ...s.path.nearestFree(at.cx + d, at.cy + 4)), a = put(0, 0), b = put(2, 1), has = (o, e) => s.snapFor(o).e.some(q => q[0] === e.id);
+    assert(s.allied(0, 2) && s.allied(1, 3) && !s.allied(0, 1) && !s.allied(4, 0) && s.allied(5, 5));
+    s.stepFog(); assert(has(0, mine(s, 2, 'base')[0]) && has(2, a), 'союзника видно в тумане'); assert(!has(0, mine(s, 1, 'base')[0]) && !has(1, a), 'соперника нет');
+    const scout = s.addUnit('goth_melee', 2, ...s.path.nearestFree(mine(s, 1, 'base')[0].cx, mine(s, 1, 'base')[0].cy + 4)); s.stepFog(); assert(has(0, mine(s, 1, 'base')[0]), 'видно то, что видит союзник'); s.remove(scout);
+    s.command(0, { c: 'attack', ids: [a.id], t: b.id }); assert(!a.ord, 'своих не бьём'); s.command(0, { c: 'move', ids: [b.id], x: 5, y: 5 }); s.command(0, { c: 'train', t: mine(s, 2, 'base')[0].id, u: 'goth_worker' }); assert(!b.ord && !mine(s, 2, 'base')[0].q.length, 'союзником не управляем');
+    run(s, 3); assert.equal(a.hp, DEF.goth_melee.hp); assert.equal(b.hp, DEF.goth_melee.hp);
+    s.land({ t: 0, x: b.x, y: b.y, u: a, dmg: 30, card: 0 }); assert.equal(b.hp, DEF.goth_melee.hp, '«Башня» союзника не задевает');
+    const foe = put(1, 3); foe.ord = null; s.hurt(b, 5, foe); assert.equal(a.ord?.t, foe.id, 'боец заступается за союзника'); assert.equal(s.snapFor(0).f.filter(Boolean).length, 1); }
+  // один выбыл, союзник играет: выбывший видит только то же, что он; победа общая
+  { const s = pair(); s.knock(0, 2); assert.equal(s.over, -1); assert(!s.snapFor(0).e.some(q => q[2] === 1), 'всю карту выбывшему не показываем'); assert.deepEqual(s.snapFor(0).e.map(q => q[0]).sort(), s.snapFor(2).e.map(q => q[0]).sort());
+    s.knock(1, 1); assert.equal(s.over, -1); s.knock(3, 1); assert.equal(s.over, 2); assert(s.allied(s.over, 0)); }
+  { const s = pair(); s.knock(1, 1); s.knock(3, 3); assert(s.allied(s.over, 0), 'обе пары живы, пока жив хоть один'); assert(!s.out[0] && !s.out[2]); }
+  // целая минута с рабочими: союзники развиваются рядом и не трогают друг друга
+  { const s = pair(true, 3); run(s, 60); assert.equal(s.over, -1); assert(s.food.every(f => f > 100)); assert.equal(s.events.filter(e => /напали/.test(e[1])).length, 0); }
 }
 if (part('police')) {
 const clean = (N = 80, ok = () => true) => { for (let seed = 1; ; seed++) { const m = genMap(seed, N); if (ok(m)) return { ...m, tram: null }; } };

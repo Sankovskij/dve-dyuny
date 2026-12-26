@@ -35,10 +35,11 @@ h1{font-size:clamp(52px,6.6vw,80px);line-height:.88;margin:0 0 14px;font-weight:
 #invite{display:flex;flex-wrap:wrap;gap:12px;align-items:center}#invite #code{flex:1 0 100%}#invite .btn{flex:1;font-size:18px;padding:9px 12px;white-space:nowrap}
 #seats{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:5px}#seats li{display:flex;align-items:center;gap:10px;min-height:46px;background:var(--bg2);border-radius:6px;border-left:10px solid var(--team);padding:2px 12px 2px 8px}
 #seats img{width:42px;height:42px;margin-right:-2px}#seats b{font-size:20px;white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}#seats span{color:var(--dim);margin-left:auto;text-align:right;line-height:1.15}#seats i{flex:none;min-width:84px;text-align:right;font-style:normal;font-weight:700;color:var(--dim)}#seats i.on{color:var(--glow)}#seats .free{opacity:.55;padding-left:16px}#seats .free b{font-weight:500}
-#facs,#sizes,#kinds{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-#facs button,#sizes button,#kinds button{border:3px solid transparent;border-radius:8px;background:var(--bg2);padding:4px 4px 8px;display:grid;justify-items:center;line-height:1.15}
-#sizes button,#kinds button{padding:6px 4px}#facs button:hover,#sizes button:hover,#kinds button:hover{background:#66342c}#facs button[aria-pressed=true],#sizes button[aria-pressed=true],#kinds button[aria-pressed=true]{border-color:var(--hot);background:#66342c}
-#facs img{width:min(108px,100%);aspect-ratio:1}#facs b,#sizes b{font-size:19px}#kinds b{font-size:17px}#facs span,#sizes span{color:var(--dim);font-size:16px}
+#seats .head{min-height:0;background:none;border:0;padding:6px 0 0;font-size:18px;font-weight:700}#seats button{flex:none;width:40px;height:40px;border:0;border-radius:6px;background:#7a3f31;font-size:22px;line-height:1}#seats button:hover{background:#96503e}
+#modes{display:grid;grid-template-columns:1fr 1fr;gap:8px}#facs,#sizes,#kinds{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+#facs button,#sizes button,#kinds button,#modes button{border:3px solid transparent;border-radius:8px;background:var(--bg2);padding:4px 4px 8px;display:grid;justify-items:center;line-height:1.15}
+#sizes button,#kinds button,#modes button{padding:6px 4px}#facs button:hover,#sizes button:hover,#kinds button:hover,#modes button:hover{background:#66342c}#facs button[aria-pressed=true],#sizes button[aria-pressed=true],#kinds button[aria-pressed=true],#modes button[aria-pressed=true]{border-color:var(--hot);background:#66342c}
+#facs img{width:min(108px,100%);aspect-ratio:1}#facs b,#sizes b{font-size:19px}#kinds b,#modes b{font-size:17px}#facs span,#sizes span{color:var(--dim);font-size:16px}
 #lobby #trait{font-size:17px;min-height:2.8em;margin:0}
 #full{position:fixed;top:10px;right:12px;width:44px;height:44px;border:0;border-radius:6px;background:var(--bg);display:grid;place-items:center;z-index:5}#full:hover{background:#66342c}
 #gear{position:fixed;top:10px;right:64px;width:44px;height:44px;border:0;border-radius:6px;background:var(--bg);display:grid;place-items:center;z-index:5}#gear:hover{background:#66342c}
@@ -51,7 +52,7 @@ h1{font-size:clamp(52px,6.6vw,80px);line-height:.88;margin:0 0 14px;font-weight:
 .chip b{font-size:22px;font-variant-numeric:tabular-nums}.chip small{font-size:15px;color:var(--dim)}
 #top button{border:0}#top button:hover{background:#66342c}#sp{flex:1}
 #players{position:absolute;top:62px;right:12px;display:grid;gap:4px}
-#players div{display:grid;background:var(--bg);border-radius:6px;border-left:8px solid var(--team);padding:4px 12px 5px 10px;line-height:1.15}#players b{font-size:18px}#players small{font-size:15px;color:var(--dim)}#players .out{opacity:.6}#players .out b{text-decoration:line-through}
+#players div{display:grid;background:var(--bg);border-radius:6px;border-left:8px solid var(--team);padding:4px 12px 5px 10px;line-height:1.15}#players b{font-size:18px}#players small{font-size:15px;color:var(--dim)}#players p{margin:4px 0 0;font-size:15px;font-weight:700;text-align:right;text-shadow:0 0 4px #240e10,0 0 4px #240e10}#players .out{opacity:.6}#players .out b{text-decoration:line-through}
 .tag{white-space:nowrap;background:var(--bg);border-bottom:4px solid var(--team);border-radius:5px;padding:2px 9px 1px;font-size:16px;font-weight:700}
 #idle{background:var(--hot)!important;color:#35191a}
 #bottom{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:flex-end;gap:10px;padding:10px 12px}
@@ -142,7 +143,7 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:7px 18px;margin:0}dt{font-wei
 <div id="helpbox" class="modal" role="dialog" aria-label="Управление" hidden><div>
   <header><h2>Управление</h2><button id="helpx" title="Закрыть" aria-label="Закрыть"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M5 5l14 14M19 5L5 19"/></svg></button></header>
   <div id="helptext" tabindex="-1">
-  <p>Чтобы победить, снесите все здания соперников. Втроём и вчетвером каждый сам за себя: кто остался без зданий, выбывает, побеждает последний. Цвет игрока видно по кругу под ногами, повязкам и флагам, имя — над базой.</p>
+  <p>Чтобы победить, снесите все здания соперников. Втроём и вчетвером можно играть каждый сам за себя или командами. Кто остался без зданий, выбывает, побеждает последний игрок или последняя команда. Союзники видят всё, что видит каждый из них, и помогают друг другу в драке, но людьми и зданиями управляет только хозяин. Цвет игрока видно по кругу под ногами, повязкам и флагам, имя — над базой.</p>
   <dl>
     <dt>Левая кнопка</dt><dd>выделить, рамкой — нескольких, двойной щелчок — всех таких же на экране, и людей, и здания. Несколько выделенных зданий нанимают сразу все, а если денег мало — то, где очередь короче. Shift + щелчок — добавить к выделенным или убрать</dd>
     <dt>Правая кнопка</dt><dd>идти, бить врага, собирать добычу, помочь стройке. У здания — точка сбора новичков, у нескольких выделенных зданий она станет общей. Поставьте её на свалку или на свой ларёк, палатку, разливнушку, и новые рабочие сразу начнут там собирать. Бойцы встанут вокруг выбранного здания. На Mac: два пальца или Ctrl + щелчок</dd>
@@ -221,6 +222,7 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:7px 18px;margin:0}dt{font-wei
   <section id="room" hidden>
     <h2 id="roomhead"></h2>
     <div id="invite"><div id="code"></div><button class="btn alt" id="copy">Скопировать код</button><button class="btn alt" id="copylink">Скопировать ссылку</button></div>
+    <div id="modes" role="group" aria-label="Кто с кем играет" hidden><button type="button"><b>Каждый за себя</b></button><button type="button" data-duo="1"><b>Командами</b></button></div>
     <ol id="seats"></ol>
     <p id="mapinfo"></p>
     <button class="btn" id="go">Старт</button><button class="btn" id="ready" hidden>Готов</button>
