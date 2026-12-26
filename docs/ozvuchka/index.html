@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Озвучка «Моего района»</title>
+<meta name="description" content="Запишите голос для персонажа игры «Мой район»">
+<meta property="og:title" content="Озвучка «Моего района»">
+<meta property="og:description" content="Запишите голос для персонажа игры">
+<link rel="icon" href="img/gop_melee.webp">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Condensed:wght@500;700;800&display=swap">
+<style>
+/* Цвета и шрифт как в самой игре, поэтому тема одна */
+:root{color-scheme:dark;--bg:#35191a;--deep:#240e10;--up:#4d2622;--line:#7d4330;--ink:#fbe9cd;--dim:#d9ba98;--hot:#ff9d3c;--glow:#4ff0dc;--rec:#ff5a4a}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 18px/1.4 "Sofia Sans Condensed","Avenir Next Condensed","Bahnschrift","Arial Narrow",system-ui,sans-serif;overflow-x:clip}
+button,input{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none}button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--glow);outline-offset:2px}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(36px,6vw,52px);line-height:1;font-weight:800;letter-spacing:-.01em}
+header,main{max-width:980px;margin:auto;padding:0 16px}header{padding-top:26px}
+#sum{display:flex;align-items:center;gap:14px;margin:12px 0 18px}#sum p{white-space:nowrap}
+.bar{flex:1;height:10px;border-radius:5px;background:var(--deep);overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--glow);transition:width .3s}
+#play{font-size:18px}#play a{color:var(--ink);text-underline-offset:3px;display:inline-block;padding:8px 0}#top{display:flex;align-items:center;gap:14px}#face{flex:none}#lead{margin-top:10px;max-width:62ch}#send{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:var(--up);border-radius:8px;padding:10px 10px 10px 14px;margin-bottom:14px}#send p{flex:1 1 280px}#send .own{flex:0 1 190px;width:auto}#send .b{flex:none}
+#ship{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;background:var(--up);border-radius:8px;padding:10px 10px 10px 14px;margin-bottom:14px}#ship[hidden]{display:none}#ship p{flex:1 1 280px}#ship a{color:var(--ink);text-underline-offset:3px}
+#warn{background:#8c1f2c;border-radius:6px;padding:10px 14px;margin-bottom:14px}
+#tabs{position:sticky;top:0;z-index:3;background:var(--bg);border-bottom:2px solid var(--line)}
+#tabs div{max-width:980px;margin:auto;padding:8px 16px;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+#tabs button{background:var(--up);border:3px solid transparent;border-radius:8px;padding:2px 4px 6px;display:grid;justify-items:center;line-height:1.15}
+#tabs button:hover{background:#66342c}#tabs [aria-selected=true]{border-color:var(--hot);background:#66342c}
+#tabs img{width:56px;height:56px}#tabs b{font-size:17px}#tabs span{font-size:15px;color:var(--dim)}
+#tip{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:18px 0 0;color:var(--dim)}#tip p{max-width:60ch;flex:1 1 280px}
+h2{font-size:26px;line-height:1.1}.sec{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;min-height:44px;margin:26px 0 8px}
+.s{background:var(--up);border-radius:8px;margin-bottom:6px}.s.open{background:var(--deep);box-shadow:inset 0 0 0 2px var(--line)}
+.head{width:100%;display:flex;align-items:center;gap:12px;text-align:left;padding:4px 14px 4px 6px;min-height:64px;border-radius:8px}.head:hover{background:#66342c}.open .head:hover{background:none}
+.head img{width:56px;height:56px;flex:none}.head div{flex:1;line-height:1.2}.head b{font-size:21px;display:block}.head small{font-size:16px;color:var(--dim)}
+.st{flex:none;font-size:16px;color:var(--dim);text-align:right}.st.ok{color:var(--glow);font-weight:700}.st.new{color:var(--hot);font-weight:700}
+.body{padding:4px 16px 18px;display:grid;gap:14px}
+.say{display:flex;flex-wrap:wrap;gap:6px}.say button{background:var(--up);border-radius:6px;padding:9px 12px;min-height:44px;line-height:1.2;text-align:left}.say button:hover{background:#66342c}.say [aria-pressed=true],.say [aria-pressed=true]:hover{background:var(--ink);color:#35191a;font-weight:700}
+.own{width:100%;background:var(--bg);border:2px solid var(--line);border-radius:6px;padding:9px 12px;min-height:44px}.own::placeholder{color:#b8937a}
+.studio{display:flex;align-items:center;gap:16px;background:var(--bg);border-radius:8px;padding:14px}
+.mic{width:76px;height:76px;border-radius:50%;background:var(--rec);flex:none;display:grid;place-items:center;box-shadow:0 4px 0 #9b2a20}.mic:hover{background:#ff7566}.mic:active{transform:translateY(3px);box-shadow:0 1px 0 #9b2a20}
+.mic i{width:28px;height:28px;border-radius:50%;background:#fff}.on .mic i{border-radius:5px}
+.line{flex:1}.line q,.line .q{display:block;font-size:clamp(22px,4vw,30px);line-height:1.12;font-weight:700;overflow-wrap:anywhere}.line p{color:var(--dim);font-size:16px;margin-top:4px}.on .line p{color:var(--rec);font-weight:700}
+.wave{display:block;width:100%;height:40px;margin-top:6px}
+.take{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line);flex-wrap:wrap}
+.take div{flex:1 1 170px;line-height:1.2}.take small{display:block;color:var(--dim);font-size:15px}
+.b{background:var(--up);border-radius:6px;min-height:44px;padding:8px 14px;font-weight:700;white-space:nowrap}.b:hover:not(:disabled){background:#66342c}.b.main{background:var(--hot);color:#35191a}.b.main:hover:not(:disabled){background:#ffb35f}.b.pin{background:var(--glow);color:#0d2f2b}.b.pin:hover{background:#8ff7ea}
+.play{width:48px;padding:0;display:grid;place-items:center}.play svg{width:20px;height:20px;fill:currentColor}
+.say .has::after{content:" ✓";color:var(--glow)}.say [aria-pressed=true].has::after{color:#0a6b60}
+.mem{flex:1 0 100%;margin:6px 0 0!important}.cap{color:var(--dim);font-size:16px;margin-bottom:6px}.slots{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.slot{min-height:56px;border-radius:6px;padding:6px 8px;display:flex;align-items:center;gap:6px;background:var(--glow);color:#0d2f2b;font-size:15px;line-height:1.1;font-weight:700;text-align:left}.slot svg{width:14px;height:14px;fill:currentColor;flex:none}.slot span{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}.slot.free{background:none;border:2px dashed var(--line);color:var(--dim);justify-content:center}
+.libs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,400px),1fr));gap:6px}.libs.one{grid-template-columns:minmax(0,1fr)}.lib{display:flex;align-items:center;gap:10px;background:var(--bg);border-radius:8px;padding:8px}.lib.has{box-shadow:inset 0 0 0 2px var(--glow)}
+.lib div{flex:1;line-height:1.2}.lib a{color:var(--ink);text-underline-offset:3px;overflow-wrap:anywhere}.lib small{display:block;color:var(--dim);font-size:15px}.lib .w,.take .w{position:relative;width:70px;height:44px;flex:none;fill:var(--dim)}.w svg{width:100%;height:100%;display:block}.w .past{fill:var(--glow)}.w.on::after{content:'';position:absolute;top:0;bottom:0;left:calc(var(--p,0)*100%);width:2px;background:var(--hot);pointer-events:none}.w .seek{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}.w:focus-within{outline:2px solid var(--hot);outline-offset:2px}.libs.one .w,.take .w{width:min(300px,34%)}.time{color:var(--glow);white-space:nowrap}.lib .b{flex:none}.row .own{flex:1 1 220px;width:auto}
+.editor{grid-column:1/-1;background:var(--bg);border-radius:8px;padding:14px;display:grid;gap:12px;margin-bottom:8px}.editor .cap{margin:-6px 0 0}.ed{color:var(--hot)!important}.acts{display:flex;gap:8px;flex-wrap:wrap}
+.knobs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:0 28px}.editor label{display:grid;grid-template-columns:86px minmax(0,1fr) 88px;gap:8px;align-items:center;min-height:32px;font-size:16px;line-height:1.1}.editor output{font-weight:700;font-size:15px}.editor label input{accent-color:var(--hot);width:100%;height:32px;margin:0}
+.edges{position:relative;height:84px;background:var(--deep);border-radius:6px;overflow:hidden}.edges svg{width:100%;height:100%;padding:8px 0;fill:var(--glow);display:block}.edges i{position:absolute;top:0;bottom:0;background:#240e10cc;pointer-events:none}#cutl{left:0;border-right:3px solid var(--hot)}#cutr{right:0;border-left:3px solid var(--hot)}
+.edges input{position:absolute;inset:0;width:calc(100% + 28px);margin:0 -14px;height:100%;background:none;-webkit-appearance:none;appearance:none;pointer-events:none}
+.edges input::-webkit-slider-runnable-track{background:none;height:84px}.edges input::-moz-range-track{background:none}
+.edges input::-webkit-slider-thumb{-webkit-appearance:none;pointer-events:auto;width:28px;height:84px;background:linear-gradient(var(--hot),var(--hot)) center/12px 34px no-repeat;border-radius:6px;cursor:ew-resize}
+.edges input::-moz-range-thumb{pointer-events:auto;width:28px;height:84px;border:0;background:linear-gradient(var(--hot),var(--hot)) center/12px 34px no-repeat;cursor:ew-resize}
+.row{display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between}
+#toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 32px);background:var(--ink);color:#35191a;font-weight:700;border-radius:8px;padding:11px 16px;z-index:9}
+footer{max-width:980px;margin:auto;padding:26px 16px 60px;color:var(--dim);font-size:16px}
+@media(max-width:620px){#tabs div{grid-template-columns:repeat(3,minmax(0,1fr))}#tabs{position:static}#tabs img{width:44px;height:44px}.head small{font-size:15px}.studio{gap:12px;padding:12px}.lib .w,.libs.one .w,.take .w{order:9;flex:1 1 100%}.take{flex-wrap:wrap}.lib{flex-wrap:wrap}.lib div{flex:1 1 calc(100% - 70px)}.lib [data-do=pin]{flex:1}.editor label{min-height:38px}.slot{padding:4px;justify-content:center}button.slot span{display:none}.mic{width:64px;height:64px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+<p id="play" hidden><a href="../">Играть в «Мой район»</a></p>
+<div id="top"><img id="face" alt="" width="96" height="96" hidden><h1>Озвучка района</h1></div>
+<p id="lead" hidden></p>
+<div id="sum"><p id="sumt">Загружаю записи…</p><div class="bar"><i id="sumb"></i></div></div>
+<div id="ship" hidden><p></p><button class="b" id="recv" type="button">Принять записи</button><button class="b main" id="go" type="button">Залить в игру</button></div>
+<div id="send" hidden><p></p><input class="own" id="by" maxlength="40" autocomplete="off" aria-label="Ваше имя" placeholder="Ваше имя"><button class="b main" id="sendgo" type="button">Отправить записи</button></div>
+<p id="warn" hidden></p>
+</header>
+<nav id="tabs"><div role="tablist" aria-label="Кого озвучиваем"></div></nav>
+<main>
+<div id="tip"><p></p><div class="acts"><button class="b" id="link" type="button">Ссылка на весь раздел</button><button class="b" id="all" type="button">Прослушать закреплённые</button></div></div>
+<div id="list"></div>
+</main>
+<footer><p id="foot">На каждое действие можно закрепить до пяти разных записей. Готовые шумы и часть музыки взяты с freesound.org и Pixabay. Записи хранятся на этой странице, их услышат все, кому вы дадите к ней доступ.</p></footer>
+<div id="toast" role="status" hidden></div>
+<input type="file" id="pack" accept=".txt,.json,text/plain,application/json" multiple hidden>
+<input type="file" id="file" accept="audio/*,.m4a,.mp3,.wav,.ogg,.webm" hidden>
+<script src="game.js"></script>
+<script src="sounds.js"></script>
+<script src="fx.js"></script>
+<script src="stamp.js"></script>
+<script>
+{
+const $ = s => document.querySelector(s), esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const ALL = GROUPS.flatMap(g => g.list), BY = Object.fromEntries(ALL.map(s => [s.id, s]));
+const maxsec = s => s.lib ? 15 : 10, filesec = s => s.music ? 300 : s.lib ? 60 : 20, CHUNK = 180000; // документ базы не больше 256 КБ, поэтому звук лежит кусками в audio/<id>-<n>
+const mem = { get(k, d) { try { return JSON.parse(localStorage.getItem('oz.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('oz.' + k, JSON.stringify(v)); } catch {} } };
+// Страница живёт в двух местах: студия на claude.ai (все записи и заливка) и страница рядом с игрой на GitHub (для тех, кому дали ссылку).
+// GAME есть только на второй (game.js пишет сборка игры): список звуков, которые сейчас в игре.
+const WEB = typeof GAME !== 'undefined', PAGE = 'https://sankovskij.github.io/dve-dyuny/ozvuchka/';
+// Персонажи, на которых можно дать ссылку: PAGE#имя. Имена не менять, по ним уже ходят люди
+const UNITS = GROUPS.filter(g => !['muz', 'fx'].includes(g.id)).flatMap(g => g.list[0].sec ? [...new Set(g.list.map(s => s.sec))].map(sec => { const list = g.list.filter(s => s.sec === sec), all = sec.startsWith('Общее'); return { key: g.id === 'local' ? list[0].id.split('.')[1] : all ? g.id + '_all' : list[0].img, name: all ? `${g.name}: ${sec[0].toLowerCase()}${sec.slice(1)}` : sec, sec, g, list, img: all ? g.img : list[0].img }; }) : []);
+const PLACES = [...UNITS, ...GROUPS.filter(g => g.id !== 'muz').map(g => ({ key: g.id, name: g.id === 'sys' ? 'Диктор' : g.name, g, list: g.list, img: g.img }))];
+let one = null; // открыт по ссылке один персонаж. Перехода к остальным там нет нарочно: так просил Саша
+const aim = () => { one = WEB && PLACES.find(u => u.key === decodeURIComponent(location.hash.slice(1))) || null; if (one) { tab = one.g.id; if (!one.list.some(s => s.id === open)) open = one.list[0].id; } };
+const here = () => one ? one.list : GROUPS.find(g => g.id === tab).list;
+let tab = mem.get('tab', 'gop'), open = mem.get('open', null), own = mem.get('own', {}), pick = {}, notes = {}, edit = null, drag = false;
+if (!GROUPS.some(g => g.id === tab)) tab = 'gop'; if (!BY[open]) open = null; aim();
+let db = null, ready = false, saved = [], local = [], cache = new Map(), rec = null, playing = null, ask = null, ctx = null;
+
+const takes = id => [...saved, ...local.filter(t => !saved.some(s => s.id === t.id))].filter(t => t.sound === id).sort((a, b) => b.at - a.at);
+const pinned = id => takes(id).filter(t => t.pinned), full = s => pinned(s.id).length >= s.need;
+// Готовый звук с freesound показываем как дубль; запись в takes у него появляется, только когда его закрепили (поле fs — номер звука)
+const libTake = (s, n) => { const id = `fs-${s.id}-${n}`; return takes(s.id).find(t => t.id === id) || { id, sound: s.id, text: LIB[n].t, fs: n, pinned: false, src: 'freesound', start: 0, end: LIB[n].d, gain: 1, parts: 0 }; };
+// Удалённая музыка пропадает из обоих списков сразу (notes/muz.play, поле hidden); закреплённое в другом списке там остаётся
+const gone = () => notes['muz.play']?.hidden || [], libs = s => (s.lib || []).map(n => libTake(s, n)).filter(t => !s.music || t.pinned || !gone().includes(t.fs)), find = (s, id) => takes(s.id).find(t => t.id === id) || libs(s).find(t => t.id === id);
+const slots = s => s.music ? Infinity : SLOTS;
+const SLOTS = 5; // мест на одно действие: игра будет выбирать из закреплённых случайно. s.need — сколько нужно, чтобы считать готовым
+const audio = () => { ctx ||= new (window.AudioContext || window.webkitAudioContext)(); if (ctx.state === 'suspended') ctx.resume(); return ctx; };
+let tt; const toast = (m, ms = 5000) => { const e = $('#toast'); e.textContent = m; e.hidden = false; clearTimeout(tt); tt = setTimeout(() => e.hidden = true, ms); };
+const warn = m => { $('#warn').textContent = m || ''; $('#warn').hidden = !m; };
+const phrase = s => s.lib ? s.name : own[s.id]?.trim() || s.say[pick[s.id] ?? 0] || s.name;
+const PLAY = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 2l14 8-14 8z"/></svg>', STOP = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h14v14H3z"/></svg>';
+
+// --- показ ---
+function status(s) {
+  const n = takes(s.id).length, p = pinned(s.id).length || (WEB ? n : 0); // гостю закреплять не обязательно: нет закреплённых — уйдут все дубли
+  return p >= s.need ? `<span class="st ok">Готово${p > 1 ? ': ' + p : ''}</span>` : p ? `<span class="st new">${p} из ${s.need}</span>` : notes[s.id]?.none ? '<span class="st new">Ищем другой</span>' : n ? '<span class="st new">Выберите дубль</span>' : s.lib?.length ? '<span class="st">Выберите звук</span>' : `<span class="st">${s.need > 1 ? 'Нужно ' + s.need : s.hot || s.lib || !s.sec ? 'Не записан' : 'По желанию'}</span>`;
+}
+const came = s => takes(s.id).filter(t => t.by && !t.pinned).length;
+function card(s) {
+  const on = open === s.id, r = rec?.id === s.id;
+  let h = `<section class="s${on ? ' open' : ''}" data-s="${s.id}"><button type="button" class="head" data-do="open" aria-expanded="${on}"><img src="img/${s.img}.webp" alt="" width="56" height="56"><div><b>${esc(s.name)}</b><small>${esc(s.when)}</small></div>${came(s) ? `<span class="st new">Прислали: ${came(s)}</span>` : ''}${status(s)}</button>`;
+  if (on) {
+    const o = own[s.id] || '', pins = pinned(s.id).sort((a, b) => a.at - b.at);
+    h += '<div class="body">';
+    const now = WEB && GAME.list[s.id]; if (now) h += `<div><p class="cap">Сейчас в игре</p><div class="acts">${now.map((_, i) => { const p = playing?.id === `game:${s.id}:${i}`; return `<button type="button" class="b play" data-do="now" data-i="${i}" aria-label="${p ? 'Остановить' : `Прослушать из игры, ${i + 1}`}">${p ? STOP : PLAY}</button>`; }).join('')}</div></div>`;
+    if (s.lib?.length) h += `<div class="row"><p class="cap">${s.music ? 'Треки' : 'Готовые звуки'}</p><button type="button" class="b" data-do="seq">${playing?.seq === s.id ? 'Остановить' : 'Прослушать подряд'}</button></div><div class="libs${s.music ? ' one' : ''}">${libs(s).map(lib).join('')}</div>${s.music && gone().length ? `<div class="row"><p class="cap">Удалено треков: ${gone().length}</p><button type="button" class="b" data-do="back">Вернуть удалённые</button></div>` : ''}`;
+    else if (!s.lib) h += `<div class="say" role="group" aria-label="Что сказать">${s.say.map((t, i) => `${i === s.meme ? '<p class="cap mem">Мемы</p>' : ''}<button type="button" data-do="say" data-i="${i}" aria-pressed="${!o.trim() && (pick[s.id] ?? 0) === i}"${pins.some(x => x.text === t) ? ' class="has"' : ''}>${esc(t)}</button>`).join('')}</div>
+    <input class="own" id="own" maxlength="120" aria-label="Своя фраза" placeholder="Или впишите свою фразу" value="${esc(o)}">`;
+    if (!s.music) h += `<div class="studio${r ? ' on' : ''}"><button type="button" class="mic" data-do="rec" aria-label="${r ? 'Остановить запись' : 'Записать'}"><i></i></button><div class="line">${s.lib ? '<b class="q">Записать свой звук</b>' : `<q>${esc(phrase(s))}</q>`}<p id="hint">${r ? 'Идёт запись' : `Нажмите и говорите, до ${maxsec(s)} секунд. Тишину по краям обрежу сам.`}</p>${r ? '<canvas class="wave" id="wave"></canvas>' : ''}</div></div>`;
+    h += `<div><p class="cap">${pins.length ? `Закреплено ${pins.length}${s.music ? '' : ` из ${Math.max(SLOTS, pins.length)}`}` : s.music ? 'Закрепите сколько угодно треков' : `Закрепите до ${SLOTS} разных записей`}${pins.length < s.need && s.need > 1 ? `, нужно хотя бы ${s.need}` : ''}. ${s.music ? 'Игра будет включать их по очереди.' : 'Игра будет выбирать случайную.'}</p><div class="slots">${Array.from({ length: s.music ? pins.length : Math.max(SLOTS, pins.length) }, (_, i) => { const t = pins[i]; return t ? `<button type="button" class="slot" data-do="play" data-t="${esc(t.id)}" aria-label="Прослушать: ${esc(t.text)}">${playing?.id === t.id ? STOP : PLAY}<span>${esc(t.text)}</span></button>` : `<span class="slot free">${i + 1}</span>`; }).join('')}</div></div>
+    <div>${takes(s.id).filter(t => !t.fs).map(take).join('')}</div>${s.lib ? `
+    <div class="row"><input class="own" id="note" maxlength="300" aria-label="Замечание" placeholder="Замечание, например: ${s.music ? 'медленнее и мрачнее' : 'короче и глуше'}" value="${esc(notes[s.id]?.text || '')}"><button type="button" class="b${notes[s.id]?.none ? ' main' : ''}" data-do="none" aria-pressed="${!!notes[s.id]?.none}">Ничего не подошло</button></div>` : ''}
+    <div class="row"><button type="button" class="b" data-do="file">${s.music ? "Загрузить свой трек" : "Загрузить готовый файл"}</button><button type="button" class="b main" data-do="next">Следующий незаписанный</button></div></div>`;
+  }
+  return h + '</section>';
+}
+const num = (v, n = 1) => v.toFixed(n).replace('.', ',');
+const BIN = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 2h6v2h4v2H3V4h4zM4 7h12l-1 11H5zM8 9v7h1.5V9zM10.5 9v7H12V9z" fill-rule="evenodd"/></svg>';
+const TUNE = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4h7v2H3zM14 4h3v2h-3zM3 9h2v2H3zM9 9h8v2H9zM3 14h6v2H3zM13 14h4v2h-4zM10 2.5h3v5h-3zM5.5 7.5h3v5h-3zM9.5 12.5h3v5h-3z"/></svg>';
+// Ползунки: имя, от, до, шаг, что слева и справа, только для голоса (у готовых шумов нет ни горла, ни дрожи)
+const SLIDERS = { pitch: ['Высота', -12, 12, 1, 'ниже', 'выше'], form: ['Тембр', -12, 12, 1, 'толще', 'тоньше', 1], speed: ['Скорость', .5, 2, .05, 'медленнее', 'быстрее'], tone: ['Звонкость', -10, 10, 1, 'глуше', 'звонче'], shake: ['Дрожь', 0, 10, 1, '', '', 1], rasp: ['Хрипота', 0, 10, 1, '', '', 1], air: ['Придыхание', 0, 10, 1, '', '', 1], radio: ['Рация', 0, 10, 1], mega: ['Мегафон', 0, 10, 1], hall: ['Подъезд', 0, 10, 1] };
+const says = (k, v) => k === 'speed' ? '×' + num(v, 2) : !v ? '0' : SLIDERS[k][1] < 0 ? `${SLIDERS[k][v > 0 ? 5 : 4]} ${Math.abs(v)}` : String(v);
+const edited = t => { const e = knobs(t.ed), l = Object.keys(SLIDERS).filter(k => e[k] !== ED0[k]).map(k => SLIDERS[k][1] < 0 ? says(k, e[k]) : `${SLIDERS[k][0].toLowerCase()} ${says(k, e[k])}`); if (e.loop) l.push('по кругу'); if (e.start != null || e.end != null) l.push('края вручную'); return l.length ? `<small class="ed">Изменён: ${esc(l.join(', '))}</small>` : ''; };
+function editor(t) {
+  const e = edit.ed, D = edit.buf.duration, a = e.start ?? t.start, b = e.end ?? t.end, mine = !t.fs && !t.of;
+  return `<div class="editor" data-t="${esc(t.id)}"><div class="edges"><svg viewBox="0 0 480 60" preserveAspectRatio="none" aria-hidden="true">${edit.peaks.map((v, i) => { const h = Math.max(1, v * 56); return `<rect x="${i * 4}" y="${30 - h / 2}" width="2.6" height="${h}"/>`; }).join('')}</svg><i id="cutl" style="width:${a / D * 100}%"></i><i id="cutr" style="width:${(1 - b / D) * 100}%"></i>
+    <input type="range" id="e-start" data-e="start" aria-label="Начало" min="0" max="${D}" step=".01" value="${a}"><input type="range" id="e-end" data-e="end" aria-label="Конец" min="0" max="${D}" step=".01" value="${b}"></div>
+    <p class="cap">Потяните края, чтобы обрезать точнее</p>
+    <div class="knobs">${Object.entries(SLIDERS).filter(([, q]) => mine || !q[6]).map(([k, q]) => `<label for="e-${k}"><span>${q[0]}</span><input type="range" id="e-${k}" data-e="${k}" min="${q[1]}" max="${q[2]}" step="${q[3]}" value="${e[k]}"><output id="o-${k}">${says(k, e[k])}</output></label>`).join('')}</div>
+    ${mine ? '<p class="cap">Девушка: выше и тоньше. Бабка: то же, плюс дрожь и хрипота. Бугай: ниже и толще.</p>' : ''}
+    <div class="row"><div class="acts"><button type="button" class="b" data-do="try">${playing?.id === t.id ? 'Остановить' : 'Прослушать'}</button><button type="button" class="b" data-do="reset">Сбросить</button><button type="button" class="b${e.loop ? ' pin' : ''}" data-do="loop" aria-pressed="${!!e.loop}">По кругу</button></div><div class="acts"><button type="button" class="b" data-do="edit">Закрыть</button><button type="button" class="b" data-do="copy">Сохранить копией</button><button type="button" class="b main" data-do="keep">Сохранить</button></div></div></div>`;
+}
+// Волна с перемоткой: прозрачный ползунок поверх, закрашивает её tick()
+const wave = (t, v) => `<div class="w"><svg viewBox="0 0 192 44" preserveAspectRatio="none" aria-hidden="true">${v}</svg><input type="range" class="seek" id="seek-${esc(t.id)}" min="0" max="1000" step="5" value="0" aria-label="Место в звуке: ${esc(t.text)}"></div>`;
+function lib(t) {
+  const p = playing?.id === t.id, L = LIB[t.fs], v = [...L.w].map((c, i) => { const h = Math.max(2, (parseInt(c, 36) || 0) / 35 * 42); return `<rect x="${i * 4}" y="${22 - h / 2}" width="2.6" height="${h}"/>`; }).join('');
+  return `<div class="lib${t.pinned ? ' has' : ''}" data-t="${esc(t.id)}"><button type="button" class="b play" data-do="play" aria-label="${p ? 'Остановить' : 'Прослушать'}">${p ? STOP : PLAY}</button>${wave(t, v)}<div>${L.l && !L.u ? `<b>${esc(L.t)}</b>` : `<a href="${L.u || `https://freesound.org/s/${+t.fs}/`}" target="_blank" rel="noopener">${esc(L.t)}</a>`}<small>${L.l ? `${esc(L.n)}. ${esc(L.a[0].toUpperCase() + L.a.slice(1))}, ${Math.floor(L.d / 60)}:${String(L.d % 60).padStart(2, '0')}. ${esc(L.l)}<b class="time"></b>` : `${esc(L.a)}, ${String(L.d).replace('.', ',')} с`}</small>${edited(t)}</div>${L.l ? '' : `<button type="button" class="b play" data-do="edit" aria-label="Изменить звук" title="Изменить звук" aria-expanded="${edit?.id === t.id}">${TUNE}</button>`}<button type="button" class="b${t.pinned ? ' pin' : ''}" data-do="pin" aria-pressed="${!!t.pinned}">${t.pinned ? 'Закреплён' : 'Закрепить'}</button>${L.l ? `<button type="button" class="b play" data-do="hide" aria-label="Удалить трек" title="Удалить трек">${BIN}</button>` : ''}</div>${edit?.id === t.id ? editor(t) : ''}`;
+}
+function take(t) {
+  const p = playing?.id === t.id, d = new Date(t.at), ed = knobs(t.ed), raw = (ed.end ?? t.end) - (ed.start ?? t.start), sec = num(raw / ed.speed), cut = (t.full || 0) - raw;
+  return `<div class="take" data-t="${esc(t.id)}"><button type="button" class="b play" data-do="play" aria-label="${p ? 'Остановить' : 'Прослушать'}">${p ? STOP : PLAY}</button>${BY[t.sound].music ? wave(t, Array.from({ length: 48 }, (_, i) => `<rect x="${i * 4}" y="17" width="2.6" height="10"/>`).join('')) : ''}<div>${esc(t.text)}<small>${sec} с, ${d.toLocaleDateString('ru', { day: 'numeric', month: 'long' })} в ${d.toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' })}${cut >= .1 ? `. Обрезано по краям ${num(cut)} с` : ''}${t.by ? `. Голос: ${esc(t.by)}` : ''}</small>${edited(t)}</div>`
+    + (t.unsaved && db ? '<button type="button" class="b main" data-do="retry">Сохранить ещё раз</button>' : '')
+    + (BY[t.sound].music ? '' : `<button type="button" class="b" data-do="edit" aria-expanded="${edit?.id === t.id}">Изменить</button>`) + `<button type="button" class="b${t.pinned ? ' pin' : ''}" data-do="pin" aria-pressed="${!!t.pinned}">${t.pinned ? 'Закреплён' : 'Закрепить'}</button><button type="button" class="b" data-do="del">${ask === t.id ? 'Точно удалить?' : 'Удалить'}</button></div>${edit?.id === t.id ? editor(t) : ''}`;
+}
+// --- залить в игру ---
+// deploy/last пишет Claude после заливки: at, keys — отпечатки того, что сейчас в игре. deploy/ask — когда нажали кнопку.
+const SHIP = { server: 'Claude Code Remote', task: '' }, WAIT = 30 * 60e3;
+let ship = {}, owner = false, sending = false;
+const changes = () => { const a = new Set(ALL.flatMap(s => pinned(s.id)).map(stamp)), b = new Set(ship.last?.keys || []), q = new Set(); for (const [x, y] of [[a, b], [b, a]]) for (const k of x) if (!y.has(k)) q.add(k.split('|').slice(0, 2).join('|')); return q.size; };
+const waiting = () => sending || ship.ask && ship.ask.at > (ship.last?.at || 0) && Date.now() - ship.ask.at < WAIT;
+function drawShip() {
+  const e = $('#ship'), b = $('#go'), w = waiting(); e.hidden = !db || !ready || !ship.loaded; if (e.hidden) return; const n = changes(), d = ship.last && new Date(ship.last.at), when = d ? `${d.toLocaleDateString('ru', { day: 'numeric', month: 'long' })} в ${d.toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' })}` : '';
+  $('#ship p').innerHTML = w ? 'Заливаю в игру, это займёт несколько минут. Страницу можно закрыть.' : (n ? `Ещё не в игре: ${n}. ` : 'В игре всё, что закреплено. ') + (when ? `Последняя заливка ${when}. ` : '') + (owner ? '' : 'Залить может только хозяин сайта, записи сохраняются сами. ') + '<a href="https://sankovskij.github.io/dve-dyuny/" target="_blank" rel="noopener">Открыть игру</a>';
+  b.hidden = !owner; b.disabled = !!w || !n; b.textContent = w ? 'Заливаю…' : 'Залить в игру';
+}
+async function sendShip() {
+  if (waiting() || rec) return; sending = true; drawShip(); const n = changes();
+  try {
+    const mcp = await window.claude.use('mcp'); if (!mcp) throw { code: 'none' };
+    await mcp.callTool(SHIP.server, 'fire_trigger', { trigger_id: SHIP.task, text: `Кнопка на сайте озвучки, изменений: ${n}` });
+    ship.ask = { at: Date.now() }; await db.doc('deploy/ask').set(ship.ask).catch(() => {}); toast('Готово, заливаю. Когда закончу, напишу в проекте.');
+  } catch (e) { console.error('ship', e); toast(e?.code === 'cancelled' || e?.code === 'not_granted' ? 'Без разрешения залить не получится. Нажмите ещё раз и разрешите.' : 'Кнопка не сработала. Напишите Claude в проекте «залей звуки», он сделает то же самое.', 12000); }
+  sending = false; drawShip();
+}
+function render() {
+  WEB ? drawSend() : drawShip();
+  if (rec || drag) return; // во время записи и пока тянут ползунок карточку не трогаем
+  const g = GROUPS.find(x => x.id === tab), hot = ALL.filter(s => s.hot), done = l => l.filter(full).length;
+  if (WEB) { const l = one ? one.list : ALL, n = l.filter(s => mine(s).length).length; $('#sumt').textContent = ready ? `Записано ${n} из ${l.length}` : 'Загружаю записи…'; $('#sumb').style.width = n / l.length * 100 + '%'; }
+  else { $('#sumt').textContent = ready ? `Важных готово: ${done(hot)} из ${hot.length}, всего ${done(ALL)} из ${ALL.length}` : 'Загружаю записи…'; $('#sumb').style.width = done(hot) / hot.length * 100 + '%'; }
+  $('#tabs').hidden = !!one; $('#lead').hidden = $('#face').hidden = !one; $('#play').hidden = !WEB || !!one; if (one) { $('#face').src = `img/${one.img}.webp`; $('#lead').textContent = (one.sec ? 'Вас позвали озвучить этого персонажа.' : 'Вас позвали озвучить игру «Мой район».') + ' Нажмите красную кнопку, скажите фразу, послушайте. Закрепите лучшее, а в конце нажмите «Отправить записи».'; }
+  $('h1').textContent = one ? one.name : 'Озвучка района'; $('#link').hidden = !!one || tab === 'muz';
+  const a = document.activeElement, key = /^(e|seek)-/.test(a?.id) ? ['id', a.id] : ['own', 'note'].includes(a?.id) ? [a.id, a.selectionStart, a.selectionEnd] : a?.dataset?.do ? [a.dataset.do, a.dataset.i, a.closest('[data-t]')?.dataset.t, a.closest('[data-s]')?.dataset.s] : a?.dataset?.g ? ['g', a.dataset.g] : a?.dataset?.unit ? ['unit', a.dataset.unit] : a?.dataset?.link ? ['link', a.dataset.link] : null;
+  $('#tabs div').innerHTML = GROUPS.map(x => `<button type="button" role="tab" data-g="${x.id}" aria-selected="${x.id === tab}"><img src="img/${x.img}.webp" alt="" width="56" height="56"><b>${x.name}</b><span>${done(x.list)} из ${x.list.length}</span></button>`).join('');
+  $('#tip p').textContent = g.tip;
+  $('#all').textContent = playing?.all ? 'Остановить' : 'Прослушать закреплённые'; $('#all').disabled = !here().some(s => pinned(s.id).length);
+  // Где есть разделы (персонажи, виды шумов), порядок как в списке; иначе сначала важные
+  const voice = l => { const n = heard(l).length; return n && !l[0].lib ? `<button type="button" class="b" data-unit="${esc(l[0].sec)}">${playing?.seq === 'u:' + l[0].sec ? 'Остановить' : `Переслушать: ${n}`}</button>` : ''; };
+  const all = here(), h = all.filter(s => s.hot), rest = all.filter(s => !s.hot);
+  const secs = [...new Set(all.map(s => s.sec))].map(k => [k, all.filter(s => s.sec === k)]);
+  const unit = l => UNITS.find(u => u.sec === l[0].sec && u.g.id === tab);
+  const part = (title, l) => l.length ? `<div class="sec"><h2>${esc(title)}</h2>${l[0].sec ? `<div class="acts">${unit(l) && !one ? `<button type="button" class="b" data-link="${unit(l).key}" aria-label="Ссылка на озвучку: ${esc(title)}">Ссылка</button>` : ''}${voice(l)}</div>` : ''}</div>${l.map(card).join('')}` : '';
+  $('#list').innerHTML = g.list[0].sec ? secs.map(([k, l]) => part(k, l)).join('') : part('Важные', h) + part('Остальные', rest);
+  if (key) { // возвращаем фокус туда, где он был
+    const e = key[0] === 'id' ? document.getElementById(key[1]) : key[0] === 'own' || key[0] === 'note' ? $('#' + key[0]) : key[0] === 'g' ? $(`[data-g="${key[1]}"]`) : key[0] === 'link' ? $(`[data-link="${key[1]}"]`) : key[0] === 'unit' ? [...document.querySelectorAll('[data-unit]')].find(b => b.dataset.unit === key[1]) : [...document.querySelectorAll(`[data-do="${key[0]}"]`)].find(b => b.dataset.i === key[1] && b.closest('[data-t]')?.dataset.t === key[2] && b.closest('[data-s]')?.dataset.s === key[3]);
+    e?.focus({ preventScroll: true }); if (key[0] === 'own' || key[0] === 'note') e?.setSelectionRange(key[1], key[2]);
+  }
+}
+function show(id, scroll) { if (open !== id) { edit = null; halt(); } open = id; ask = null; mem.set('open', id); if (id) { tab = GROUPS.find(g => g.list.some(s => s.id === id)).id; mem.set('tab', tab); } render(); if (scroll) document.querySelector(`[data-s="${id}"]`)?.scrollIntoView({ block: 'center' }); }
+
+// --- звук ---
+const toB64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 8192) s += String.fromCharCode(...u8.subarray(i, i + 8192)); return btoa(s); };
+const fromB64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+// Где в записи сам звук. Громкость считаем кусочками по 10 мс, порог зависит от фона (вентилятор, улица) и от громкости голоса.
+// Щелчок кнопки мыши в начале и в конце записи — не голос: короткие всплески по краям, оторванные от фразы, отбрасываем.
+function voice(buf, fx) {
+  const d = buf.getChannelData(0), w = Math.max(1, buf.sampleRate / 100 | 0), l = [];
+  for (let i = 0; i < d.length; i += w) { let e = 0, n = Math.min(w, d.length - i); for (let j = 0; j < n; j++) e += d[i + j] ** 2; l.push(Math.sqrt(e / n)); }
+  const loud = (a, b) => { let p = 0; for (let i = Math.max(0, a * w); i < Math.min(d.length, b * w); i++) p = Math.max(p, Math.abs(d[i])); return p; };
+  const top = Math.max(...l);
+  if (fx) { // у шумов хвост тихий и длинный, а сам звук может быть коротким щелчком: режем осторожно
+    const lim = Math.max(.004, top * .015), a = l.findIndex(v => v > lim), b = l.length - [...l].reverse().findIndex(v => v > lim);
+    return { peak: loud(0, l.length), start: a < 0 ? 0 : Math.max(0, a / 100 - .02), end: a < 0 ? buf.duration : Math.min(buf.duration, b / 100 + .5) };
+  }
+  let ref = 0; for (let i = 0; i + 5 <= l.length; i++) ref = Math.max(ref, Math.min(...l.slice(i, i + 5))); // громкость, которая держится хотя бы 50 мс
+  ref ||= top;
+  const floor = [...l].sort((a, b) => a - b)[l.length * .15 | 0], lim = Math.max(.002, ref * .04, Math.min(floor * 2.5, ref * .3)), seg = [];
+  l.forEach((v, i) => { if (v <= lim) return; const q = seg[seg.length - 1]; if (q && i - q[1] <= 5) q[1] = i + 1; else seg.push([i, i + 1]); });
+  const click = (q, gap) => q[1] - q[0] < 6 && gap > 12;
+  while (seg.length > 1 && click(seg[0], seg[1][0] - seg[0][1])) seg.shift();
+  while (seg.length > 1 && click(seg[seg.length - 1], seg[seg.length - 1][0] - seg[seg.length - 2][1])) seg.pop();
+  if (!seg.length) return { peak: loud(0, l.length), start: 0, end: buf.duration };
+  const a = seg[0][0], b = seg[seg.length - 1][1];
+  return { peak: loud(a, b), start: Math.max(0, a / 100 - .02), end: Math.min(buf.duration, b / 100 + .06) };
+}
+// Готовые звуки лежат в json, а не в mp3: хостинг дописывает в mp3 свои данные
+const packs = {};
+const fit = buf => { const v = voice(buf, 1); return { start: v.start, end: buf.duration, gain: Math.min(40, .7 / Math.max(.005, v.peak)) }; };
+async function bytes(t) {
+  if (cache.has(t.id)) return cache.get(t.id);
+  if (t.fs) { const n = LIB[t.fs].p, u = fromB64((await (packs[n] ??= fetch(`pack${n}.json`).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).catch(e => { delete packs[n]; throw e; })))[t.fs]); cache.set(t.id, u); return u; }
+  const l = await Promise.all(Array.from({ length: t.parts }, (_, i) => db.doc(`audio/${t.id}-${i}`).get()));
+  if (l.some(s => !s.exists)) throw new Error('нет куска');
+  const p = l.map(s => fromB64(s.data().b)), u = new Uint8Array(p.reduce((n, x) => n + x.length, 0)); let o = 0; for (const x of p) { u.set(x, o); o += x.length; }
+  cache.set(t.id, u); return u;
+}
+function halt() { const p = playing; playing = null; if (p) { p.stop?.(); } }
+// Музыку не обрезаем и не сводим в моно, только выравниваем громкость
+function even(buf) {
+  let p = .001; const l = Array.from({ length: buf.numberOfChannels }, (_, c) => buf.getChannelData(c)); for (const d of l) for (const v of d) p = Math.max(p, Math.abs(v));
+  const g = Math.min(10 ** ((-16 - loudness(l, buf.sampleRate, true)) / 20), .95 / p); for (const d of l) for (let i = 0; i < d.length; i++) d[i] *= g; return buf;
+}
+// Что сейчас слышно и в каком месте: 0–1 по длине волны на карточке
+function where(m) { const d = m.y.duration, q = m.off + audio().currentTime - m.t0, s = m.loop ? q % d : Math.min(q, d); return { s, d, f: (m.a + s / d * (m.b - m.a)) / m.D }; }
+const mmss = s => `${s / 60 | 0}:${String(s % 60 | 0).padStart(2, '0')}`;
+let ticking = 0;
+function tick() {
+  const m = playing; ticking = 0;
+  for (const e of document.querySelectorAll('.w')) {
+    const on = m?.y && e.closest('[data-t]').dataset.t === m.id, i = e.querySelector('input'), held = drag && document.activeElement === i; if (!on && !held && !e.classList.contains('on')) continue;
+    const p = held ? i.value / 1000 : on ? where(m).f : 0, l = e.querySelectorAll('rect'), time = e.parentNode.querySelector('.time');
+    e.classList.toggle('on', !!on || held); e.style.setProperty('--p', p); if (!held) i.value = Math.round(p * 1000);
+    l.forEach((q, k) => q.classList.toggle('past', (on || held) && k / l.length < p)); if (time) time.textContent = on ? ` ${mmss(where(m).s)} из ${mmss(m.y.duration)}` : '';
+  }
+  if (m?.y || drag) ticking = requestAnimationFrame(tick);
+}
+const go = () => { ticking ||= requestAnimationFrame(tick); };
+document.addEventListener('pointerdown', e => { if (e.target.classList?.contains('seek')) { drag = true; go(); } });
+document.addEventListener('input', e => { if (e.target.classList?.contains('seek')) go(); });
+document.addEventListener('change', e => { // отпустили — играем с этого места
+  if (!e.target.classList?.contains('seek')) return; drag = false;
+  const f = e.target.value / 1000, id = e.target.closest('[data-t]').dataset.t, s = BY[e.target.closest('[data-s]').dataset.s], t = find(s, id); if (rec || !t) return;
+  if (playing?.id === id && playing.y) playing.seek(f); else sound(t, false, null, f);
+});
+async function sound(t, all, seq, from) { // проиграть один дубль; вернёт true, если доиграл до конца
+  halt(); const me = playing = { id: t.id, all, seq }; render();
+  try {
+    const c = audio(), buf = await c.decodeAudioData((await bytes(t)).slice().buffer); if (playing !== me) return false;
+    if (t.fs) t = { ...t, ...fit(buf) };
+    const mus = BY[t.sound].music, y = mus ? even(buf) : await shape(buf, t); if (playing !== me) return false; // громкость у всех одинаковая
+    const D = mus ? 0 : buf.duration, e = knobs(t.ed); Object.assign(me, { y, loop: !!(mus || e.loop) && !all && !seq, a: mus ? 0 : e.start ?? t.start, b: mus ? 1 : e.end ?? t.end, D: D || 1 });
+    await new Promise(r => {
+      let n; me.stop = () => { if (n) n.onended = null; try { n?.stop(); } catch {} r(); };
+      me.seek = f => { if (n) { n.onended = null; try { n.stop(); } catch {} } n = c.createBufferSource(); n.buffer = y; n.loop = me.loop; n.connect(c.destination); n.onended = r; me.off = Math.max(0, Math.min(.999, (f * me.D - me.a) / (me.b - me.a))) * y.duration; me.t0 = c.currentTime; n.start(0, me.off); };
+      me.seek(from ?? 0); go();
+    });
+  } catch (e) { if (playing === me) toast('Не получилось проиграть эту запись'); }
+  if (playing !== me) return false;
+  playing = null; render(); return true;
+}
+async function playAll() {
+  if (playing?.all) { halt(); render(); return; }
+  for (const t of here().flatMap(s => pinned(s.id))) if (!await sound(t, true)) return;
+}
+// Что переслушать у персонажа: закреплённые, а где их нет, все дубли
+const heard = l => l.flatMap(s => { const p = pinned(s.id); return (p.length ? p : takes(s.id)).sort((a, b) => a.at - b.at); });
+async function playUnit(sec) {
+  const k = 'u:' + sec; if (playing?.seq === k) { halt(); render(); return; }
+  for (const t of heard(GROUPS.find(g => g.id === tab).list.filter(s => s.sec === sec))) if (!await sound(t, false, k)) return;
+}
+async function playSeq(s) {
+  if (playing?.seq === s.id) { halt(); render(); return; }
+  for (const t of libs(s)) if (!await sound(t, false, s.id)) return;
+}
+async function add(id, text, u8, mime, src) {
+  if (BY[id].lib && !BY[id].music) text = src === 'file' ? 'Свой файл' : 'Своя запись';
+  const buf = await audio().decodeAudioData(u8.slice().buffer), v = voice(buf, !!BY[id].lib);
+  if (v.peak < .01) return toast('Ничего не слышно. Проверьте, тот ли микрофон выбран.');
+  if (src === 'file' && buf.duration > filesec(BY[id])) return toast(`Файл длиннее ${filesec(BY[id])} секунд. Обрежьте его и загрузите снова.`);
+  const t = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), sound: id, text: text.slice(0, 200), pinned: false, start: v.start, end: v.end, full: buf.duration, gain: Math.min(8, .9 / v.peak), mime, parts: Math.ceil(u8.length / CHUNK), size: u8.length, src, at: Date.now() };
+  cache.set(t.id, u8); local.push({ ...t, unsaved: true }); render(); await save(t.id);
+}
+async function save(id) {
+  if (!db) return;
+  const l = local.find(t => t.id === id); if (!l || l.busy) return; l.busy = true;
+  const { unsaved, busy, ...t } = l, u = cache.get(id);
+  try {
+    for (let i = 0; i < t.parts; i++) await db.doc(`audio/${id}-${i}`).set({ b: toB64(u.subarray(i * CHUNK, (i + 1) * CHUNK)) });
+    const pin = !!l.pinned; await db.doc('takes/' + id).set({ ...t, pinned: pin }); l.unsaved = false;
+    if (!!l.pinned !== pin) await db.doc('takes/' + id).update({ pinned: !!l.pinned }); // закрепили, пока сохранялось
+  } catch (e) { toast(e?.code === 'quota_exceeded' ? 'Место на странице кончилось. Удалите лишние дубли.' : 'Не сохранилось. Нажмите «Сохранить ещё раз» у этого дубля.', 8000); }
+  l.busy = false; render();
+}
+// --- диктофон ---
+async function record(s) {
+  if (rec) return rec.stop?.();
+  halt(); const text = phrase(s);
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return noMic();
+  audio(); rec = { id: s.id }; let st;
+  try { st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, autoGainControl: false, noiseSuppression: !s.lib, channelCount: 1 } }); }
+  catch (e) { rec = null; render(); return e?.name === 'NotFoundError' ? toast('Микрофон не найден. Подключите его и попробуйте ещё раз.') : noMic(); }
+  const me = rec;
+  const el = document.querySelector(`[data-s="${s.id}"]`); if (el) { const x = document.createElement('div'); x.innerHTML = card(s); el.replaceWith(x.firstChild); }
+  const type = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].find(m => MediaRecorder.isTypeSupported(m)), parts = [];
+  const end = () => { st.getTracks().forEach(t => t.stop()); cancelAnimationFrame(me.raf); clearTimeout(me.tm); src.disconnect(); };
+  const c = audio(), src = c.createMediaStreamSource(st), an = c.createAnalyser(); an.fftSize = 1024; src.connect(an);
+  let m; try { m = new MediaRecorder(st, { ...(type && { mimeType: type }), audioBitsPerSecond: 128000 }); } catch { end(); rec = null; render(); return noMic(); }
+  m.ondataavailable = e => e.data.size && parts.push(e.data);
+  m.onstop = async () => {
+    end(); rec = null; render();
+    try { const b = new Blob(parts, { type: m.mimeType }); await add(s.id, text, new Uint8Array(await b.arrayBuffer()), m.mimeType || type || 'audio/webm', 'rec'); } catch { toast('Запись не получилась. Попробуйте ещё раз.'); }
+  };
+  me.stop = () => m.state !== 'inactive' && m.stop(); me.tm = setTimeout(me.stop, maxsec(s) * 1000);
+  const d = new Float32Array(an.fftSize), cv = $('#wave'), k = cv.getContext('2d'), t0 = performance.now(), dpr = devicePixelRatio || 1, lv = []; cv.width = cv.clientWidth * dpr; cv.height = cv.clientHeight * dpr;
+  $('.on .mic')?.focus({ preventScroll: true });
+  const draw = () => {
+    an.getFloatTimeDomainData(d); lv.push(Math.min(1, Math.max(...d.map(Math.abs)) * 1.6)); const w = 5 * dpr, n = cv.width / w | 0; if (lv.length > n) lv.shift();
+    k.clearRect(0, 0, cv.width, cv.height); k.fillStyle = '#ff5a4a'; lv.forEach((v, i) => { const h = Math.max(2 * dpr, v * cv.height); k.fillRect(i * w, (cv.height - h) / 2, w * .6, h); });
+    $('#hint').textContent = `Идёт запись: ${((performance.now() - t0) / 1000).toFixed(1).replace('.', ',')} с. Нажмите ещё раз, чтобы закончить.`; me.raf = requestAnimationFrame(draw);
+  };
+  m.start(); draw();
+}
+function noMic() { warn(WEB ? 'Микрофон недоступен. Разрешите его этой странице и нажмите запись ещё раз. Если вы открыли ссылку внутри мессенджера, откройте её в Safari или Chrome. Или запишите фразу в «Диктофоне» и нажмите «Загрузить готовый файл».' : 'Микрофон недоступен. Если вы только что его разрешили, нажмите запись ещё раз. В приложении Claude он может не работать: откройте эту страницу на claude.ai в браузере. Или запишите фразу в «Диктофоне» и нажмите «Загрузить готовый файл».'); $('#warn').scrollIntoView({ block: 'center' }); }
+
+async function pinLib(t, v, b) {
+  b.disabled = true;
+  try {
+    if (v) {
+      const buf = await audio().decodeAudioData((await bytes(t)).slice().buffer), doc = { ...t, ...fit(buf), pinned: true, mime: 'audio/mpeg', author: LIB[t.fs].a, at: Date.now() };
+      if (db) await db.doc('takes/' + t.id).set(doc); saved = [...saved.filter(x => x.id !== t.id), doc];
+    } else if (t.ed) { if (db) await db.doc('takes/' + t.id).update({ pinned: false }); saved = saved.map(x => x.id === t.id ? { ...x, pinned: false } : x); } // настройки редактора не теряем
+    else { if (db) await db.doc('takes/' + t.id).delete(); saved = saved.filter(x => x.id !== t.id); }
+  } catch { toast(v ? 'Не получилось закрепить. Попробуйте ещё раз.' : 'Не получилось открепить. Попробуйте ещё раз.'); }
+}
+// --- редактор: меняем только настройки t.ed, запись остаётся как есть ---
+async function startEdit(t) {
+  if (edit?.id === t.id) { edit = null; halt(); return render(); }
+  halt();
+  try {
+    const buf = await audio().decodeAudioData((await bytes(t)).slice().buffer), d = buf.getChannelData(0), l = Array(120).fill(0); let top = .001;
+    for (let i = 0; i < d.length; i++) { const v = Math.abs(d[i]), j = i * 120 / d.length | 0; if (v > l[j]) l[j] = v; if (v > top) top = v; }
+    edit = { id: t.id, ed: knobs(t.ed), buf, peaks: l.map(v => v / top), base: t.fs ? fit(buf) : { start: t.start, end: t.end } }; render();
+  } catch { toast('Не получилось открыть эту запись'); }
+}
+const same = e => Object.keys(ED0).every(k => e[k] === ED0[k]);
+const preview = t => sound({ ...t, ...edit.base, ed: { ...edit.ed } });
+async function keepEdit(t, b) {
+  if (t.busy) return toast('Дубль ещё сохраняется, секунду.');
+  const ed = same(edit.ed) ? null : { ...edit.ed }, l = local.find(x => x.id === t.id); b.disabled = true;
+  try {
+    if (t.fs && !takes(t.sound).some(x => x.id === t.id)) { if (ed) { const doc = { ...t, ...edit.base, ed, mime: 'audio/mpeg', author: LIB[t.fs].a, at: Date.now() }; if (db) await db.doc('takes/' + t.id).set(doc); saved = [...saved.filter(x => x.id !== t.id), doc]; } }
+    else { if (db && !t.unsaved) await db.doc('takes/' + t.id).update({ ed }); saved = saved.map(x => x.id === t.id ? { ...x, ed } : x); if (l) l.ed = ed; }
+    edit = null; halt();
+  } catch { toast('Изменения не сохранились. Попробуйте ещё раз.'); }
+  render();
+}
+async function copyEdit(t) { // новый дубль из той же записи: так из одной фразы выходит несколько разных
+  const u = await bytes(t), { fs, busy, unsaved, ...o } = t, id = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  const n = { ...o, ...edit.base, id, ed: same(edit.ed) ? null : { ...edit.ed }, pinned: false, parts: Math.ceil(u.length / CHUNK), size: u.length, mime: o.mime || 'audio/mpeg', at: Date.now(), ...(fs && { of: fs, author: LIB[fs].a, full: edit.buf.duration }) };
+  cache.set(id, u); local.push({ ...n, unsaved: true }); edit = null; halt(); render(); toast('Копия добавлена в дубли'); await save(id);
+}
+const editing = () => { for (const s of [BY[open]]) return s && edit && find(s, edit.id); };
+document.addEventListener('input', e => {
+  const k = e.target.dataset?.e; if (!k || !edit) return; const t = editing(); let v = +e.target.value;
+  if (k === 'start' || k === 'end') {
+    const a = edit.ed.start ?? edit.base.start, b = edit.ed.end ?? edit.base.end, D = edit.buf.duration;
+    v = k === 'start' ? Math.min(v, b - .05) : Math.max(v, a + .05); e.target.value = v; $(k === 'start' ? '#cutl' : '#cutr').style.width = (k === 'start' ? v / D : 1 - v / D) * 100 + '%';
+  } else $('#o-' + k).textContent = says(k, v);
+  edit.ed[k] = v;
+});
+document.addEventListener('change', e => { if (e.target.dataset?.e && edit) { drag = false; const t = editing(); if (t) preview(t); } }); // отпустили ползунок — сразу слышно
+document.addEventListener('pointerdown', e => { if (e.target.dataset?.e) drag = true; });
+for (const n of ['pointerup', 'pointercancel']) document.addEventListener(n, () => { if (drag) setTimeout(() => { if (drag) { drag = false; render(); } }, 60); });
+
+// Замечания к шумам: notes/<id звука>, поля none и text. Пишем по одному разу за паузу.
+const noteT = {}, noteBusy = {};
+function setNote(s, d) { notes[s.id] = { none: false, text: '', ...notes[s.id], ...d }; clearTimeout(noteT[s.id]); noteT[s.id] = setTimeout(() => putNote(s.id), 500); }
+async function putNote(id) {
+  delete noteT[id]; if (!db) return; if (noteBusy[id]) { noteT[id] = setTimeout(() => putNote(id), 300); return; }
+  noteBusy[id] = 1; try { await db.doc('notes/' + id).set({ ...notes[id] }); } catch { toast('Замечание не сохранилось. Измените его ещё раз.'); } noteBusy[id] = 0;
+}
+
+// --- ссылка на персонажа ---
+async function giveLink(key) {
+  const u = PLACES.find(x => x.key === key), url = PAGE + '#' + key; let ok = false;
+  try { await navigator.clipboard.writeText(url); ok = true; } catch { const a = document.createElement('textarea'); a.value = url; a.style.cssText = 'position:fixed;opacity:0'; document.body.append(a); a.select(); try { ok = document.execCommand('copy'); } catch {} a.remove(); }
+  if (ok) toast(`Ссылка скопирована: ${u.name}`); else { const t = $('#toast'); toast('', 30000); t.innerHTML = `Скопируйте ссылку: <a href="${url}" target="_blank" rel="noopener">${url}</a>`; }
+}
+
+// --- записи гостя: у страницы на GitHub нет сервера, поэтому они лежат в браузере гостя и уходят хозяину одним файлом ---
+const KIND = 'moy-rayon-ozvuchka';
+const mine = s => { const l = takes(s.id).filter(t => !t.fs && t.parts), p = l.filter(t => t.pinned); return p.length ? p : l; };
+function drawSend() {
+  const l = (one ? one.list : ALL).flatMap(mine); $('#send').hidden = !l.length; if (l.length) $('#send p').textContent = `Готово к отправке: ${l.length}. Сами записи никуда не уходят: нажмите кнопку и пришлите файл тому, кто дал ссылку.`;
+}
+async function sendAll() {
+  const b = $('#sendgo'), by = $('#by').value.trim().slice(0, 40), l = (one ? one.list : ALL).flatMap(mine); if (b.disabled || !l.length) return; b.disabled = true;
+  try {
+    const out = []; for (const t of l) { const { unsaved, busy, ...o } = t; out.push({ ...o, b: toB64(await bytes(t)) }); }
+    const f = new File([JSON.stringify({ kind: KIND, v: 1, by, at: Date.now(), takes: out })], `ozvuchka-${one ? one.key : 'rayon'}-${new Date().toISOString().slice(0, 10)}.txt`, { type: 'text/plain' }); // .txt пропускают все мессенджеры
+    let done = false;
+    if (matchMedia('(pointer:coarse)').matches && navigator.canShare?.({ files: [f] })) try { await navigator.share({ files: [f] }); done = true; } catch (e) { done = e?.name === 'AbortError'; }
+    if (!done) { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); toast(`Файл «${f.name}» скачан. Пришлите его тому, кто дал вам ссылку.`, 12000); }
+  } catch { toast('Не получилось собрать файл. Попробуйте ещё раз.'); }
+  b.disabled = false;
+}
+// Файл пришёл от другого человека: берём только знакомые поля и проверяем каждое. Закрепляет хозяин, сам файл в игру ничего не добавит
+function clean(x, by) {
+  const n = (v, a, b, d) => Number.isFinite(v) ? Math.min(b, Math.max(a, v)) : d;
+  if (!x || typeof x.sound !== 'string' || !Object.hasOwn(BY, x.sound) || !/^[a-z0-9]{8,24}$/.test(x.id) || typeof x.b !== 'string' || x.b.length > 7e6 || !/^[A-Za-z0-9+/]+={0,2}$/.test(x.b)) return null;
+  let ed = null; if (x.ed && typeof x.ed === 'object') { ed = { ...ED0 }; for (const k in SLIDERS) ed[k] = n(x.ed[k], SLIDERS[k][1], SLIDERS[k][2], ED0[k]); ed.loop = x.ed.loop ? 1 : 0; for (const k of ['start', 'end']) if (Number.isFinite(x.ed[k])) ed[k] = n(x.ed[k], 0, 600); }
+  return { id: x.id, sound: x.sound, text: String(x.text || '').slice(0, 200), pinned: false, start: n(x.start, 0, 600, 0), end: n(x.end, 0, 600, 600), full: n(x.full, 0, 600, 0), gain: n(x.gain, 0, 40, 1), mime: /^audio\/[\w.+-]+(;codecs=[\w.]+)?$/.test(x.mime) ? x.mime : 'audio/webm', src: 'guest', at: n(x.at, 0, Date.now(), Date.now()), by, ed };
+}
+async function receive(files) {
+  const got = []; let bad = 0, old = 0;
+  for (const f of files) {
+    let j; try { if (f.size > 90e6) throw 0; j = JSON.parse(await f.text()); if (j.kind !== KIND || !Array.isArray(j.takes)) throw 0; } catch { bad++; continue; }
+    const by = String(j.by || '').trim().slice(0, 40) || 'гость';
+    for (const x of j.takes.slice(0, 500)) {
+      const t = clean(x, by); if (!t) { bad++; continue; } if (takes(t.sound).some(o => o.id === t.id)) { old++; continue; }
+      const u = fromB64(x.b); try { const b = await audio().decodeAudioData(u.slice().buffer); t.end = Math.min(t.end, b.duration); t.start = Math.min(t.start, t.end); } catch { bad++; continue; }
+      t.parts = Math.ceil(u.length / CHUNK); t.size = u.length; cache.set(t.id, u); local.push({ ...t, unsaved: true }); got.push(t); await save(t.id);
+    }
+  }
+  if (got.length) { const who = [...new Set(got.map(t => BY[t.sound].sec || BY[t.sound].name))]; show(got[0].sound, 1); toast(`Принято записей: ${got.length}. ${who.slice(0, 3).join('; ')}. Послушайте и закрепите лучшие.${bad ? ` Не открылось: ${bad}.` : ''}`, 12000); }
+  else toast(old ? 'Эти записи уже есть на странице.' : 'Это не файл с записями, или он повреждён.', 8000);
+}
+$('#pack').addEventListener('change', e => { const l = [...e.target.files]; e.target.value = ''; receive(l); });
+$('#by').value = mem.get('by', ''); $('#by').addEventListener('input', e => mem.set('by', e.target.value));
+
+// --- что звучит в игре сейчас (только на странице рядом с игрой) ---
+const gamePacks = {};
+async function playNow(s, i) {
+  const id = `game:${s.id}:${i}`; if (playing?.id === id) { halt(); return render(); }
+  halt(); const me = playing = { id }; render();
+  try {
+    const c = audio(), v = GAME.list[s.id][i]; let buf;
+    for (const [ext, o, n] of [['opus', v[1], v[2]], ['mp3', v[3], v[4]]]) { // Safari постарше не знает opus
+      const k = `${GAME.packs[v[0]]}.${ext}`, a = await (gamePacks[k] ??= fetch('../sound/' + k).then(r => { if (!r.ok) throw r.status; return r.arrayBuffer(); }).catch(e => { delete gamePacks[k]; throw e; }));
+      try { buf = await c.decodeAudioData(a.slice(o, o + n)); break; } catch {}
+    }
+    if (playing !== me) return; const q = c.createBufferSource(); q.buffer = buf; q.connect(c.destination);
+    await new Promise(r => { q.onended = r; me.stop = () => { q.onended = null; try { q.stop(); } catch {} r(); }; q.start(); });
+  } catch { if (playing === me) toast('Не получилось проиграть этот звук'); }
+  if (playing === me) { playing = null; render(); }
+}
+
+// --- нажатия ---
+document.addEventListener('click', async e => {
+  const g = e.target.closest('[data-g]'); if (g) { if (rec) return; tab = g.dataset.g; mem.set('tab', tab); show(null); return; }
+  const ln = e.target.closest('[data-link]'); if (ln || e.target.closest('#link')) return giveLink(ln ? ln.dataset.link : tab);
+  if (e.target.closest('#recv')) return rec ? 0 : $('#pack').click();
+  if (e.target.closest('#sendgo')) return rec ? 0 : sendAll();
+  if (e.target.closest('#go')) return sendShip();
+  if (e.target.closest('#all')) return rec ? 0 : playAll();
+  const u = e.target.closest('[data-unit]'); if (u) return rec ? 0 : playUnit(u.dataset.unit);
+  const b = e.target.closest('[data-do]'); if (!b) return;
+  const s = BY[b.closest('[data-s]').dataset.s], id = b.closest('[data-t]')?.dataset.t, t = id && find(s, id), k = b.dataset.do;
+  if (k === 'rec') return record(s);
+  if (rec) return; // пока пишем, остальное ждёт
+  if (k !== 'del' && ask) ask = null;
+  if (k === 'open') show(open === s.id ? null : s.id);
+  else if (k === 'say') { pick[s.id] = +b.dataset.i; delete own[s.id]; mem.set('own', own); render(); }
+  else if (k === 'file') { $('#file').dataset.s = s.id; $('#file').multiple = !!s.music; $('#file').click(); }
+  else if (k === 'next') { const g = here(), i = g.indexOf(s), q = [...g.slice(i + 1), ...g, ...(one ? [] : ALL)].find(x => x !== s && takes(x.id).length < x.need); if (q) show(q.id, 1); else toast(WEB ? 'Всё записано! Теперь нажмите «Отправить записи» наверху.' : 'Всё записано!'); } // подряд, чтобы не прыгать между голосами
+  else if (k === 'seq') playSeq(s);
+  else if (k === 'now') playNow(s, +b.dataset.i);
+  else if (k === 'none') { setNote(s, { none: !notes[s.id]?.none }); render(); }
+  else if (k === 'back') { setNote(BY['muz.play'], { hidden: [] }); render(); }
+  else if (!t) return;
+  else if (k === 'hide') { if (playing?.id === t.id) halt(); if (t.pinned) { await pinLib(t, false, b); if (find(s, t.id)?.pinned) return render(); } setNote(BY['muz.play'], { hidden: [...new Set([...gone(), t.fs])] }); render(); toast('Трек удалён. Вернуть можно кнопкой под списком.'); }
+  else if (t.busy && k === 'del') toast('Дубль ещё сохраняется, секунду.');
+  else if (k === 'edit') startEdit(t);
+  else if (k === 'try') { if (playing?.id === t.id) { halt(); render(); } else preview(t); }
+  else if (k === 'loop') { edit.ed.loop = edit.ed.loop ? 0 : 1; preview(t); }
+  else if (k === 'reset') { edit.ed = { ...ED0 }; preview(t); }
+  else if (k === 'keep') keepEdit(t, b);
+  else if (k === 'copy') { b.disabled = true; copyEdit(t).catch(() => { toast('Не получилось сделать копию'); render(); }); }
+  else if (k === 'play') { if (playing?.id === t.id) { halt(); render(); } else sound(t); }
+  else if (k === 'retry') save(t.id);
+  else if (k === 'pin') {
+    const l = local.find(x => x.id === t.id), v = !t.pinned;
+    if (v && pinned(s.id).length >= slots(s)) return toast(`Все ${SLOTS} мест заняты. Сначала открепите лишнюю запись.`);
+    if (v && notes[s.id]?.none) setNote(s, { none: false });
+    if (t.fs) { await pinLib(t, v, b); render(); return; }
+    if (l) l.pinned = v;
+    if (saved.some(x => x.id === t.id)) { b.disabled = true; try { await db.doc('takes/' + t.id).update({ pinned: v }); saved = saved.map(x => x.id === t.id ? { ...x, pinned: v } : x); } catch { toast('Не получилось закрепить. Попробуйте ещё раз.'); } }
+    if (v && !own[s.id]) { const has = pinned(s.id).map(x => x.text), i = s.say.findIndex(x => !has.includes(x)); if (i >= 0) pick[s.id] = i; } // сразу предлагаем следующую фразу
+    render();
+  } else if (k === 'del') {
+    if (ask !== t.id) { ask = t.id; render(); return; }
+    ask = null; if (playing?.id === t.id) halt(); if (edit?.id === t.id) edit = null;
+    try { if (db && !t.unsaved) { await db.doc('takes/' + t.id).delete(); for (let i = 0; i < t.parts; i++) await db.doc(`audio/${t.id}-${i}`).delete(); } local = local.filter(x => x.id !== t.id); saved = saved.filter(x => x.id !== t.id); cache.delete(t.id); }
+    catch { toast('Не получилось удалить. Попробуйте ещё раз.'); }
+    render();
+  }
+});
+document.addEventListener('input', e => { if (e.target.id === 'note') return setNote(BY[e.target.closest('[data-s]').dataset.s], { text: e.target.value }); if (e.target.id !== 'own') return; const s = BY[e.target.closest('[data-s]').dataset.s]; own[s.id] = e.target.value; if (!e.target.value) delete own[s.id]; mem.set('own', own); render(); });
+$('#file').addEventListener('change', async e => {
+  const l = [...e.target.files], s = BY[e.target.dataset.s], mb = s?.music ? 20 : 5; e.target.value = '';
+  for (const f of l) if (f.size > mb * 1e6) toast(`Файл «${f.name}» больше ${mb} МБ. Обрежьте его и загрузите снова.`);
+  else try { await add(s.id, s.music ? f.name.replace(/\.[^.]+$/, '') : phrase(s), new Uint8Array(await f.arrayBuffer()), f.type || 'audio', 'file'); } catch { toast('Браузер не смог открыть этот файл. Попробуйте m4a, mp3 или wav.'); }
+});
+
+// --- хранилище ---
+// На GitHub базы нет: те же doc и collection, что у claude.ai, но поверх IndexedDB браузера
+async function webDb() {
+  const d = await new Promise((ok, no) => { const q = indexedDB.open('ozvuchka', 1); q.onupgradeneeded = () => q.result.createObjectStore('d'); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); });
+  const run = (mode, f) => new Promise((ok, no) => { const t = d.transaction('d', mode), q = f(t.objectStore('d')); t.oncomplete = () => ok(q.result); t.onerror = t.onabort = () => no(t.error?.name === 'QuotaExceededError' ? { code: 'quota_exceeded' } : t.error); });
+  const subs = [], list = async c => { const r = IDBKeyRange.bound(c + '/', c + '/\uffff'), k = await run('readonly', s => s.getAllKeys(r)), v = await run('readonly', s => s.getAll(r)); return { docs: k.map((x, i) => ({ id: x.slice(c.length + 1), data: () => v[i] })), metadata: { fromCache: false } }; };
+  const tell = async p => { for (const [c, f] of subs) if (p.startsWith(c + '/')) f(await list(c)); };
+  const doc = p => ({ get: async () => { const v = await run('readonly', s => s.get(p)); return { exists: v !== undefined, data: () => v }; }, set: async v => { await run('readwrite', s => s.put(v, p)); await tell(p); }, update: async v => { const o = await run('readonly', s => s.get(p)); await run('readwrite', s => s.put({ ...o, ...v }, p)); await tell(p); }, delete: async () => { await run('readwrite', s => s.delete(p)); await tell(p); } });
+  navigator.storage?.persist?.().catch(() => {});
+  return { doc, collection: c => ({ onSnapshot: (f, bad) => { subs.push([c, f]); list(c).then(f, bad); } }) };
+}
+if (WEB) {
+  $('#foot').textContent = 'Записи лежат только в этом браузере, пока вы не нажмёте «Отправить записи» и сами не пришлёте файл. Готовые шумы взяты с freesound.org.';
+  addEventListener('hashchange', () => { if (rec) return; halt(); edit = null; aim(); render(); scrollTo(0, 0); });
+}
+render();
+(async () => {
+  try { db = WEB ? await webDb() : await window.claude?.use?.('db') || null; } catch { db = null; }
+  if (!db) { ready = true; warn(WEB ? 'Браузер не даёт хранить записи: они пропадут, когда вы закроете страницу. Отправьте их сразу.' : 'Хранилище недоступно: записи пропадут, когда вы закроете страницу. Откройте её на claude.ai под своим именем.'); render(); return; }
+  for (const t of local) if (t.unsaved) save(t.id);
+  for (const t of saved) db.doc('takes/' + t.id).set({ ...t }).catch(() => toast('Не всё сохранилось. Закрепите звук ещё раз.')); // закрепили раньше, чем открылась база
+  for (const k in notes) if (!noteT[k]) putNote(k);
+  db.collection('notes').onSnapshot(q => { for (const d of q.docs) if (BY[d.id] && !noteT[d.id] && !noteBusy[d.id]) notes[d.id] = { none: !!d.data().none, text: String(d.data().text || ''), ...(Array.isArray(d.data().hidden) && { hidden: d.data().hidden.map(String) }) }; render(); }, () => {});
+  db.collection('deploy').onSnapshot(q => { for (const d of q.docs) ship[d.id] = d.data(); ship.loaded = true; drawShip(); }, () => {});
+  if (!WEB) window.claude.use('user').then(u => u?.isOwner()).then(v => { owner = !!v; drawShip(); }).catch(() => {});
+  if (!WEB) setInterval(drawShip, 60000);
+  let late = '';
+  const slow = setTimeout(() => warn(late = 'Записи долго загружаются. Возможно, нет связи.'), 10000);
+  db.collection('takes').onSnapshot(q => {
+    saved = q.docs.map(d => ({ ...d.data(), id: d.id })).filter(t => BY[t.sound] && (!t.fs || LIB[t.fs])); local = local.filter(t => t.unsaved || t.busy || !saved.some(s => s.id === t.id));
+    if (!q.metadata.fromCache) { clearTimeout(slow); if (late) warn(late = ''); } ready = true; render();
+  }, () => { clearTimeout(slow); ready = true; warn('Связь с хранилищем пропала. Обновите страницу, чтобы записи сохранялись.'); render(); });
+})();
+}
+</script>
+</body>
+</html>
