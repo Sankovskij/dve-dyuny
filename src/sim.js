@@ -1231,6 +1231,6 @@ export class Sim {
       else if (u.kind === 'resource') e.push([u.id, t, u.o, u.x, u.y, u.amount, w.get(u.id) || 0]);
       else e.push([u.id, t, u.o, u.x, u.y, Math.floor(u.prog * 100), u.q.map(k => TI[k]), u.q.length ? Math.floor(u.tp / DEF[u.q[0]].time * 100) : 0, u.rally ? [+u.rally.x.toFixed(1), +u.rally.y.toFixed(1)] : 0, w.get(u.id) || 0, Math.ceil(u.hp), Math.ceil(u.lost)]);
     }
-    return { k: 's', t: this.tick, f: this.food, w: this.over, g: this.gaveUp, d: this.out, r: this.tram ? Math.round(this.tram.s * 100) : -1, i: this.iceState(), v: this.trains.map(t => t.s === null ? 0 : [Math.round(t.s * 100), t.dir * t.n]), e };
+    return { k: 's', t: this.tick, f: [...this.food], w: this.over, g: this.gaveUp, d: [...this.out], r: this.tram ? Math.round(this.tram.s * 100) : -1, i: this.iceState(), v: this.trains.map(t => t.s === null ? 0 : [Math.round(t.s * 100), t.dir * t.n]), e };
   }
 }

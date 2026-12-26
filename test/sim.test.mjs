@@ -6,8 +6,10 @@ import { BEACH, coast, seaAxes } from '../src/water.js';
 import { MODELS } from '../src/models.js';
 import { iceList, nearest, shoreK } from '../src/shore.js';
 import { lineOf, nearing, trainOf } from '../src/train.js';
+import { Feed, Mirror, diff, patch } from '../src/delta.js';
+import { View } from '../src/view.js';
 import { armsOf, routes, signal } from '../src/traffic.js';
-import { START_HP, builtHp, FROST, RANGER, WOOD_SURF, EDGE, ICE, ICE_SURF, AGGRO, BACK, MONU, ONLY, BIG, HOMES, LIVING, BONUS, DEF, KINDS, TRAFFIC, STEAL, ROB, STORM, QUEUE_MAX, solid, SIGHT, SIZES, SWAT, GUARD, MATES, PUB, DUMP, FACS, INCOME, TRAIN, sideOf, LOCAL, NONE, NPC, TALK, WORDS } from '../src/defs.js';
+import { TYPES, START_HP, builtHp, FROST, RANGER, WOOD_SURF, EDGE, ICE, ICE_SURF, AGGRO, BACK, MONU, ONLY, BIG, HOMES, LIVING, BONUS, DEF, KINDS, TRAFFIC, STEAL, ROB, STORM, QUEUE_MAX, solid, SIGHT, SIZES, SWAT, GUARD, MATES, PUB, DUMP, FACS, INCOME, TRAIN, sideOf, LOCAL, NONE, NPC, TALK, WORDS } from '../src/defs.js';
 
 class Sim extends Game { constructor(map, facs, fog) { super(map, facs, fog, 0); this.trains = []; this.cars.all = []; } } // без стартовых рабочих: их каждая проверка нанимает сама; без поездов и машин: они проверяются отдельно, в частях train и cars
 
@@ -819,4 +821,33 @@ if (part('cars')) {
   }
   // бобик едет по вызову сквозь поток и доезжает
   for (const [m, id] of maps.slice(0, 40).filter((_, i) => i % 4 === 0)) { const s = new Game({ ...m, posts: [], tram: null, rails: [] }, ['gop', 'goth', 'alco', 'gop'], false, 0); run(s, 25); const by = s.addUnit('gop_worker', 0, ...s.path.nearestFree(m.N / 2, m.N / 2)); by.stun = 1e9; const q = s.dispatch({ by }); q.bold = false; assert(live(s, by, 40, () => q.k !== 'ride'), 'бобик доехал, ' + id); }
+}
+if (part('net')) {
+  // сеть теряет каждый пятый пакет и путает порядок, а гость видит то же, что послал создатель
+  const s = new Game(genMap(11), ['gop', 'goth'], true), first = s.snapFor(1), feed = new Feed(first), mir = new Mirror(first), flat = q => JSON.stringify({ ...q, x: 0, e: [...q.e].sort((a, b) => a[0] - b[0]) });
+  let seed = 5, got = 0, big = 0, now = 0; const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32, sent = new Map(), fx = [], fxGot = [], air = [], view = new View(170, true);
+  assert.equal(feed.next(s.snapFor(1), []), null, 'пока первый снимок не подтверждён, разницу слать не от чего'); feed.ack(first.t); view.push(JSON.parse(JSON.stringify(first)), 0);
+  for (const o of [0, 1]) s.command(o, { c: 'train', t: mine(s, o, 'base')[0].id, u: `${s.facs[o]}_worker` });
+  let last = null, still = 0, worst = 0, hops = 0, shown = null;
+  for (let i = 0; i < 20 * 60; i++) {
+    if (i === 300) for (const o of [0, 1]) for (let k = 0; k < 5; k++) s.addUnit(`${s.facs[o]}_melee`, o, ...s.path.nearestFree(45 + k, 45 + o * 2));
+    if (i === 320) for (const o of [0, 1]) s.command(o, { c: 'amove', ids: ids(mine(s, o, 'melee')), x: 46, y: 46 });
+    s.step(); const q = s.snapFor(1), f = s.fxFor(1, s.fx.splice(0)); sent.set(q.t, flat(q)); fx.push(...f.map(v => JSON.stringify(v)));
+    const m = JSON.stringify(feed.next(q, f)); big = Math.max(big, m.length); if (rnd() > .2) air.push([i * 50 + 30 + rnd() * 90, m]);
+    for (; now < i * 50; now += 16) {
+      air.sort((a, b) => a[0] - b[0]);
+      while (air.length && air[0][0] <= now) { const g = mir.take(JSON.parse(air.shift()[1])); if (!g) continue; got++; assert.equal(flat(g), sent.get(g.t), 'снимок собран точно'); fxGot.push(...g.x.map(v => JSON.stringify(v))); view.push(g, now); if (rnd() > .2) feed.ack(g.t); }
+      const l = view.update(now).filter(e => e.kind === 'unit' && e.st === 1); view.fx.length = view.gone.length = view.drops.length = 0;
+      if (now > 5000 && shown) { const go = l.filter(e => shown.has(e.id)), d = go.map(e => Math.hypot(e.x - shown.get(e.id)[0], e.y - shown.get(e.id)[1])); hops += d.filter(v => v > .4).length; still = go.length > 1 && !d.some(v => v > 1e-4) ? still + 16 : 0; worst = Math.max(worst, still); }
+      shown = new Map(l.map(e => [e.id, [e.x, e.y]]));
+    }
+  }
+  assert(got > 600, 'снимков дошло ' + got); assert(big < 4000, 'разница маленькая: ' + big); assert(fxGot.length > 20); assert.deepEqual(fxGot, fx.slice(0, fxGot.length), 'события боя дошли все, по порядку и по одному разу');
+  assert(worst < 100, 'люди не замирают: ' + worst); assert.equal(hops, 0, 'и не прыгают'); assert.equal(view.stalls, 0);
+  // связь пропала на секунду: люди немного идут по инерции и встают, потом без сбоев едем дальше
+  const a = s.snapFor(1); s.command(1, { c: 'surrender' }); s.step(); const b = s.snapFor(1); assert.notEqual(diff(a, b).w, undefined, 'конец партии не потерялся'); assert.equal(flat(patch(a, JSON.parse(JSON.stringify(diff(a, b))))), flat(b));
+  { const v = new View(170, true), u = x => ({ t: x, f: [0, 0], w: -1, d: [], r: -1, i: [], v: [], e: [[1, TYPES.indexOf('gop_worker'), 1, x * 10, 100, 0, 1, 0, 1, 40, 0, 0, 0]] }); let x = 0, t = 0;
+    const at = () => v.update(t)[0].x; for (let k = 0; k < 40; k++) { v.push(u(k), t = k * 50); x = at(); }
+    for (; t < 3000; t += 16) { const n = at(); assert(n >= x - 1e-9 && n - x < .1, 'по инерции плавно'); x = n; } assert(x > 3.9 && x < 4.6 && v.stalls === 1, 'дальше инерции не уходит ' + x);
+    for (let k = 60; k < 100; k++) { v.push(u(k), k * 50); for (; t < k * 50 + 50; t += 16) { const n = at(); assert(Math.abs(n - x) < .5, 'догоняет без прыжка'); x = n; } } assert(x > 9, 'догнал ' + x); }
 }
