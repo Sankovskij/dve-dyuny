@@ -579,7 +579,7 @@ if (part('fight')) {
     s.addUnit('goth_melee', 1, c - 2, c + 6); run(s, 45); assert(!s.ents.has(hs[1].id), 'после драки снесли и второе');
   }
   { // туман: о здании, которого не видели, бойцы не знают, а виденное помнят
-    const [s, c, put, add] = base(true), h = put(0, 0), next = put(14, 0), u = add('gop_melee', -3, 0); s.stepFog(); assert(!s.sees(0, next)); s.command(0, { c: 'attack', ids: [u.id], t: h.id }); assert.equal(s.nextHouse(0, h.cx, h.cy)?.raid, h.id);
+    const [s, c, put, add] = base(true), h = put(0, 0), next = put(RAID - 2, 0), u = add('gop_melee', -3, 0); s.stepFog(); assert(!s.sees(0, next)); s.command(0, { c: 'attack', ids: [u.id], t: h.id }); assert.equal(s.nextHouse(0, h.cx, h.cy)?.raid, h.id);
     s.remove(h); assert.equal(s.nextHouse(0, h.cx, h.cy), null); s.mem[0].set(next.id, []); assert.equal(s.nextHouse(0, h.cx, h.cy).raid, next.id);
   }
 }
