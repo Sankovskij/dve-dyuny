@@ -11,7 +11,7 @@ import { Bot as Rival } from '../src/bot.js';
 import { STEPS, survey } from '../src/teach.js';
 import { Bot, style } from './bot.mjs';
 import { armsOf, routes, signal } from '../src/traffic.js';
-import { RAID, FACTIONS, RIVAL, START_HP, builtHp, FROST, RANGER, WOOD_SURF, EDGE, ICE, ICE_SURF, AGGRO, BACK, MONU, ONLY, BIG, HOMES, LAMP, LIVING, BONUS, DEF, KINDS, TRAFFIC, STEAL, ROB, STORM, QUEUE_MAX, solid, SIGHT, SOBER, nightSight, SIZES, SWAT, GUARD, MATES, PUB, DUMP, FACS, INCOME, TRAIN, sideOf, LOCAL, NONE, NPC, TALK, WORDS, TYPES } from '../src/defs.js';
+import { RAID, FACTIONS, RIVAL, START_HP, builtHp, FROST, RANGER, WOOD_SURF, EDGE, ICE, ICE_SURF, AGGRO, BACK, MONU, ONLY, BIG, HOMES, LAMP, LIVING, BONUS, DEF, KINDS, TRAFFIC, STEAL, ROB, STORM, QUEUE_MAX, solid, SIGHT, SOBER, SIZES, SWAT, GUARD, MATES, PUB, DUMP, FACS, INCOME, TRAIN, sideOf, LOCAL, NONE, NPC, TALK, WORDS, TYPES } from '../src/defs.js';
 import { Feed, Mirror, diff, patch } from '../src/delta.js';
 import { View } from '../src/view.js';
 import { ACTS, Keys, SCHEMES, assign, banned, comboOf, same, share } from '../src/keys.js';
@@ -652,13 +652,14 @@ for (const have of [200, 30]) {
   const p = d.post.route[(Math.floor(d.at / d.post.L * d.post.route.length) + 14) % d.post.route.length], v = s.addUnit('gop_melee', 0, ...p); for (const [u] of hp) if (u !== d) s.remove(u); v.stun = 1e9; run(s, 5); assert(v.hp < DEF.gop_melee.hp && v.hp >= DEF.gop_melee.hp - DEF.ded.dmg * 2, 'сбил, но не насмерть');
 }
 // ночью видно хуже; у фонаря видно далеко, но только если к нему подошёл свой
-for (const f of FACS) { const r = nightSight(`${f}_melee`); assert(r < SIGHT.unit && r <= LAMP.r, 'ночью видно хуже, чем днём и у фонаря'); }
-// ночью стрелок видит ровно на свой бросок: кидает сразу, не подходя ближе, а дальше броска не видит
-for (const f of FACS) for (const [dx, dy] of [[1, 0], [0, 1], [.707, .707], [-.6, .8]]) {
-  const s = new Sim({ ...arena(), kind: 'night', props: [] }, [f, 'gop'], true), R = DEF[`${f}_ranged`].range + .5, u = s.addUnit(`${f}_ranged`, 0, 40.5, 40.5), foe = s.addUnit('goth_worker', 1, 40.5 + dx * (R - .3), 40.5 + dy * (R - .3)), far = s.addUnit('goth_worker', 1, 40.5 - dx * (R + 1.3), 40.5 - dy * (R + 1.3));
-  foe.stun = far.stun = 1e9; foe.hp = 1e6; s.stepFog(); assert(s.sees(0, foe), `${f}: видит на бросок`); assert(!s.sees(0, far), `${f}: дальше не видит`);
-  s.command(0, { c: 'attack', ids: [u.id], t: foe.id }); for (let i = 0; i < 20 && !s.shots.length; i++) s.step(); // первый бросок: дальше двойник таролога может его подвинуть
-  assert(s.shots.some(p => p.t === foe.id) && Math.hypot(u.x - 40.5, u.y - 40.5) < .1, `${f}: достаёт с места`);
+assert(SIGHT.night.unit < SIGHT.unit && SIGHT.night.unit < LAMP.near + LAMP.r, 'ночью видно хуже, чем днём и у фонаря');
+// ночью все стороны видят одинаково и дальше любого броска: стрелок кидает с места, а тот, в кого кидают, его видит
+for (const f of FACS) for (let i = 0; i < 40; i++) {
+  const w = i / 40 * Math.PI * 2, dx = Math.cos(w), dy = Math.sin(w), x = 40 + i % 7 / 7, y = 40 + i % 5 / 5, s = new Sim({ ...arena(), kind: 'night', props: [] }, [f, 'gop'], true), R = DEF[`${f}_ranged`].range + .49;
+  const u = s.addUnit(`${f}_ranged`, 0, x, y), foe = s.addUnit('goth_worker', 1, x + dx * R, y + dy * R), far = s.addUnit('goth_worker', 1, x - dx * 9.2, y - dy * 9.2);
+  foe.stun = far.stun = 1e9; foe.hp = 1e6; s.stepFog(); assert(s.sees(0, foe), `${f}: видит на бросок`); assert(s.sees(1, u), `${f}: кто кидает, того видно`); assert(!s.sees(0, far), `${f}: дальше не видит`);
+  s.command(0, { c: 'attack', ids: [u.id], t: foe.id }); for (let k = 0; k < 20 && !s.shots.length; k++) s.step(); // первый бросок: дальше двойник таролога может его подвинуть
+  assert(s.shots.some(p => p.t === foe.id) && Math.hypot(u.x - x, u.y - y) < .1, `${f}: достаёт с места`);
 }
 // алкоголики приходят в себя, если их не трогают, остальные нет
 {
@@ -673,9 +674,9 @@ for (const f of FACS) for (const [dx, dy] of [[1, 0], [0, 1], [.707, .707], [-.6
     assert(!seen(s, 40.5, 40.5 - 7.5), 'издалека фонарь не помогает'); assert(seen(s, foe.x, foe.y), 'своими глазами видно и так');
     u.y -= 1; assert(seen(s, 40.5, 40.5 - 7), 'подошёл — видно шире'); assert(seen(s, 40.5 + 7, 40.5)); assert(!seen(s, 40.5 + LAMP.r + 1, 40.5));
     s.remove(u); assert(!seen(s, foe.x, foe.y), 'чужой у фонаря себя не выдаёт'); assert(!s.snapFor(0).e.some(q => q[0] === foe.id)); assert(s.lit(1, 40.5, 40.5 - 7), 'а сам видит'); }
-  { const s = make('night', false), u = s.addUnit('gop_ranged', 0, 40.5, 40.5), foe = s.addUnit('goth_worker', 1, 40.5, 48.5); foe.stun = 1e9; foe.hp = 1e6; s.command(0, { c: 'amove', ids: [u.id], x: 40.5, y: 50 }); run(s, 12); assert(foe.hp < 1e6, 'стрелок подходит и стреляет'); assert(Math.hypot(foe.x - u.x, foe.y - u.y) < nightSight(u.type) + .8, 'и бьёт только то, что видно'); }
+  { const s = make('night', false), u = s.addUnit('gop_ranged', 0, 40.5, 40.5), foe = s.addUnit('goth_worker', 1, 40.5, 48.5); foe.stun = 1e9; foe.hp = 1e6; s.command(0, { c: 'amove', ids: [u.id], x: 40.5, y: 50 }); run(s, 12); assert(foe.hp < 1e6, 'стрелок подходит и стреляет'); assert(Math.hypot(foe.x - u.x, foe.y - u.y) < SIGHT.night.unit + .8, 'и бьёт только то, что видно'); }
   for (const [kind, lamp] of [['night', false], ['day', true]]) { const s = make(kind, lamp); s.addUnit('gop_melee', 0, 40.5, 44.5); assert(!seen(s, 40.5, 40.5 - 7)); }
-  { const s = make('night', false), u = s.addUnit('gop_melee', 0, 40.5, 40.5), foe = s.addUnit('goth_worker', 1, 40.5, 47.5 + .9); u.hx = u.x; s.stepFog(); assert(!s.sees(0, foe)); assert(!s.acquire(u, 99), 'на невидимого не бросается'); foe.y = 45; s.stepFog(); assert.equal(s.acquire(u, 99), foe); }
+  { const s = make('night', false), u = s.addUnit('gop_melee', 0, 40.5, 40.5), foe = s.addUnit('goth_worker', 1, 40.5, 49.5); u.hx = u.x; s.stepFog(); assert(!s.sees(0, foe)); assert(!s.acquire(u, 99), 'на невидимого не бросается'); foe.y = 45; s.stepFog(); assert.equal(s.acquire(u, 99), foe); }
 }
 // туман войны: чужих видно только рядом со своими, увиденный дом запоминается, без тумана видно всё
 {

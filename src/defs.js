@@ -23,7 +23,7 @@ export const INCOME = { give: 20, every: 30 };
 export const START_HP = .1;
 export const builtHp = (type, k) => DEF[type].hp * (START_HP + (1 - START_HP) * k);
 // Туман войны (только онлайн): на сколько клеток видят люди и здания. Днём должно быть больше AGGRO и дальности стрелков.
-export const SIGHT = { unit: 9.5, building: 11, night: { building: 8.4 } }; // ночью люди видят ровно на бросок своих стрелков, см. nightSight
+export const SIGHT = { unit: 9.5, building: 11, night: { unit: 8.25, building: 8.4 } }; // ночью у всех сторон 8 клеток, чуть дальше самого дальнего броска: кто кидает в нас, того видно. Четверть клетки — потому что туман считается по серединам клеток
 // Фонарь ночью: свой человек подошёл ближе near клеток — видно всё на r клеток вокруг фонаря. Чужие и пустые фонари ничего не открывают
 export const LAMP = { near: 4.5, r: 8 };
 export const AGGRO = 7.5;          // с какого расстояния бойцы сами лезут в драку
@@ -67,8 +67,6 @@ for (const f of FACS) for (const role in ROLE) {
   const [name, hint, extra] = LIST[f][role];
   DEF[`${f}_${role}`] = { ...ROLE[role], ...extra, f, role, name, hint, trains: role === 'base' ? [`${f}_worker`] : role === 'army' ? [`${f}_melee`, `${f}_ranged`] : [] };
 }
-// Ночью каждый человек видит настолько, насколько бросают стрелки его стороны: кого видно, в того и докинут. Лишняя клетка — на размер людей и на то, что туман считается по серединам клеток
-export const nightSight = type => DEF[`${DEF[type].f}_ranged`].range + 1;
 DEF.dump = { kind: 'resource', role: 'dump', name: 'Свалка', size: 4, walk: true, slots: 6, gather: 3.2, hp: 1, trains: [], hint: 'Каждый находит тут своё' };
 
 // Дошик: один на карту, достаётся тому, чей юнит первым до него дойдёт. first — когда появится первый, every — через сколько после подобранного новый (секунды).
