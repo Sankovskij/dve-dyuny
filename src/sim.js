@@ -1,7 +1,7 @@
 // Симуляция. Работает только у создателя сессии; все игроки видят её через снимки.
-import { DEF, TI, TYPES, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, START_CREW, CARRY, INCOME, AGGRO, RUSH, SPLASH, BONUS, STEAL, ROB, STORM, REST, SIGHT, builtHp, FACTIONS, FX, LOCAL, NONE, NPC, SWAT, RANGER, TRAIN, FROST, ICE, ICE_SURF, GUARD, MATES, PUB, TALK, WORDS, TRAM, buildable, canPlace, solid } from './defs.js';
+import { DEF, TI, TYPES, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, START_CREW, CARRY, INCOME, AGGRO, RUSH, SPLASH, BONUS, STEAL, ROB, STORM, REST, builtHp, FACTIONS, FX, LOCAL, NONE, NPC, SWAT, RANGER, TRAIN, FROST, ICE, ICE_SURF, GUARD, MATES, RAID, PUB, TALK, WORDS, TRAM, buildable, canPlace, solid } from './defs.js';
 import { Driver, Pather } from './path.js';
-import { look } from './fog.js';
+import { look, lampsOf } from './fog.js';
 import { Cars } from './cars.js';
 import { iceList, nearest, shoreK } from './shore.js';
 import { lineOf, nearing, trainLen, trainOf } from './train.js';
@@ -29,7 +29,7 @@ export class Sim {
       if (d) b.rally = { x: d.cx, y: d.cy, f: d.id };
       for (let i = 0; i < crew; i++) { const u = this.spawn(`${facs[o]}_worker`, b); if (d) this.orderGather(u, d.id); }
     });
-    this.fog = fog; this.vis = []; for (const o of this.players) this.vis[o] = this.vis[this.lead(o)] || new Uint8Array(this.N * this.N); /* у союзников одна таблица на всех */ this.mem = each(() => new Map()); // что видно сейчас и какие чужие здания игрок помнит
+    this.fog = fog; this.lamps = lampsOf(map); this.vis = []; for (const o of this.players) this.vis[o] = this.vis[this.lead(o)] || new Uint8Array(this.N * this.N); /* у союзников одна таблица на всех */ this.mem = each(() => new Map()); // что видно сейчас и какие чужие здания игрок помнит
     this.stepFog(); this.patrols = []; this.pubs = []; this.woods = [];
     for (const p of map.posts || []) this.addPost(p);
     for (let i = 0; this.tram && i < 50 && this.underTram(4).length; i++) this.tram.s = Math.random() * this.tram.L; // трамвай не появляется на людях
@@ -445,7 +445,7 @@ export class Sim {
     u.rest = 0;
     const o = u.ord;
     if (u.path?.length && this.tick % 10 === u.id % 10) { // застрял — ищем путь заново
-      if (Math.hypot(u.x - u.lx, u.y - u.ly) < .25) { if (++u.stuck >= 3) { const n = (u.fails = (u.fails || 0) + 1); u.path = null; u.stuck = 0; if (n > 4) { u.fails = 0; if (o.k !== 'build' || !this.nextBuild(u, o)) u.ord = o.back || null; return; } } }
+      if (Math.hypot(u.x - u.lx, u.y - u.ly) < .25) { if (++u.stuck >= 3) { const n = (u.fails = (u.fails || 0) + 1); u.path = null; u.stuck = 0; if (n > 4) { u.fails = 0; if (o.k !== 'build' || !this.nextBuild(u, o)) u.ord = o.back || o.razed && this.nextHouse(u.o, u.x, u.y) || null; return; } } }
       else { u.stuck = 0; u.fails = 0; }
       u.lx = u.x; u.ly = u.y;
     }
@@ -453,10 +453,14 @@ export class Sim {
       if (!u.path) this.goPoint(u, o.x, o.y);
       if (this.walk(u)) { u.ord = null; u.path = null; u.rest = this.tick + REST.told / DT; }
     } else if (o.k === 'amove') {
+      if (o.raid && !this.ents.has(o.raid)) { u.ord = this.nextHouse(u.o, o.x, o.y); u.path = null; return; } // пока шли, его уже снесли
       const t = this.tick % 5 === u.id % 5 && this.acquire(u, AGGRO);
       if (t) { u.ord = { k: 'attack', t: t.id, auto: true, back: o }; u.path = null; return; }
       if (!u.path) this.goPoint(u, o.x, o.y);
-      if (this.walk(u)) { u.ord = null; u.path = null; }
+      if (this.walk(u)) {
+        const h = o.raid && this.ents.get(o.raid); u.path = null;
+        u.ord = h && this.gap(u, h) < AGGRO ? { k: 'attack', t: h.id, auto: true, hx: u.x, hy: u.y } : o.razed ? this.nextHouse(u.o, u.x, u.y) : null;
+      }
     } else if (o.k === 'attack') this.stepAttack(u, o);
     else if (o.k === 'build') this.stepBuild(u, o);
     else this.stepGather(u, o);
@@ -1007,6 +1011,25 @@ export class Sim {
     if (t.cry > this.tick || by.kind !== 'unit' || DEF[by.type].drives || !this.ents.has(by.id)) return; t.cry = this.tick + 5; // не чаще четырёх раз в секунду
     for (const u of this.all('unit')) if (u !== t && this.allied(u.o, t.o) && u.role !== 'worker' && !u.ghost && !u.charmed && !u.ord && Math.hypot(u.x - t.x, u.y - t.y) < MATES && this.hostile(u, by)) { u.ord = { k: 'attack', t: by.id, auto: true, hx: u.x, hy: u.y }; u.path = null; }
   }
+  // --- бойцы сносят базу ---
+  // Ближнее к точке чужое здание, о котором игрок знает: видит сейчас или видел раньше
+  nextHouse(o, x, y) {
+    let best = null, bd = RAID;
+    for (const b of this.all('building')) if (b.o < NONE && !this.allied(b.o, o) && (this.sees(o, b) || this.mem[o].has(b.id))) { const d = Math.hypot(b.cx - x, b.cy - y); if (d < bd) { bd = d; best = b; } }
+    return best && { k: 'amove', x: best.cx, y: best.cy, raid: best.id };
+  }
+  // Снесли здание — бойцы сами идут к следующему. Кого игрок послал «В атаку» дальше, сначала дойдёт, куда послали
+  razed(b, by) {
+    for (const u of this.all('unit')) {
+      if (u.role === 'worker' || u.charmed || !this.allied(u.o, by.o)) continue;
+      const o = u.ord, hit = o?.k === 'attack' && o.t === b.id, way = o?.k === 'amove' ? o : o?.back;
+      if (way?.k === 'attack') { if (way.t === b.id) o.back = this.nextHouse(u.o, b.cx, b.cy); continue; } // отбивается по пути к зданию: чужой снос его приказа не меняет
+      if (!hit && (u.o !== by.o || Math.hypot(u.x - b.cx, u.y - b.cy) > MATES || o && !way && !o.auto || o?.guard)) continue;
+      if (way && !way.raid && Math.hypot(u.x - way.x, u.y - way.y) > MATES) { way.razed = true; continue; }
+      const next = this.nextHouse(u.o, b.cx, b.cy); if (!next) { if (way && !way.raid) way.razed = true; continue; }
+      if (o?.k === 'attack' && !hit) o.back = next; else { u.ord = next; u.path = null; } // с кем дерётся, того добьёт
+    }
+  }
   // --- рабочие защищают здание ---
   // Бьют здание — все рабочие рядом бросают дела и бьют обидчика, потом возвращаются к делу. Кому игрок уже после начала нападения приказал что-то сам, того не трогаем.
   defend(b, by) {
@@ -1031,14 +1054,17 @@ export class Sim {
   // Бьёт ли t наших: боец — уже когда бежит на нас, рабочий — только если достаёт (иначе бегущие на защиту рабочие сманивали бы бойцов от здания)
   bites(u, t) { const v = !t.s && t.ord?.k === 'attack' && this.ents.get(t.ord.t); return !!v && this.allied(v.o, u.o) && (t.role !== 'worker' || this.gap(t, v) <= DEF[t.type].range + .3); }
   far(u, t) { return this.gap(u, t) + (t.s ? 3 : t.role === 'worker' ? 1 : 0); } // рабочие и здания считаются чуть дальше, чем они есть
+  wrecks(u) { return u.ord?.back?.k === 'attack'; } // послан снести здание и только отбивается: кто нас не бьёт, тот не интересен
   // Ближняя цель, но сначала те, кто бьёт наших. Раненого мента сами не замечаем: добить его можно только щелчком. men — только люди, без зданий
   acquire(u, r, men) {
-    let best = null, bd = r, bb = false;
+    const busy = this.wrecks(u); let best = null, bd = r, bb = false;
     for (const t of this.ents.values()) {
       if (!this.hostile(u, t) || t.charmed || u.charmed && t.s || u.post && !u.charmed && !this.within(u, t) || u.squad && !u.charmed && !this.wanted(u, t)) continue;
-      if (this.strolls(t) && !u.charmed && u.ord?.k !== 'amove' && !u.ord?.back) continue; // без приказа «В атаку» мирных местных не трогаем
+      if (this.strolls(t) && !u.charmed) continue; // мирных местных сами не трогаем, даже по «В атаку»: только щелчком
+      if (busy && !this.bites(u, t)) continue;
       if (men && t.s || t.limp) continue;
       const d = this.far(u, t); if (d >= r) continue;
+      if (u.o < NONE && !this.sees(u.o, t)) continue; // ночью видно ближе, чем бойцы лезут в драку: на невидимого не бросаемся
       const b = this.bites(u, t); if (b === bb ? d < bd : b) { bb = b; bd = d; best = t; }
     }
     return best;
@@ -1057,6 +1083,11 @@ export class Sim {
       else u.ord = o.auto && !u.charmed && Math.hypot(u.x - o.hx, u.y - o.hy) > 2 ? { k: 'amove', x: o.hx, y: o.hy } : null;
       return;
     }
+    // Послали снести здание, а нас бьют: отбиваемся и возвращаемся к зданию. Рабочие сносят, не отвлекаясь
+    if (!o.auto && t.s && u.role !== 'worker' && !u.charmed && this.tick % 10 === u.id % 10) {
+      const n = this.acquire(u, AGGRO, true); if (n && this.bites(u, n)) { u.ord = { k: 'attack', t: n.id, auto: true, back: o, hx: u.x, hy: u.y }; u.path = null; return; }
+    }
+    if (!o.guard && this.wrecks(u) && !this.bites(u, t) && this.gap(u, t) > d.range) { u.ord = o.back; u.path = null; return; } // обидчик отстал: не гонимся
     if (!t.s && u.o < NONE && !u.charmed && !this.sees(u.o, t)) { u.ord = o.back || { k: 'amove', x: t.x, y: t.y }; u.path = null; return; } // цель ушла в туман: идём туда, где видели
     // Сам выбрал цель — сам и меняет: нас начали бить или, пока догоняет, кто-то оказался заметно ближе. Начатого бойца добивает, а кого указал игрок, бьёт до конца
     if (o.auto && !o.guard && (!u.post || u.type === 'cop') && this.tick % 10 === u.id % 10 && !(this.gap(u, t) <= d.range && !t.s && t.role !== 'worker')) {
@@ -1135,7 +1166,7 @@ export class Sim {
     if (t.post) this.provoke(t, by); // напарник узнаёт, даже если первого убили сразу
     if (t.hp <= 0) {
       if (t.loot && by.o < NONE) { this.food[by.o] += t.loot; this.fx.push([this.tick, 'z', +t.x.toFixed(1), +t.y.toFixed(1), by.o, t.loot]); }
-      this.remove(t); return;
+      this.remove(t); if (t.s && by.o < NONE && !ours) this.razed(t, by); return;
     }
     if (t.s && t.o < NONE && !ours) this.defend(t, by);
     if (!t.s && t.o < NONE && !ours && !t.ghost) this.rescue(t, by);
@@ -1199,8 +1230,7 @@ export class Sim {
   }
   // --- туман войны ---
   // Союзники видят одно и то же: всё, что видит любой из них
-  stepFog() { if (this.fog) for (const o of this.players) if (this.lead(o) === o) look(this.N, this.vis[o], [...this.ents.values()].filter(e => this.allied(e.o, o) && !(e.kind === 'building' && e.prog < 1)), // недостроенное здание туман не открывает
-    this.map.kind === 'night' ? SIGHT.night : 1); }
+  stepFog() { if (this.fog) for (const o of this.players) if (this.lead(o) === o) look(this.map, this.vis[o], [...this.ents.values()].filter(e => this.allied(e.o, o) && !(e.kind === 'building' && e.prog < 1)), this.lamps); } // недостроенное здание туман не открывает
   open(o) { return !this.fog || this.over >= 0 || !!this.out[o] && !this.players.some(p => !this.out[p] && this.allied(p, o)); } // выбывший видит всю карту, но пока союзник играет — только то же, что и он: иначе подсказывал бы
   lit(o, x, y) { return this.open(o) || !!this.vis[o][Math.max(0, Math.min(this.N - 1, y | 0)) * this.N + Math.max(0, Math.min(this.N - 1, x | 0))]; }
   litPlace(o, x, y, s) { for (let j = 0; j < s; j++) for (let i = 0; i < s; i++) if (this.lit(o, x + i, y + j)) return true; return false; }
