@@ -11,7 +11,7 @@ import { Bot as Rival } from '../src/bot.js';
 import { STEPS, survey } from '../src/teach.js';
 import { Bot, style } from './bot.mjs';
 import { armsOf, routes, signal } from '../src/traffic.js';
-import { RAID, FACTIONS, RIVAL, START_HP, builtHp, FROST, RANGER, WOOD_SURF, EDGE, ICE, ICE_SURF, AGGRO, BACK, MONU, ONLY, BIG, HOMES, LIVING, BONUS, DEF, KINDS, TRAFFIC, STEAL, ROB, STORM, QUEUE_MAX, solid, SIGHT, SIZES, SWAT, GUARD, MATES, PUB, DUMP, FACS, INCOME, TRAIN, sideOf, LOCAL, NONE, NPC, TALK, WORDS, TYPES } from '../src/defs.js';
+import { RAID, FACTIONS, RIVAL, START_HP, builtHp, FROST, RANGER, WOOD_SURF, EDGE, ICE, ICE_SURF, AGGRO, BACK, MONU, ONLY, BIG, HOMES, LAMP, LIVING, BONUS, DEF, KINDS, TRAFFIC, STEAL, ROB, STORM, QUEUE_MAX, solid, SIGHT, SIZES, SWAT, GUARD, MATES, PUB, DUMP, FACS, INCOME, TRAIN, sideOf, LOCAL, NONE, NPC, TALK, WORDS, TYPES } from '../src/defs.js';
 import { Feed, Mirror, diff, patch } from '../src/delta.js';
 import { View } from '../src/view.js';
 import { ACTS, Keys, SCHEMES, assign, banned, comboOf, same, share } from '../src/keys.js';
@@ -651,8 +651,19 @@ for (const have of [200, 30]) {
   for (let i = 0; i < 20 * 150; i++) { s.step(); far.add(Math.floor(d.at / d.post.L * 12)); } assert.equal(far.size, 12, 'весь круг'); assert(hp.every(([u, h]) => u.hp === h));
   const p = d.post.route[(Math.floor(d.at / d.post.L * d.post.route.length) + 14) % d.post.route.length], v = s.addUnit('gop_melee', 0, ...p); for (const [u] of hp) if (u !== d) s.remove(u); v.stun = 1e9; run(s, 5); assert(v.hp < DEF.gop_melee.hp && v.hp >= DEF.gop_melee.hp - DEF.ded.dmg * 2, 'сбил, но не насмерть');
 }
-// ночью видно хуже, но дальше, чем бойцы лезут в драку
-assert(SIGHT.unit * SIGHT.night > AGGRO && SIGHT.unit * SIGHT.night > DEF.gop_ranged.range + 1);
+// ночью видно хуже; у фонаря видно далеко, но только если к нему подошёл свой
+assert(SIGHT.night.unit < SIGHT.unit && LAMP.r > SIGHT.night.unit);
+{
+  const at = [40, 40], make = (kind, lamp = true) => new Sim({ ...arena(), kind, props: lamp ? [['lamp', ...at, 1, 1, 0]] : [] }, ['gop', 'goth'], true);
+  const seen = (s, x, y) => { s.stepFog(); return s.lit(0, x, y); };
+  { const s = make('night'), foe = s.addUnit('goth_melee', 1, 41, 40), u = s.addUnit('gop_melee', 0, 40.5, 40.5 + LAMP.near + .5);
+    assert(!seen(s, 40.5, 40.5 - 7), 'издалека фонарь не помогает'); assert(seen(s, foe.x, foe.y), 'своими глазами видно и так');
+    u.y -= 1; assert(seen(s, 40.5, 40.5 - 7), 'подошёл — видно шире'); assert(seen(s, 40.5 + 7, 40.5)); assert(!seen(s, 40.5 + LAMP.r + 1, 40.5));
+    s.remove(u); assert(!seen(s, foe.x, foe.y), 'чужой у фонаря себя не выдаёт'); assert(!s.snapFor(0).e.some(q => q[0] === foe.id)); assert(s.lit(1, 40.5, 40.5 - 7), 'а сам видит'); }
+  { const s = make('night', false), u = s.addUnit('gop_ranged', 0, 40.5, 40.5), foe = s.addUnit('goth_worker', 1, 40.5, 48.5); foe.stun = 1e9; foe.hp = 1e6; s.command(0, { c: 'amove', ids: [u.id], x: 40.5, y: 50 }); run(s, 12); assert(foe.hp < 1e6, 'стрелок подходит и стреляет'); assert(Math.hypot(foe.x - u.x, foe.y - u.y) < SIGHT.night.unit + .8, 'и бьёт только то, что видно'); }
+  for (const [kind, lamp] of [['night', false], ['day', true]]) { const s = make(kind, lamp); s.addUnit('gop_melee', 0, 40.5, 44.5); assert(!seen(s, 40.5, 40.5 - 7)); }
+  { const s = make('night', false), u = s.addUnit('gop_melee', 0, 40.5, 40.5), foe = s.addUnit('goth_worker', 1, 40.5, 47.4 + .9); u.hx = u.x; s.stepFog(); assert(!s.sees(0, foe)); assert(!s.acquire(u, 99), 'на невидимого не бросается'); foe.y = 45; s.stepFog(); assert.equal(s.acquire(u, 99), foe); }
+}
 // туман войны: чужих видно только рядом со своими, увиденный дом запоминается, без тумана видно всё
 {
   assert(SIGHT.unit > AGGRO && SIGHT.unit > DEF.gop_ranged.range + 1);
