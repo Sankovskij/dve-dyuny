@@ -1,5 +1,5 @@
 // Симуляция. Работает только у создателя сессии; все игроки видят её через снимки.
-import { DEF, TI, TYPES, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, START_CREW, CARRY, INCOME, AGGRO, RUSH, SPLASH, BONUS, STEAL, ROB, STORM, REST, builtHp, FACTIONS, FX, LOCAL, NONE, NPC, SWAT, RANGER, TRAIN, FROST, ICE, ICE_SURF, GUARD, MATES, RAID, PUB, TALK, WORDS, TRAM, buildable, canPlace, solid } from './defs.js';
+import { DEF, TI, TYPES, TICK, UNIT_CAP, BUILDING_CAP, QUEUE_MAX, START_FOOD, START_CREW, CARRY, INCOME, AGGRO, RUSH, SPLASH, SOBER, BONUS, STEAL, ROB, STORM, REST, builtHp, FACTIONS, FX, LOCAL, NONE, NPC, SWAT, RANGER, TRAIN, FROST, ICE, ICE_SURF, GUARD, MATES, RAID, PUB, TALK, WORDS, TRAM, buildable, canPlace, solid } from './defs.js';
 import { Driver, Pather } from './path.js';
 import { look, lampsOf } from './fog.js';
 import { Cars } from './cars.js';
@@ -1156,6 +1156,7 @@ export class Sim {
   hurt(t, dmg, by) {
     if (t.hp <= 0 || !dmg || DEF[t.type].proof) return;
     t.hp -= t.ghost ? dmg * 2 : dmg; if (t.s) t.lost += dmg;
+    t.sore = by.sore = this.tick;
     if (this.ice.length) for (const u of [t, by]) { const i = u.s ? -1 : this.iceAt(u.x, u.y); if (i >= 0) this.ice[i].hit = this.tick; } // на льду дерутся
     if (t.squad && by.o < NONE) (t.squad.hit ||= new Set()).add(by.o);
     const ours = this.allied(by.o, t.o), crash = DEF[by.type].hw; // сбила машина: это не нападение
@@ -1174,7 +1175,9 @@ export class Sim {
     if (t.post) return;
     if (!t.s && !t.ord && !t.charmed && this.hostile(t, by)) t.ord = { k: 'attack', t: by.id, auto: true, hx: t.x, hy: t.y };
   }
-  // Гопники: четверо бойцов рядом — и все бегут быстрее
+  // Алкоголики: отошли от драки — понемногу приходят в себя
+  sober() { for (const u of this.all('unit')) { const d = DEF[u.type]; if (d.heal && !u.ghost && u.hp < d.hp && this.tick - (u.sore ?? 0) > SOBER / DT) u.hp = Math.min(d.hp, u.hp + d.heal); } }
+  // Гопники: четверо бойцов рядом — и все бегут и бьют быстрее
   crowd() {
     const g = [...this.all('unit')].filter(u => u.role !== 'worker' && DEF[u.type].f === 'gop');
     for (const u of g) { let n = 0; for (const v of g) if (v.o === u.o && Math.hypot(v.x - u.x, v.y - u.y) < 5) n++; u.rush = n >= 4; }
@@ -1199,6 +1202,7 @@ export class Sim {
   step() {
     this.tick++;
     if (this.tick % 10 === 0) this.crowd();
+    if (this.tick % 20 === 0) this.sober();
     for (const u of [...this.all('unit')]) if (this.ents.has(u.id)) this.stepUnit(u);
     const land = this.shots.filter(p => p.at <= this.tick);
     if (land.length) { this.shots = this.shots.filter(p => p.at > this.tick); for (const p of land) this.land(p); }
