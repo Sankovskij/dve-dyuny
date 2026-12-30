@@ -173,7 +173,7 @@ export const MONU = {
 };
 export const MONU_N = { 80: 2, 90: 2, 100: 3, 110: 3, 120: 4 };
 // BACK — здания для вида, людей при них нет. Не влезло одно — пробуем следующее. BACK_N — сколько их на карте, BACK_EARLY — сколько из них ставим раньше небольших мест с людьми, пока есть место для больших.
-export const BACK = { hotel: 1.1, brutal: .8, ruin: 1, boiler: 1, tower: 1, pigeons: 1, avtodor: 1.3, dyrka: 1.3, robot: 1.2, silos: 1.2, vysotka: 1.8, sovetov: 2, metro: 2, casino: 2.2, ostankino: 1.2, kosmos: 1.6, knizhka: 1.2, kolodec: 1.2, avrora: 6, stela: 1.2, kresty: 3, cottage: 1.2, video: 1.2, rumka: 1.2, obmen: 1.2 };
+export const BACK = { hotel: 2.5, brutal: .8, ruin: 1, boiler: 1, tower: 1, pigeons: 1, avtodor: 1.3, dyrka: 2.2, robot: 1.2, silos: 1.2, vysotka: 3, sovetov: 3, metro: 5, casino: 4, ostankino: 1.2, kosmos: 1.6, knizhka: 1.2, kolodec: 1.2, avrora: 6, stela: 1.2, kresty: 5, cottage: 1.2, video: 1.2, rumka: 1.2, obmen: 1.2 };
 export const BACK_N = { 80: 3, 90: 3, 100: 4, 110: 4, 120: 5 };
 export const BACK_EARLY = { 80: 2, 90: 2, 100: 2, 110: 3, 120: 3 };
 // ALWAYS — что на картах этого вида есть всегда, если влезет: big — места с людьми, back — для вида. ONLY — имена, которые бывают не на всех видах карт: { имя: [виды из KINDS] }, годится для любой таблицы.

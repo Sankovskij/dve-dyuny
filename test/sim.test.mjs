@@ -143,6 +143,14 @@ if (part('map'))
         assert(ok, `у свалки есть место под базу, карта ${seed * 17 + 3}`);
       }
     }
+    // вторая база целиком: хотя бы у одной ничьей свалки встают главное здание, казарма и ларёк
+    for (const { N } of SIZES) for (let seed = 1; seed <= 25; seed++) {
+      const m = genMap(seed * 13, N), gap = (a, b) => a[0] > b[0] + b[2] || b[0] > a[0] + a[2] || a[1] > b[1] + b[2] || b[1] > a[1] + a[2];
+      assert(m.res.slice(2).some(([x, y]) => {
+        const spots = t => { const z = DEF[t].size, l = []; for (let j = y - 1 - z; j <= y + 5; j++) for (let i = x - 1 - z; i <= x + 5; i++) if (canPlace(t, i, j, N, m.grid, (a, b) => a >= x && b >= y && a < x + 4 && b < y + 4)) l.push([i, j, z]); return l; };
+        const army = spots('gop_army'), eco = spots('gop_eco'); return spots('gop_base').some(p => army.some(q => gap(p, q) && eco.some(o => gap(o, p) && gap(o, q))));
+      }), `есть место под вторую базу, ${N}, карта ${seed * 13}`);
+    }
     console.log('местных на маленькой карте в среднем:', folk.toFixed(1)); assert(folk > 30, 'маленькая карта не пустая');
   }
   const looks = new Set(), often = {}, trams = [0, 0, 0];

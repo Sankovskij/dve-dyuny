@@ -141,7 +141,7 @@ function attempt(seed, N, kind, players, flows) {
   }
   if (!crosses.length) return null;
   const frozen = flows && kind === 'winter';
-  if (!beach && kind !== 'river' && !frozen && R() < (N > 80 ? .6 : .45)) for (let t = 0; t < 12 && roads.length < 4; t++) { // улица через центр, зеркальная сама себе
+  if (!beach && kind !== 'river' && !frozen && R() < (N > 80 ? .75 : .6)) for (let t = 0; t < 12 && roads.length < 4; t++) { // улица через центр, зеркальная сама себе
     const ey = C + int(-big(10), big(10)), k = int(big(12), big(24)), h = [v(-3, ey), v(k, ey), v(k + int(3, 6), C + int(-1, 1)), [C, C]], r = curve([...h, ...turn(h).reverse().slice(1)]);
     const c = main.reduce((b, p) => Math.hypot(p[0] - C, p[1] - C) < Math.hypot(b[0] - C, b[1] - C) ? p : b); if (!free(r) || !good([...roads, r], [...crosses, c])) continue;
     roads.push(r); crosses.push(c);
@@ -284,15 +284,24 @@ function attempt(seed, N, kind, players, flows) {
   const spare = new Set(); // втроём: свалки, которые были бы у пустого угла, не нужны
   const addRes = (x, y, n, r) => { res.push([x, y, n], [N - 4 - x, N - 4 - y, n]); disc(keep, x + 2, y + 2, r, 1); };
   const free4 = (x, y) => { for (let j = y - 1; j < y + 5; j++) for (let i = x - 1; i < x + 5; i++) if (i < 3 || j < 3 || i >= N - 3 || j >= N - 3 || grid[j * N + i] || used[j * N + i]) return false; return true; };
+  // У ничьей свалки бережём место под вторую базу: главное здание, казарму 4×4 и ларёк 3×3 через клетку от кучи и друг от друга. Главное влезает всегда, остальное — где есть место
+  let outposts = 0; // у скольких свалок влезло всё
+  const room = (x, y) => {
+    const got = [], near4 = z => { const l = []; for (let t = -z; t <= 4; t++) for (const [i, j] of [[-1 - z, t], [5, t], [t, -1 - z], [t, 5]]) l.push([x + i, y + j, Math.hypot(i + z / 2 - 2, j + z / 2 - 2) + R()]); return l.sort((a, b) => a[2] - b[2]); };
+    for (const z of [3, 4, 3]) {
+      const h = got.length > 1 ? z + 1 : z; // перед окошком ларька нужна ещё строка для очереди
+      const s = near4(z).find(([a, b]) => { for (let j = b; j < b + h; j++) for (let i = a; i < a + z; i++) if (i < 3 || j < 3 || i >= N - 3 || j >= N - 3 || grid[j * N + i] || used[j * N + i]) return false; return got.every(([i, j, w]) => a > i + w || i > a + z || b > j + w || j > b + z); });
+      if (s) got.push([s[0], s[1], z, h]); else if (!got.length) break;
+    }
+    return got;
+  };
   const findRes = (n, r, ok) => {
     const m = N - 11, from = flows ? int(0, m * m - 1) : 0; // с речкой свободных мест мало: не попали наугад — перебираем все подряд, иначе карта собиралась бы долго
     for (let k = 0; k < (flows ? 400 + m * m : 400); k++) {
       const c = (from + k) % (m * m), x = k < 400 ? int(4, N - 8) : 4 + c % m, y = k < 400 ? int(4, N - 8) : 4 + (c / m | 0), cx = x + 2, cy = y + 2;
       if (!free4(x, y) || !ok(cx, cy) || Math.hypot(cx - C, cy - C) < 6 || loop && near(loop.pts, cx, cy) < 5 || res.some(q => Math.hypot(q[0] - x, q[1] - y) < 13)) continue;
-      // у ничьей свалки с одной из сторон бережём место под базу, 3×3 через клетку от кучи
-      const sides = r > 4 ? [[5, 0], [-4, 0], [0, 5], [0, -4]].map(([a, b]) => [x + a + (a ? 0 : 1), y + b + (b ? 0 : 1)]).filter(([a, b]) => { for (let j = b; j < b + 3; j++) for (let i = a; i < a + 3; i++) if (i < 3 || j < 3 || i >= N - 3 || j >= N - 3 || grid[j * N + i] || used[j * N + i]) return false; return true; }) : [];
-      if (r > 4 && !sides.length) continue;
-      addRes(x, y, n, r); if (sides.length) area(keep, ...pick(sides), 3, 3, 1);
+      const lots = r > 4 ? room(x, y) : []; if (r > 4 && !lots.length) continue;
+      addRes(x, y, n, r); for (const [a, b, z, h] of lots) area(keep, a, b, z, h, 1); if (lots.length > 2) outposts++;
       return true;
     }
     return false;
@@ -700,7 +709,7 @@ if (aim) { if (!(best = spotAim(w, h))) return false; }
     aim = null;
   };
   // места с людьми: просторные ставим раньше дальних свалок, пока есть место
-  const must = ALWAYS[kind] || { big: [], back: [] }, set = [...new Set([...must.big, ...draw(BIG)])].slice(0, BIG_N[N]), ROOM = ['stadium', 'school', 'factory', 'market', 'station', 'cemetery', 'dk'];
+  const must = ALWAYS[kind] || { big: [], back: [] }, set = [...new Set([...must.big, ...draw(BIG)])].slice(0, BIG_N[N]), ROOM = ['stadium', 'school', 'factory', 'market', 'station', 'cemetery', 'dk', 'church'];
   if (kind === 'winter' && !LOTS.pond()) return null; // раньше всех, чтобы достался середине карты: там дерутся
   const spent = new Set(); // стадион и рынок — напротив друг друга или другого места с людьми
   for (const k of ROOM) if (set.includes(k) && !spent.has(k)) {
@@ -724,6 +733,7 @@ if (aim) { if (!(best = spotAim(w, h))) return false; }
   if (extra && !plus) return null; // на большой карте свалок должно быть больше, чем на маленькой
   if (players === 3) { const l = res.filter(r => !spare.has(r)); res.length = 0; res.push(...l); }
   if (R() < .5) findRes(DUMP.side, ROOMY[N], (x, y) => away(x, y) > 23 && fair(x, y) > .62);
+  if (!outposts) return null; // хотя бы одна свалка с местом под целую базу нужна всегда
 
   // --- тропинки, протоптанные по газонам: заодно гарантируют проход ---
   const trail = (x, y, to, solo) => {
@@ -751,7 +761,7 @@ if (aim) { if (!(best = spotAim(w, h))) return false; }
   build(BACK_EARLY[N]);
   // дача с бабкой есть всегда, дальше по важности: места с людьми, памятники, здания для вида, жилые дома
   if (!LOTS.dachas() && !LOTS.dachas(1)) return null;
-  for (const k of ['church', 'pub', 'gas']) if (set.includes(k)) LOTS[k](); // от большого к маленькому: чаще влезают все
+  for (const k of ['pub', 'gas']) if (set.includes(k)) LOTS[k](); // от большого к маленькому: чаще влезают все
   if (!park) forest([[9, 7], [8, 6]]); // не влез большой — хотя бы маленький
   plug(PLUG.n[N]); // пока есть место
   const crews = ['site', 'trench'], more = k => R() < CHANCE[k] && LOTS[k](); crews.forEach(more);
