@@ -85,7 +85,8 @@ function attempt(seed, N, kind, players, flows) {
   const props = [], depots = [], res = [], roads = [], tracks = [], ponds = [];
   const int = (a, b) => a + Math.floor(R() * (b - a + 1)), rnd = (a, b) => a + R() * (b - a), pick = a => a[int(0, a.length - 1)];
   const inside = (x, y) => x >= 0 && y >= 0 && x < N && y < N;
-  const both = (arr, x, y, v) => { if (inside(x, y)) { arr[y * N + x] = v; arr[N * N - 1 - y * N - x] = v; } };
+  let alone = false; const later = []; // alone включено, пока uneven строит участок без зеркальной копии; later — клетки keep, зеркало которым нужно, но только когда построены оба участка
+  const both = (arr, x, y, v) => { if (inside(x, y)) { arr[y * N + x] = v; if (!alone) arr[N * N - 1 - y * N - x] = v; else if (arr === keep) later.push(N * N - 1 - y * N - x); } };
   const area = (arr, x, y, w, h, v, only) => { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) if (inside(i, j) && (!only || only(i, j))) both(arr, i, j, v); };
   const disc = (arr, x, y, r, v) => { // самое частое действие генератора, поэтому без вызовов внутри
     const x0 = Math.max(0, Math.floor(x - r)), y0 = Math.max(0, Math.floor(y - r)), x1 = Math.min(N - 1, Math.ceil(x + r)), y1 = Math.min(N - 1, Math.ceil(y + r)), q = r * r;
@@ -101,7 +102,7 @@ function attempt(seed, N, kind, players, flows) {
     }
     const mx = N - x - w, my = N - y - h;
     if (Math.abs(mx - x) < w && Math.abs(my - y) < h) return false;
-    props.push([type, x, y, w, h, rot], [type, mx, my, w, h, rot + (FACING.has(type) ? 2 : 0)]);
+    props.push([type, x, y, w, h, rot]); if (!alone) props.push([type, mx, my, w, h, rot + (FACING.has(type) ? 2 : 0)]);
     if (pass) area(keep, x, y, w, h, 1); else area(grid, x, y, w, h, 1);
     if (LIVING.has(type)) { area(surf, x - 1, y - 1, w + 2, h + 2, WALK_SURF, lawn); living.push([x, y, w, h, lot]); }
     return true;
@@ -337,17 +338,20 @@ function attempt(seed, N, kind, players, flows) {
     for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) { const c = j * N + i; if (grid[c] || keep[c] || used[c] || belt[c]) return false; }
     return true;
   };
+  const hard = (i, j) => solid(grid[j * N + i]) || solid(grid[N * N - 1 - j * N - i]); // здесь или на зеркальном месте: там может стоять участок из uneven
   // air — сколько клеток слева и справа (сверху и снизу на одну меньше) должно остаться без препятствий: дороги и дворы годятся, дома и деревья нет
-  const roomy = (x, y, w, h, air) => { for (let j = y - air + 1; j < y + h + air - 1; j++) for (let i = x - air; i < x + w + air; i++) if (Math.min(i, j, N - 1 - i, N - 1 - j) < 2 || solid(grid[j * N + i])) return false; return true; };
+  const roomy = (x, y, w, h, air) => { for (let j = y - air + 1; j < y + h + air - 1; j++) for (let i = x - air; i < x + w + air; i++) if (Math.min(i, j, N - 1 - i, N - 1 - j) < 2 || hard(i, j)) return false; return true; };
   // walk — вокруг участка с жилым домом нужна полоса в клетку без препятствий: там пройдёт тротуар
-  const open = (x, y, w, h) => { for (let j = y - 1; j <= y + h; j++) for (let i = x - 1; i <= x + w; i++) if (solid(grid[j * N + i])) return false; return true; };
+  const open = (x, y, w, h) => { for (let j = y - 1; j <= y + h; j++) for (let i = x - 1; i <= x + w; i++) if (hard(i, j)) return false; return true; };
   let aim = null; // когда затыкаем проход: точки пути, рядом с которыми нужен участок
   const spotAim = (w, h, ok = fits) => { // свободное место, ближайшее к пути, но не дальше PLUG.reach
     let best = null, bd = PLUG.reach;
     for (let y = 3; y <= N - 3 - h; y++) for (let x = 3; x <= N - 3 - w; x++) if (ok(x, y, w, h)) { const d = near(aim, x + w / 2, y + h / 2); if (d < bd) { bd = d; best = [x, y]; } }
     return best;
-  }, fitsAim = (w, h) => !!spotAim(w, h);
+  };
+  let spot = null; // uneven уже выбрал место: угол участка
   const place = (w, h, fn, byRoad = false, air = 0, walk = false) => {
+    if (spot) { fn(...spot); return true; }
     let best = null, bd = 1e9;
 if (aim) { if (!(best = spotAim(w, h))) return false; }
     else for (let k = 0; k < 260; k++) {
@@ -407,6 +411,18 @@ if (aim) { if (!(best = spotAim(w, h))) return false; }
       some(true); some(false);
     }
   };
+  // Пара разных мест: на участке W×H стоит a, а на зеркальном b (так просил Саша: два одинаковых стадиона или рынка на карте ни к чему).
+  // Внутри этих двух участков карта не зеркальна, их границы лежат в поле lot у местных. Остальное место одинаковое, поэтому игрокам по-прежнему поровну.
+  const uneven = (W, H, a, b) => place(W, H, (x, y) => {
+    const from = crowd.length; alone = true;
+    for (const [k, X, Y] of [[a, x, y], [b, N - x - W, N - y - H]]) {
+      const [w, h] = SPAN[k] || [W, H], n = crowd.length; spot = [X + (W - w >> 1), Y + (H - h >> 1)]; LOTS[k](W);
+      for (const c of crowd.slice(n)) c.lot = [X, Y, W, H];
+    }
+    alone = false; spot = null; for (const c of later.splice(0)) keep[c] = 1; area(keep, x, y, W, H, 1);
+    return crowd.length > from;
+  });
+  const SPAN = { stadium: [16, 11], market: [13, 11], dk: [12, 10], cemetery: [12, 10] };
   const roomier = (W, H, w, h, fn) => place(W, H, fn, false, 0, true) || place(w, h, fn, false, 0, true); // сначала ищем участок с местом под площадку, нет такого — ставим один дом
   const LOTS = {
     // двор-колодец: дом сверху и по бокам
@@ -436,18 +452,18 @@ if (aim) { if (!(best = spotAim(w, h))) return false; }
       for (let i = 0; i < k; i++) if (R() < .9) add(shell ? 'shell' : 'garage', x + i * 2, y, 2, 2);
       if (R() < .7) add('car', x + int(0, k * 2 - 2), y + 3, 2, 1); if (R() < .6) add('tyres', x + int(0, k * 2 - 1), y + 2, 1, 1, 0, P);
     }); },
-    // маленькие места с людьми, ими затыкаем проходы (см. plug): гаражный кооператив, базар на пятачке, склад
-    remont: () => { const k = aim && fitsAim(8, 5) ? 4 : 3; return place(k * 2, 5, (x, y) => {
+    // маленькие места с людьми, ими затыкаем проходы (см. plug), W — ширина участка: гаражный кооператив, базар на пятачке, склад
+    remont: (W = 8) => { const k = W >> 1; return place(k * 2, 5, (x, y) => {
       const w = k * 2; area(surf, x, y + 2, w, 3, 8, lawn); for (let i = 0; i < k; i++) add(R() < .3 ? 'shell' : 'garage', x + i * 2, y, 2, 2);
       add('car', x + int(1, w - 3), y + 3, 2, 1); add('tyres', x, y + 3, 1, 1, 0, P); add('barrels', x + w - 1, y + 4);
       crowd.push({ k: 'mechanic', n: 2, box: [x, y + 2, w, 3], at: [x + k, y + 3] });
     }); },
-    bazar: () => { const w = aim && fitsAim(8, 5) ? 8 : 5; return place(w, 5, (x, y) => {
+    bazar: (W = 8) => { const w = W > 7 ? 8 : 5; return place(w, 5, (x, y) => {
       area(surf, x, y, w, 5, 1, lawn); for (let i = 0; i < w - 1; i += 3) { add(pick(['kiosk', 'kiosk2', 'stall']), x + i, y, 2, 1); if (i + 3 < w) add('stall', x + i + 1, y + 3, 2, 1); }
       add('bin', x + 2, y, 1, 1, 0, P); add('lamp', x + w - 1, y + 4, 1, 1, 0, P);
       crowd.push({ k: 'seller', n: 2, box: [x, y + 1, w, 4], at: [x + w / 2, y + 2] });
     }); },
-    sklad: () => { const w = aim && fitsAim(8, 5) ? 8 : 5; return place(w, 5, (x, y) => {
+    sklad: (W = 8) => { const w = W > 7 ? 8 : 5; return place(w, 5, (x, y) => {
       area(surf, x, y, w, 5, 8, lawn); for (let i = 0; i < w - 1; i += 3) add('container', x + i, y, 2, 1); add('container', x + int(1, w - 3), y + 4, 2, 1); add('crates', x + w - 1, y + 4); add('spool', x, y + 3);
       crowd.push({ k: 'loader', n: 2, box: [x, y + 1, w, 4], at: [x + w / 2, y + 2.5] });
     }); },
@@ -517,7 +533,7 @@ if (aim) { if (!(best = spotAim(w, h))) return false; }
     boiler: () => place(9, 6, (x, y) => { area(surf, x, y, 9, 6, 8, lawn); add('boiler', x, y, 6, 4); add('coal', x + 7, y + 1, 2, 2); add('tyres', x + 6, y + 5, 1, 1, 0, P); }),
     stadium: () => place(16, 11, (x, y) => {
       add('tribune', x + 3, y, 10, 2); area(surf, x + 1, y + 2, 14, 9, 11, lawn); add('field', x + 1, y + 2, 14, 9, 0, P);
-      props.push(['goal', x + 1, y + 5, 1, 3, 0], ['goal', N - x - 2, N - y - 8, 1, 3, 2], ['goal', x + 14, y + 5, 1, 3, 2], ['goal', N - x - 15, N - y - 8, 1, 3, 0]);
+      props.push(['goal', x + 1, y + 5, 1, 3, 0], ['goal', x + 14, y + 5, 1, 3, 2]); // зеркальной пары у стадиона нет, см. uneven
       for (const i of [1, 14]) add('lamp', x + i, y, 1, 1, 0, P);
       crowd.push({ k: 'fan', n: 4, box: [x + 1, y + 2, 14, 5], at: [x + 8, y + 4] });
     }),
@@ -664,10 +680,10 @@ if (aim) { if (!(best = spotAim(w, h))) return false; }
   const draw = o => Object.entries(o).filter(([k]) => !ONLY[k] || ONLY[k].includes(kind)).map(([k, w]) => [k, R() ** (1 / w)]).sort((a, b) => b[1] - a[1]).map(q => q[0]);
   // Где от угла до угла можно пройти, никому не попавшись на глаза: точки такого пути, а нет его — null. Патрули не считаем, они ходят
   const loophole = () => {
-    const seen = new Uint8Array(N * N), look = (x, y, w, h, r, k) => { // видят на sight, а гонятся не дальше leash от места (как within в sim.js)
-      const m = Math.min(r, k); for (const [X, Y] of [[x, y], [N - x - w, N - y - h]]) for (let j = Math.max(0, Math.floor(Y - m)); j < Math.min(N, Y + h + m); j++) for (let i = Math.max(0, Math.floor(X - m)); i < Math.min(N, X + w + m); i++) seen[j * N + i] = 1;
+    const seen = new Uint8Array(N * N), look = (x, y, w, h, r, k, one) => { // видят на sight, а гонятся не дальше leash от места (как within в sim.js)
+      const m = Math.min(r, k); for (const [X, Y] of one ? [[x, y]] : [[x, y], [N - x - w, N - y - h]]) for (let j = Math.max(0, Math.floor(Y - m)); j < Math.min(N, Y + h + m); j++) for (let i = Math.max(0, Math.floor(X - m)); i < Math.min(N, X + w + m); i++) seen[j * N + i] = 1;
     };
-    for (const { k, mix, box } of crowd) { const d = DEF[mix ? mix[0] : k]; look(...box, d.sight, d.leash / 2); }
+    for (const { k, mix, box, lot } of crowd) { const d = DEF[mix ? mix[0] : k]; look(...box, d.sight, d.leash / 2, !!lot); }
     for (const [x, y] of gardens) look(x + 1, y + 1, 6, 6, DEF.granny.sight - 2, 9);
     for (const [x, y] of churches) look(x, y, 9, 8, DEF.priest.sight - 2, 9);
     for (const [x, y, w, h] of woods) look(x, y, w, h, 1.5, 9);
@@ -678,11 +694,20 @@ if (aim) { if (!(best = spotAim(w, h))) return false; }
       for (const d of [1, -1, N, -N]) { const e = c + d, a = e % N, b = e / N | 0; if (Math.min(a, b, N - 1 - a, N - 1 - b) > 1 && prev[e] < 0 && !solid(grid[e]) && !seen[e]) { prev[e] = c; q.push(e); } } }
     return null;
   };
-  const plug = n => { while (n-- > 0) { aim = loophole(); const ok = aim?.length && PLUG.lots.map(k => [k, R()]).sort((a, b) => a[1] - b[1]).some(([k]) => LOTS[k](1)); aim = null; if (!ok) return; } };
+  const little = () => { const [a, b] = PLUG.lots.map(k => [k, R()]).sort((p, q) => p[1] - q[1]).map(q => q[0]); return uneven(8, 5, a, b) || uneven(6, 5, a, b); }; // маленькие места, напротив друг друга всегда разные
+  const plug = n => {
+    while (n-- > 0 && (aim = loophole())?.length) { const garden = R() < PLUG.garden; if (!(garden && LOTS.dachas(1) || little() || !garden && LOTS.dachas(1))) break; }
+    aim = null;
+  };
   // места с людьми: просторные ставим раньше дальних свалок, пока есть место
   const must = ALWAYS[kind] || { big: [], back: [] }, set = [...new Set([...must.big, ...draw(BIG)])].slice(0, BIG_N[N]), ROOM = ['stadium', 'school', 'factory', 'market', 'station', 'cemetery', 'dk'];
   if (kind === 'winter' && !LOTS.pond()) return null; // раньше всех, чтобы достался середине карты: там дерутся
-  for (const k of ROOM) if (set.includes(k)) LOTS[k]();
+  const spent = new Set(); // стадион и рынок — напротив друг друга или другого места с людьми
+  for (const k of ROOM) if (set.includes(k) && !spent.has(k)) {
+    if (k !== 'stadium' && k !== 'market') { LOTS[k](); continue; }
+    const mates = Object.keys(SPAN).filter(q => q !== k && !spent.has(q)).map(q => [q, R() + set.includes(q)]).sort((p, q) => q[1] - p[1]).map(q => q[0]), W = q => Math.max(SPAN[k][0], SPAN[q][0]);
+    for (const q of mates) if (uneven(W(q), 11, k, q)) { spent.add(k).add(q); break; }
+  }
   // --- остальные свалки: далеко и почти поровну от игроков ---
   if (!findRes(DUMP.center, ROOMY[N], (x, y) => Math.hypot(x - C, y - C) < 13 && fair(x, y) > .68)) return null;
   if (many) {
@@ -731,6 +756,7 @@ if (aim) { if (!(best = spotAim(w, h))) return false; }
   plug(PLUG.n[N]); // пока есть место
   const crews = ['site', 'trench'], more = k => R() < CHANCE[k] && LOTS[k](); crews.forEach(more);
   LOTS.slab() || LOTS.row(); yards(); // хотя бы пара жилых домов с площадкой нужна любой карте, поэтому один ставим раньше остальных зданий
+  for (let k = 0; k < PLUG.more; k++) little();
   statues(MONU_N[N]);
   if (!plazas) return null;
   build(BACK_N[N]);
@@ -836,10 +862,10 @@ if (aim) { if (!(best = spotAim(w, h))) return false; }
     const spots = cells(x - 1, y - 1, 11, 11), at = [x + 4.5, y + 4.5]; if (!spots.length) continue;
     posts.push({ k: 'priest', n: 1, spots, at }, { k: 'priest', n: 1, spots: back(spots), at: back([at])[0] });
   }
-  for (const { k, mix, n, say, box, at } of crowd) { // продавцы, болельщики, обходчики: каждый гуляет по своему месту
+  for (const { k, mix, n, say, box, at, lot } of crowd) { // продавцы, болельщики, обходчики: каждый гуляет по своему месту
     const spots = cells(...box); if (!spots.length) continue;
     const [x, y, w, h] = box;
-    posts.push({ k, mix, n, say, spots, at, box }); posts.push({ k, mix, n, say, spots: back(spots), at: back([at])[0], box: [N - x - w, N - y - h, w, h] });
+    posts.push({ k, mix, n, say, spots, at, box, lot }); if (!lot) posts.push({ k, mix, n, say, spots: back(spots), at: back([at])[0], box: [N - x - w, N - y - h, w, h] });
   }
   for (const [x, y] of pubs) for (const [a, b] of [[x, y], [N - x - 7, N - y - 8]]) { // пьяный гуляет перед входом, door — откуда выходят друзья
     const box = [a, b + 5, 7, 3], spots = cells(...box); if (spots.length) posts.push({ k: 'drunk', n: 1, spots, at: [a + 3, b + 6.5], box, door: [a + 2.95, b + 5.4] });
