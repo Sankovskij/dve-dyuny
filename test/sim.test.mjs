@@ -11,7 +11,7 @@ import { Bot as Rival } from '../src/bot.js';
 import { STEPS, survey } from '../src/teach.js';
 import { Bot, style } from './bot.mjs';
 import { armsOf, routes, signal } from '../src/traffic.js';
-import { RAID, FACTIONS, RIVAL, START_HP, builtHp, FROST, RANGER, WOOD_SURF, EDGE, ICE, ICE_SURF, AGGRO, BACK, MONU, ONLY, BIG, HOMES, LAMP, LIVING, BONUS, DEF, KINDS, TRAFFIC, STEAL, ROB, STORM, QUEUE_MAX, solid, SIGHT, SOBER, SIZES, SWAT, GUARD, MATES, PUB, DUMP, FACS, INCOME, TRAIN, sideOf, LOCAL, NONE, NPC, TALK, WORDS, TYPES } from '../src/defs.js';
+import { canPlace, RAID, FACTIONS, RIVAL, START_HP, builtHp, FROST, RANGER, WOOD_SURF, EDGE, ICE, ICE_SURF, AGGRO, BACK, MONU, ONLY, BIG, HOMES, LAMP, LIVING, BONUS, DEF, KINDS, TRAFFIC, STEAL, ROB, STORM, QUEUE_MAX, solid, SIGHT, SOBER, SIZES, SWAT, GUARD, MATES, PUB, DUMP, FACS, INCOME, TRAIN, sideOf, LOCAL, NONE, NPC, TALK, WORDS, TYPES } from '../src/defs.js';
 import { Feed, Mirror, diff, patch } from '../src/delta.js';
 import { View } from '../src/view.js';
 import { ACTS, Keys, SCHEMES, assign, banned, comboOf, same, share } from '../src/keys.js';
@@ -128,6 +128,17 @@ if (part('map'))
     const m = genMap(seed, N), p = new Sim(m).path; assert.equal(m.N, N); assert(m.posts.some(p => p.k === 'granny'), 'бабка есть'); assert(m.res.length >= 8);
     for (let i = 0; i < N * N; i++) assert.equal(m.grid[i], m.grid[N * N - 1 - i], 'карта симметрична');
     for (const [x, y] of m.starts) for (const r of m.res) { const q = p.find(...p.nearestFree(x + 1.5, y + 3.5), r[0] + 2, r[1] + 2, r[0] + 2, r[1] + 2, 0).at(-1); assert(q && Math.hypot(q[0] - r[0] - 2, q[1] - r[1] - 2) < 1.5, `до свалки можно дойти, карта ${seed}, ${N}`); }
+  }
+  { // карта плотная: людей хватает, но у каждой ничьей свалки есть место под базу
+    let folk = 0; const cards = 60;
+    for (let seed = 1; seed <= cards; seed++) {
+      const m = genMap(seed * 17 + 3); for (const p of m.posts) folk += p.n / cards;
+      for (const [x, y] of m.res.slice(2)) {
+        let ok = false; for (let j = y - 5; j < y + 7 && !ok; j++) for (let i = x - 5; i < x + 7 && !ok; i++) ok = Math.hypot(i - x - .5, j - y - .5) < 5.6 && canPlace('gop_base', i, j, m.N, m.grid, (a, b) => a >= x && b >= y && a < x + 4 && b < y + 4);
+        assert(ok, `у свалки есть место под базу, карта ${seed * 17 + 3}`);
+      }
+    }
+    console.log('местных на маленькой карте в среднем:', folk.toFixed(1)); assert(folk > 30, 'маленькая карта не пустая');
   }
   const looks = new Set(), often = {}, trams = [0, 0, 0];
   for (let seed = 1; seed <= 300; seed++) {
@@ -477,11 +488,11 @@ for (let seed = 1, n = 0; n < 8; seed++) {
 // дед не плетётся за патрулём и не ездит сквозь полицейских
 {
   let slow = 0, over = 0, T = 0;
-  for (let seed = 1, n = 0; n < 6; seed++) {
+  for (let seed = 1, n = 0; n < 20; seed++) {
     const m = genMap(seed); if (!m.posts.some(p => p.k === 'ded')) continue; n++;
     const s = new Sim({ ...m, tram: null }), d = [...s.all('unit')].find(u => u.type === 'ded'), l = cops(s); for (let i = 0; i < 20 * 120; i++) { s.step(); T++; const q = Math.min(...l.map(u => Math.hypot(u.x - d.x, u.y - d.y))); if (q < 3 && d.v < 2) slow++; if (q < .9) over++; }
   }
-  console.log('дед застрял за патрулём, % времени:', (slow / T * 100).toFixed(1), 'проехал сквозь:', (over / T * 100).toFixed(2)); assert(slow / T < .03 && over / T < .005); // в среднем по сотне карт около 1.9%, на шести картах гуляет
+  console.log('дед застрял за патрулём, % времени:', (slow / T * 100).toFixed(1), 'проехал сквозь:', (over / T * 100).toFixed(2)); assert(slow / T < .03 && over / T < .005); // в среднем около 2–2.5%, на шести картах гуляло до 3.3, поэтому карт двадцать
 }
 // дед пропускает трамвай
 for (let seed = 1, n = 0; n < 6; seed++) {
