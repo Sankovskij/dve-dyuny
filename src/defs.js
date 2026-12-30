@@ -115,8 +115,8 @@ export const STEAL = { take: 15, rest: 14 }; // сколько уносит за
 export const ROB = { take: 50, rest: 20 };
 DEF.fizruk = local('Физрук', 'Следит за школой и турниками', { hp: 120, dmg: 12, speed: 3.6, sight: 5, leash: 8, chase: 12 });
 DEF.fan = local('Болельщик', 'Гуляет у стадиона компанией', { hp: 75, dmg: 8, speed: 3.2, sight: 4.5, leash: 9, chase: 11 });
-DEF.mechanic = local('Механик', 'Чинит автобусы', { hp: 110, dmg: 12, speed: 2.9, sight: 4.5, leash: 7, chase: 9 });
-DEF.loader = local('Грузчик', 'Таскает баулы на автостанции', { hp: 140, dmg: 14, speed: 2.6, sight: 4, leash: 7, chase: 8 });
+DEF.mechanic = local('Механик', 'Чинит всё, что ещё ездит', { hp: 110, dmg: 12, speed: 2.9, sight: 4.5, leash: 7, chase: 9 });
+DEF.loader = local('Грузчик', 'Таскает баулы и ящики', { hp: 140, dmg: 14, speed: 2.6, sight: 4, leash: 7, chase: 8 });
 DEF.groom = local('Жених', 'Гуляет у дома культуры с невестой', { robs: true, hp: 100, dmg: 11, speed: 3, sight: 4.5, leash: 8, chase: 10 });
 DEF.bride = local('Невеста', 'Гуляет у дома культуры с женихом', { robs: true, hp: 80, dmg: 10, speed: 3.1, sight: 4.5, leash: 8, chase: 10 });
 DEF.seller = local('Продавщица', 'Торгует на рынке', { hp: 80, dmg: 8, speed: 2.8, sight: 4, leash: 6, chase: 7 });
@@ -154,8 +154,15 @@ export const CHANCE = { court: .7, site: .6, slab: .85, row: .5, dachas: .85, bl
 // Чем одна карта отличается от другой. Из каждой таблицы карта тянет несколько случайных имён без повторов, число — как часто имя выпадает по сравнению с соседями по таблице.
 // Порядок важен: место достаётся сначала BIG, потом MONU, потом BACK. Имя — это модель в PROPS (для BIG и BACK ещё и участок в LOTS).
 // BIG — места с людьми. BIG_N — сколько их на карте каждого размера.
-export const BIG = { school: 1.3, church: 1.5, market: 1.3, gas: 1.6, dk: .8, stadium: 1.2, cemetery: 1.1, station: 1.8, pub: 6 };
-export const BIG_N = { 80: 4, 90: 5, 100: 7, 110: 8, 120: 8 };
+export const BIG = { school: 1.3, church: 1.6, market: 1.3, gas: 3, dk: .8, stadium: 1.2, cemetery: 1.1, station: 1.8, pub: 9 };
+export const BIG_N = { 80: 5, 90: 6, 100: 7, 110: 8, 120: 8 };
+// PLUG — чтобы от угла до угла трудно было пройти, никому не попавшись на глаза: генератор ищет такой проход и ставит рядом небольшое место с людьми. lots — какие бывают (на зеркальных местах всегда разные), garden — как часто вместо них дачи, n — сколько раз пробует, more — сколько таких мест ставит ещё просто так,
+// reach — не дальше стольких клеток от прохода, home — не ближе стольких клеток к базам.
+export const PLUG = { lots: ['remont', 'bazar', 'sklad'], garden: .25, n: { 80: 5, 90: 4, 100: 3, 110: 4, 120: 4 }, more: 1, reach: 9, home: 18 };
+// ROOMY — сколько клеток от середины ничьей свалки остаётся пустыми: там дерутся и ставят базу. На маленькой карте меньше, чтобы она была плотнее.
+export const ROOMY = { 80: 4.5, 90: 5, 100: 5, 110: 5.5, 120: 5.5 };
+// FILL — чем заполняем остатки места: blocks — сколько раз пробуем поставить ещё квартал, trees — деревья и кусты, оба числа для поля 80×80, на больших растут вместе с площадью.
+export const FILL = { blocks: 24, trees: 140 };
 // MONU — памятники на площадях у дороги: { сторона постамента в клетках: { имя: вес } }, площадь на 4 клетки шире. У каждой пары зеркальных площадей памятники разные.
 // MONU_N — сколько пар площадей на карте.
 export const MONU = {
@@ -166,7 +173,7 @@ export const MONU = {
 };
 export const MONU_N = { 80: 2, 90: 2, 100: 3, 110: 3, 120: 4 };
 // BACK — здания для вида, людей при них нет. Не влезло одно — пробуем следующее. BACK_N — сколько их на карте, BACK_EARLY — сколько из них ставим раньше небольших мест с людьми, пока есть место для больших.
-export const BACK = { hotel: 1.1, brutal: .8, ruin: 1, boiler: 1, tower: 1, pigeons: 1, avtodor: 1.3, dyrka: 1.3, robot: 1.2, silos: 1.2, vysotka: 1.8, sovetov: 2, metro: 2, casino: 2.2, ostankino: 1.2, kosmos: 1.6, knizhka: 1.2, kolodec: 1.2, avrora: 6, stela: 1.2, kresty: 3, cottage: 1.2, video: 1.2, rumka: 1.2, obmen: 1.2 };
+export const BACK = { hotel: 2.5, brutal: .8, ruin: 1, boiler: 1, tower: 1, pigeons: 1, avtodor: 1.3, dyrka: 2.2, robot: 1.2, silos: 1.2, vysotka: 3, sovetov: 3, metro: 5, casino: 4, ostankino: 1.2, kosmos: 1.6, knizhka: 1.2, kolodec: 1.2, avrora: 6, stela: 1.2, kresty: 5, cottage: 1.2, video: 1.2, rumka: 1.2, obmen: 1.2 };
 export const BACK_N = { 80: 3, 90: 3, 100: 4, 110: 4, 120: 5 };
 export const BACK_EARLY = { 80: 2, 90: 2, 100: 2, 110: 3, 120: 3 };
 // ALWAYS — что на картах этого вида есть всегда, если влезет: big — места с людьми, back — для вида. ONLY — имена, которые бывают не на всех видах карт: { имя: [виды из KINDS] }, годится для любой таблицы.

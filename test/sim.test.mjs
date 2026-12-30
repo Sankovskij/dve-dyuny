@@ -11,7 +11,7 @@ import { Bot as Rival } from '../src/bot.js';
 import { STEPS, survey } from '../src/teach.js';
 import { Bot, style } from './bot.mjs';
 import { armsOf, routes, signal } from '../src/traffic.js';
-import { RAID, FACTIONS, RIVAL, START_HP, builtHp, FROST, RANGER, WOOD_SURF, EDGE, ICE, ICE_SURF, AGGRO, BACK, MONU, ONLY, BIG, HOMES, LAMP, LIVING, BONUS, DEF, KINDS, TRAFFIC, STEAL, ROB, STORM, QUEUE_MAX, solid, SIGHT, SOBER, SIZES, SWAT, GUARD, MATES, PUB, DUMP, FACS, INCOME, TRAIN, sideOf, LOCAL, NONE, NPC, TALK, WORDS, TYPES } from '../src/defs.js';
+import { canPlace, RAID, FACTIONS, RIVAL, START_HP, builtHp, FROST, RANGER, WOOD_SURF, EDGE, ICE, ICE_SURF, AGGRO, BACK, MONU, ONLY, BIG, HOMES, LAMP, LIVING, BONUS, DEF, KINDS, TRAFFIC, STEAL, ROB, STORM, QUEUE_MAX, solid, SIGHT, SOBER, SIZES, SWAT, GUARD, MATES, PUB, DUMP, FACS, INCOME, TRAIN, sideOf, LOCAL, NONE, NPC, TALK, WORDS, TYPES } from '../src/defs.js';
 import { Feed, Mirror, diff, patch } from '../src/delta.js';
 import { View } from '../src/view.js';
 import { ACTS, Keys, SCHEMES, assign, banned, comboOf, same, share } from '../src/keys.js';
@@ -19,6 +19,8 @@ import { ACTS, Keys, SCHEMES, assign, banned, comboOf, same, share } from '../sr
 class Sim extends Game { constructor(map, facs, fog) { super(map, facs, fog, 0); this.trains = []; this.cars.all = []; } } // без стартовых рабочих: их каждая проверка нанимает сама; без поездов и машин: они проверяются отдельно, в частях train и cars
 
 // пустырь в центре карты: бои не зависят от застройки
+// карта зеркальна везде, кроме участков, где напротив стоят разные места с людьми (uneven в map.js): их границы лежат в lot у местных
+const mirrored = (m, arr, what) => { const { N } = m, free = new Set(); for (const p of m.posts) if (p.lot) { const [x, y, w, h] = p.lot; for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) free.add(j * N + i).add(N * N - 1 - j * N - i); } for (let i = 0; i < N * N; i++) if (!free.has(i)) assert.equal(arr[i], arr[N * N - 1 - i], what); };
 const arena = () => { const m = genMap(3); m.grid.fill(0); m.posts = []; m.tram = null; return m; };
 const run = (s, sec) => { for (let i = 0; i < sec * 20; i++) s.step(); };
 const mine = (s, o, t) => [...s.ents.values()].filter(e => e.o === o && e.role === t);
@@ -63,7 +65,10 @@ if (part('kinds'))
     const m = genMap(seed + kind.length * 1000 + kind.charCodeAt(0), 80, kind), { grid, surf, N } = m, kinds = new Set(m.props.map(p => p[0])); assert.equal(m.kind, kind); cards++;
     const { posts, ...open } = m, got = unpackMap(JSON.parse(JSON.stringify({ k: 'i', me: 1, names: [], facs: [], ...packMap(m) }))); // карта, какой её получает гость
     assert.deepEqual(got, JSON.parse(JSON.stringify(open), (k, v) => k === 'grid' ? grid : k === 'surf' ? surf : v), 'гость получает всю карту'); assert.deepEqual(links(got), links(m), 'заезды у гостя те же');
-    for (let i = 0; i < N * N; i++) { assert.equal(grid[i], grid[N * N - 1 - i]); if (kind !== 'sea') assert.equal(surf[i], surf[N * N - 1 - i], 'покрытие симметрично'); }
+    mirrored(m, grid, 'карта симметрична'); if (kind !== 'sea') mirrored(m, surf, 'покрытие симметрично');
+    for (const t of ['tribune', 'marketgate']) assert(m.props.filter(p => p[0] === t).length < 2, `стадион и рынок на карте одни: ${t}, карта ${seed}, ${kind}`);
+    for (const [t, l, n] of [['marketgate', ['stall', 'container'], 13], ['grave', ['grave', 'cross', 'bare'], 16]]) for (const p of m.posts) if (p.lot && (t === 'grave' ? p.say === 'grave' : p.k === 'gadalka')) { const [x, y, w, h] = p.lot, k = m.props.filter(q => l.includes(q[0]) && q[1] >= x && q[2] >= y && q[1] < x + w && q[2] < y + h).length; assert(k >= n, `место построено целиком: ${t}, ${k}, карта ${seed}, ${kind}`); }
+    { const own = m.posts.filter(p => p.lot), at = (x, y) => own.filter(p => p.lot[0] === x && p.lot[1] === y).map(p => p.k + (p.mix || '') + (p.say || '')).sort().join(); for (const { lot: [x, y, w, h] } of own) { const a = at(x, y), b = at(N - x - w, N - y - h); assert(a && b && a !== b, `напротив стоит другое место с людьми, карта ${seed}, ${kind}`); } }
     for (const k of kinds) seen.add(k); sets.add([...Object.keys(BIG), ...Object.keys(BACK), ...STATUES].filter(k => kinds.has(AS[k] || k)).join());
     for (const k in ONLY) assert(!kinds.has(k) || ONLY[k].includes(kind), `${k} не бывает на карте вида ${kind}`);
     for (const p of m.posts) { assert((p.mix || [p.k]).every(k => DEF[k] && NPC.back[k] && TALK[k])); assert(p.route || p.spots.length); }
@@ -126,13 +131,32 @@ if (part('map'))
 {
   for (const { N } of SIZES.slice(1)) for (let seed = 1; seed <= 60; seed++) { // большие карты
     const m = genMap(seed, N), p = new Sim(m).path; assert.equal(m.N, N); assert(m.posts.some(p => p.k === 'granny'), 'бабка есть'); assert(m.res.length >= 8);
-    for (let i = 0; i < N * N; i++) assert.equal(m.grid[i], m.grid[N * N - 1 - i], 'карта симметрична');
+    mirrored(m, m.grid, 'карта симметрична');
     for (const [x, y] of m.starts) for (const r of m.res) { const q = p.find(...p.nearestFree(x + 1.5, y + 3.5), r[0] + 2, r[1] + 2, r[0] + 2, r[1] + 2, 0).at(-1); assert(q && Math.hypot(q[0] - r[0] - 2, q[1] - r[1] - 2) < 1.5, `до свалки можно дойти, карта ${seed}, ${N}`); }
+  }
+  { // карта плотная: людей хватает, но у каждой ничьей свалки есть место под базу
+    let folk = 0; const cards = 60;
+    for (let seed = 1; seed <= cards; seed++) {
+      const m = genMap(seed * 17 + 3); for (const p of m.posts) folk += p.n / cards;
+      for (const [x, y] of m.res.slice(2)) {
+        let ok = false; for (let j = y - 5; j < y + 7 && !ok; j++) for (let i = x - 5; i < x + 7 && !ok; i++) ok = Math.hypot(i - x - .5, j - y - .5) < 5.6 && canPlace('gop_base', i, j, m.N, m.grid, (a, b) => a >= x && b >= y && a < x + 4 && b < y + 4);
+        assert(ok, `у свалки есть место под базу, карта ${seed * 17 + 3}`);
+      }
+    }
+    // вторая база целиком: хотя бы у одной ничьей свалки встают главное здание, казарма и ларёк
+    for (const { N } of SIZES) for (let seed = 1; seed <= 25; seed++) {
+      const m = genMap(seed * 13, N), gap = (a, b) => a[0] > b[0] + b[2] || b[0] > a[0] + a[2] || a[1] > b[1] + b[2] || b[1] > a[1] + a[2];
+      assert(m.res.slice(2).some(([x, y]) => {
+        const spots = t => { const z = DEF[t].size, l = []; for (let j = y - 1 - z; j <= y + 5; j++) for (let i = x - 1 - z; i <= x + 5; i++) if (canPlace(t, i, j, N, m.grid, (a, b) => a >= x && b >= y && a < x + 4 && b < y + 4)) l.push([i, j, z]); return l; };
+        const army = spots('gop_army'), eco = spots('gop_eco'); return spots('gop_base').some(p => army.some(q => gap(p, q) && eco.some(o => gap(o, p) && gap(o, q))));
+      }), `есть место под вторую базу, ${N}, карта ${seed * 13}`);
+    }
+    console.log('местных на маленькой карте в среднем:', folk.toFixed(1)); assert(folk > 30, 'маленькая карта не пустая');
   }
   const looks = new Set(), often = {}, trams = [0, 0, 0];
   for (let seed = 1; seed <= 300; seed++) {
     const m = genMap(seed), { grid, N, res, starts } = m, has = t => m.props.some(p => p[0] === t);
-    for (let i = 0; i < N * N; i++) assert.equal(grid[i], grid[N * N - 1 - i], 'карта симметрична');
+    mirrored(m, grid, 'карта симметрична');
     const path = new Sim(m).path, walk = (o, r) => { let [x, y] = path.nearestFree(starts[o][0] + 1.5, starts[o][1] + 3.5), d = 0; for (const [a, b] of path.find(x, y, r[0] + 2, r[1] + 2, r[0] + 2, r[1] + 2, 0)) { d += Math.hypot(a - x, b - y); x = a; y = b; } assert(Math.hypot(x - r[0] - 2, y - r[1] - 2) < 1.5, 'до свалки можно дойти'); return d; };
     assert(res.length >= 6);
     res.forEach((r, i) => {
@@ -382,7 +406,7 @@ if (part('many')) {
   let slow = 0; const seats = new Set();
   for (const n of [3, 4]) for (const { N: size } of SIZES) for (const kind in KINDS) for (let seed = 1; seed <= 6; seed++) {
     const N = sideOf(size, n), t0 = performance.now(), m = genMap(seed * 131 + n, N, kind, n), at = `${n} игрока, ${kind}, ${N}, карта ${seed}`; slow = Math.max(slow, performance.now() - t0);
-    assert.equal(m.starts.length, n); assert(N > size); if (n === 4) for (let i = 0; i < N * N; i++) assert.equal(m.grid[i], m.grid[N * N - 1 - i], 'карта симметрична');
+    assert.equal(m.starts.length, n); assert(N > size); if (n === 4) mirrored(m, m.grid, 'карта симметрична');
     for (const p of m.props) assert(MODELS[p[0]]); assert.equal(m.posts.filter(p => p.k === 'cop').length, NPC.patrols[N]);
     const b = m.starts.map(base); for (const p of b) for (const q of b) assert(p === q || D(p, q) > 60, 'базы далеко друг от друга, ' + at); seats.add(b.map(([x, y]) => (x > N / 2 ? 1 : 0) + (y > N / 2 ? 2 : 0)).join(''));
     assert.equal(m.res.filter(r => r[2] === DUMP.home).length, n, 'домашних свалок по числу игроков, ' + at);
@@ -477,11 +501,11 @@ for (let seed = 1, n = 0; n < 8; seed++) {
 // дед не плетётся за патрулём и не ездит сквозь полицейских
 {
   let slow = 0, over = 0, T = 0;
-  for (let seed = 1, n = 0; n < 6; seed++) {
+  for (let seed = 1, n = 0; n < 20; seed++) {
     const m = genMap(seed); if (!m.posts.some(p => p.k === 'ded')) continue; n++;
     const s = new Sim({ ...m, tram: null }), d = [...s.all('unit')].find(u => u.type === 'ded'), l = cops(s); for (let i = 0; i < 20 * 120; i++) { s.step(); T++; const q = Math.min(...l.map(u => Math.hypot(u.x - d.x, u.y - d.y))); if (q < 3 && d.v < 2) slow++; if (q < .9) over++; }
   }
-  console.log('дед застрял за патрулём, % времени:', (slow / T * 100).toFixed(1), 'проехал сквозь:', (over / T * 100).toFixed(2)); assert(slow / T < .03 && over / T < .005); // в среднем по сотне карт около 1.9%, на шести картах гуляет
+  console.log('дед застрял за патрулём, % времени:', (slow / T * 100).toFixed(1), 'проехал сквозь:', (over / T * 100).toFixed(2)); assert(slow / T < .03 && over / T < .005); // в среднем около 2–2.5%, на шести картах гуляло до 3.3, поэтому карт двадцать
 }
 // дед пропускает трамвай
 for (let seed = 1, n = 0; n < 6; seed++) {
