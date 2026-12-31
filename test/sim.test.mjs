@@ -948,6 +948,35 @@ if (part('cars')) {
   // бобик едет по вызову сквозь поток и доезжает
   for (const [m, id] of maps.slice(0, 40).filter((_, i) => i % 4 === 0)) { const s = new Game({ ...m, posts: [], tram: null, rails: [] }, ['gop', 'goth', 'alco', 'gop'], false, 0); run(s, 25); const by = s.addUnit('gop_worker', 0, ...s.path.nearestFree(m.N / 2, m.N / 2)); by.stun = 1e9; const q = s.dispatch({ by }); q.bold = false; assert(live(s, by, 40, () => q.k !== 'ride'), 'бобик доехал, ' + id); }
 }
+// Уровни соперника: чем отличаются, честно ли играют
+if (part('levels')) {
+  // три уровня: простой и нормальный живут на одном месте, сложный ставит базы у ничьих свалок. Соперник отдаёт только приказы, сам в партии ничего не меняет
+  let far = 0;
+  ['day', 'winter', 'river', 'sea'].forEach((kind, n) => { for (const level in RIVAL) {
+    const s = new Game(genMap(300 + n, 80, kind), [FACS[n % 3], FACS[(n + 1) % 3]]), r = new Rival(s, 1, level), id = `${level}, ${kind}`, k = RIVAL[level], away = () => mine(s, 1, 'base').filter(b => Math.hypot(b.cx - r.home.x, b.cy - r.home.y) > 16);
+    for (let i = 0; i < 540 * 20 && s.over < 0; i++) {
+      s.step(); s.fx.length = 0;
+      if (s.tick % 400) { r.step(); continue; }
+      const real = s.command, todo = [], look = () => JSON.stringify([s.food, [...s.ents.values()].map(e => [e.id, e.o, e.x, e.y, e.hp, e.prog, e.q])]), was = look();
+      s.command = (o, c) => { assert.equal(o, 1, 'командует только за себя, ' + id); todo.push(c); }; r.step(); s.command = real;
+      assert.equal(look(), was, 'соперник не меняет партию в обход приказов, ' + id); for (const c of todo) s.command(1, c);
+    }
+    if (level === 'hard') far += away().length > 0; else assert.equal(away().length, 0, 'живёт на одном месте, ' + id);
+    if (s.over < 0) assert(mine(s, 1, 'eco').length >= k.eco.filter(q => q < 400).length, 'точки добычи стоят, ' + id);
+  } });
+  assert(far >= 3, `сложный ставит базы у соседних свалок: ${far} из 4`);
+
+  // без рабочих никто ничего не построит, даже фундамент: ни приказом мимо правил, ни сам соперник
+  for (const level in RIVAL) {
+    const s = new Sim(genMap(3), ['gop', 'goth']), r = new Rival(s, 1, level), kill = () => { for (const u of mine(s, 1, 'worker')) s.remove(u); }, sites = () => [...s.all('building')].filter(b => b.o === 1 && b.prog < 1).length;
+    s.food[1] = 5000; const [x, y] = r.site('eco'), w = (hire(s, 1), mine(s, 1, 'worker')[0]), f = s.addUnit('goth_melee', 1, w.x, w.y), n = [...s.all('building')].length;
+    for (const ids of [[], [f.id], [99999], undefined]) s.command(1, { c: 'build', ids, b: 'goth_eco', x, y });
+    assert.equal([...s.all('building')].length, n, 'без рабочего фундамент не ставится');
+    s.command(1, { c: 'build', ids: [w.id], b: 'goth_eco', x, y }); assert.equal(sites(), 1, 'с рабочим ставится'); const money = s.food[1];
+    kill(); r.think(200); assert.equal(sites(), 0, 'рабочих не осталось — фундамент отменён, ' + level); assert(s.food[1] <= money + DEF.goth_eco.cost, 'вернулась только цена стройки');
+    for (let now = 201; now < 600; now++) { kill(); r.think(now); for (let i = 0; i < 20; i++) s.step(); assert.equal(sites(), 0, 'без рабочих новых фундаментов нет, ' + level); }
+  }
+}
 // Слабый соперник в тренировке и обучение
 if (part('rival')) {
   let reached = 0, games = 0;
@@ -955,12 +984,12 @@ if (part('rival')) {
     const s = new Game(genMap(100 + n, 80, kind), [FACS[n % 3], FACS[(n + 1) % 3]]), r = new Rival(s, 1), id = `${kind}, ${s.facs[1]}`; let most = 0, came = false;
     for (let i = 0; i < 570 * 20; i++) {
       s.step(); r.step(); const now = s.tick / 20; if (s.over >= 0) break;
-      if (r.raid) { most = Math.max(most, r.raid.ids.size); came ||= r.raid.till > 0; assert(now >= RIVAL.late, 'пока у игрока нет бойцов, первая волна ждёт, ' + id); }
+      if (r.raid) { most = Math.max(most, r.raid.ids.size); came ||= r.raid.till > 0; assert(now >= RIVAL.easy.late, 'пока у игрока нет бойцов, первая волна ждёт, ' + id); }
       if (now === 240) { assert(mine(s, 1, 'worker').length >= 5, 'соперник завёл рабочих, ' + id); assert(mine(s, 1, 'army').some(b => b.prog >= 1), 'соперник построил здание с бойцами, ' + id); }
       if (now === 300) assert(mine(s, 1, 'eco').some(b => b.prog >= 1), 'соперник построил точку добычи, ' + id);
       if (now === 510) assert.equal(s.over, -1, 'слабый соперник не сносит беззащитного игрока сразу, ' + id);
     }
-    assert(r.wave >= 1 && most <= Math.max(...RIVAL.waves.slice(0, r.wave)), 'волны пошли, и они небольшие, ' + id); games++; reached += came;
+    assert(r.wave >= 1 && most <= Math.max(...RIVAL.easy.waves.slice(0, r.wave)), 'волны пошли, и они небольшие, ' + id); games++; reached += came;
   });
   assert(reached >= games / 2, `волны доходят до игрока: ${reached} из ${games}`);
 
@@ -969,12 +998,12 @@ if (part('rival')) {
   for (const [n, f] of FACS.entries()) {
     const s = new Game({ ...genMap(200 + n, 80, 'day'), posts: [] }, [f, FACS[(n + 1) % 3]]), a = new Bot(s, 0, { ...style(), wave: 600, workers: 11 }), r = new Rival(s, 1); let first = 0;
     for (let i = 0; i < 900 * 20 && s.over < 0; i++) { s.step(); r.step(); if (i % 10 === 0) a.think(); if (r.wave && !first) first = s.tick / 20; }
-    assert(!first || first >= RIVAL.first, 'раньше срока волн нет'); won += s.over === 0;
+    assert(!first || first >= RIVAL.easy.first, 'раньше срока волн нет'); won += s.over === 0;
   }
   assert(won >= 2, `обычный игрок побеждает слабого соперника: ${won} из 3`);
 
   // соперник остался без базы, но с рабочими и деньгами — строит новую
-  { const s = new Sim(genMap(3), ['gop', 'goth']), r = new Rival(s, 1); hire(s, 3); const b = mine(s, 1, 'army')[0] || s.finish(s.addPlace('goth_army', 1, ...r.site('goth_army'))); s.food[1] = 500; s.remove(mine(s, 1, 'base')[0]); for (let i = 0; i < 60 * 20; i++) { s.step(); r.step(); } assert(b && mine(s, 1, 'base').some(q => q.prog >= 1), 'соперник отстроил базу'); }
+  { const s = new Sim(genMap(3), ['gop', 'goth']), r = new Rival(s, 1); hire(s, 3); const b = mine(s, 1, 'army')[0] || s.finish(s.addPlace('goth_army', 1, ...r.site('army'))); s.food[1] = 500; s.remove(mine(s, 1, 'base')[0]); for (let i = 0; i < 60 * 20; i++) { s.step(); r.step(); } assert(b && mine(s, 1, 'base').some(q => q.prog >= 1), 'соперник отстроил базу'); }
 
   // справка и описания местных лор не раскрывают
   const help = /id="helpbox"[\s\S]*?<\/dl>/.exec(readFileSync(new URL('../src/index.html', import.meta.url), 'utf8'))[0];
