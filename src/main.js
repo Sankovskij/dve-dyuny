@@ -3,7 +3,7 @@ import { UI } from './ui.js';
 import { View } from './view.js';
 import { Sim } from './sim.js';
 import { genMap, packMap, seatAllies, unpackMap } from './map.js';
-import { BONUS, DEF, FACS, FACTIONS, INCOME, KINDS, MAX_PLAYERS, NONE, SIZES, TICK, WORDS, canPlace, sideOf } from './defs.js';
+import { BONUS, DEF, FACS, FACTIONS, INCOME, KINDS, MAX_PLAYERS, NONE, RIVAL, SIZES, TICK, WORDS, canPlace, sideOf } from './defs.js';
 import { NAME_MAX, anyName, cleanName, distinct, nameFor } from './names.js';
 import { TEAM_CSS } from './render.js';
 import { Sound } from './audio.js';
@@ -64,7 +64,7 @@ class Game {
     this.next = performance.now(); this.home(); this.r.dist = 32;
     $('#giveuptext').textContent = this.teams ? 'Ваши люди и здания исчезнут. Если союзник ещё держится, он доиграет без вас.' : this.names.length > 2 ? 'Ваши люди и здания исчезнут, остальные доиграют без вас.' : 'Партия сразу закончится вашим поражением.';
     $('#quittext').textContent = mode === 'host' ? 'Игра идёт на вашем компьютере: если вы выйдете, она закончится для всех.' : ''; $('#quittext').hidden = mode !== 'host';
-    this.bot = mode === 'solo' ? new Bot(this.sim, 1) : null; this.teach.stop(false); $('#teachagain').hidden = mode !== 'solo';
+    this.bot = mode === 'solo' ? new Bot(this.sim, 1, this.level) : null; this.teach.stop(false); $('#teachagain').hidden = mode !== 'solo';
     if (mode === 'solo' && this.teach.begin()) return;
     const nm = r => DEF[`${this.facs[me]}_${r}`].name;
     this.ui.toast(`Щёлкните по зданию «${nm('base')}» и наймите ещё рабочих, они сами пойдут на свалку. Когда освоитесь, стройте «${nm('army')}» и забирайте остальные`);
@@ -498,7 +498,7 @@ function boot() {
   g.onRoom = d => {
     solo = !!d.solo; const l = $('#seats'), mine = d.host || solo;
     show('room'); $('#roomhead').textContent = solo ? 'Тренировка' : d.host ? 'Зовите друзей' : 'Вы в игре';
-    $('#invite').hidden = !d.host; $('#mapset').hidden = !mine; $('#mapinfo').hidden = mine; $('#modes').hidden = !d.host; for (const b of $('#modes').children) b.setAttribute('aria-pressed', !!b.dataset.duo === !!d.duo); l.hidden = solo;
+    $('#invite').hidden = !d.host; $('#mapset').hidden = !mine; $('#levels').hidden = !solo; $('#mapinfo').hidden = mine; $('#modes').hidden = !d.host; for (const b of $('#modes').children) b.setAttribute('aria-pressed', !!b.dataset.duo === !!d.duo); l.hidden = solo;
     const seat = i => {
       const p = d.l[i], li = document.createElement('li'), b = document.createElement('b'), s = document.createElement('span'); li.style.setProperty('--team', TEAM_CSS[i] || 'var(--line)'); li.className = p ? '' : 'free';
       b.textContent = p ? p.n : 'Свободно'; s.textContent = p ? [d.duo ? '' : FACTIONS[p.f]?.name, i === d.me ? 'это вы' : '', i === 0 ? 'создатель' : ''].filter(Boolean).join(', ') : '';
@@ -517,7 +517,7 @@ function boot() {
     const wait = solo ? [] : d.l.filter((p, i) => i && !p.r).map(p => p.n), me = !mine && d.l[d.me].r, rb = $('#ready');
     rb.hidden = mine; rb.textContent = me ? 'Я ещё не готов' : 'Готов'; rb.classList.toggle('alt', me); rb.onclick = () => g.link?.send({ k: 'ready', v: !me });
     const go = $('#go'); alone = !!d.host && n < 2; go.hidden = !mine; const uneven = !solo && d.duo && n > 1 && !evenTeams(d.l) && (sides(d.l).some(k => k > 2) ? 'В команде может быть не больше двух игроков.' : 'Все в одной команде, играть не с кем.') + ' Перейти в другую можно кнопкой ⇅ у имени.'; go.disabled = wait.length > 0 || !!uneven; go.classList.toggle('alt', alone); go.textContent = solo ? 'Старт' : alone ? 'Начать одному' : `Старт: ${n} ${n > 4 ? 'игроков' : 'игрока'}`;
-    $('#gohint').textContent = solo ? 'Соперник слабый: строится не спеша и иногда присылает пару бойцов.' : d.host ? n < 2 ? 'Ждём друзей, всего до четырёх игроков. Если начнёте один, будет тренировка, а войти по этому коду уже не получится.' : uneven ? uneven : wait.length ? `Начать можно, когда все будут готовы. Ждём: ${wait.join(', ')}.` : n < MAX_PLAYERS ? 'Все готовы. Можно начинать или подождать остальных. Не закрывайте это окно.' : 'Все в сборе и готовы!' : me ? wait.length ? `Ждём, когда будут готовы: ${wait.join(', ')}.` : 'Все готовы. Ждём, когда создатель нажмёт «Старт».' : 'Нажмите «Готов», иначе создатель не сможет начать. Имя и фракцию можно поменять и потом.';
+    $('#gohint').textContent = solo ? RIVAL[g.level].hint : d.host ? n < 2 ? `Ждём друзей, всего до четырёх игроков. Если начнёте один, будет тренировка (соперник: ${RIVAL[g.level].name.toLowerCase()}), а войти по этому коду уже не получится.` : uneven ? uneven : wait.length ? `Начать можно, когда все будут готовы. Ждём: ${wait.join(', ')}.` : n < MAX_PLAYERS ? 'Все готовы. Можно начинать или подождать остальных. Не закрывайте это окно.' : 'Все в сборе и готовы!' : me ? wait.length ? `Ждём, когда будут готовы: ${wait.join(', ')}.` : 'Все готовы. Ждём, когда создатель нажмёт «Старт».' : 'Нажмите «Готов», иначе создатель не сможет начать. Имя и фракцию можно поменять и потом.';
   };
   $('#go').onclick = () => { if (solo || alone) g.solo(); else g.start(); };
   $('#create').onclick = async () => {
@@ -557,6 +557,11 @@ function boot() {
     const b = document.createElement('button'), im = document.createElement('img'), n = document.createElement('b'), c = document.createElement('span');
     b.type = 'button'; b.dataset.f = f; im.src = g.r.icons[f + '_melee0']; im.alt = ''; n.textContent = FACTIONS[f].name; c.textContent = FACTIONS[f].cur; b.append(im, n, c); b.onclick = () => choose(f); box.append(b);
   }
+  // сила соперника в тренировке
+  const grade = v => { g.level = v; try { localStorage.level = v; } catch {} for (const b of $('#levels').children) b.setAttribute('aria-pressed', b.dataset.v === v); if (solo) $('#gohint').textContent = RIVAL[v].hint; };
+  for (const v in RIVAL) { const b = document.createElement('button'), t = document.createElement('b'); b.type = 'button'; b.dataset.v = v; t.textContent = RIVAL[v].name; b.append(t); b.onclick = () => grade(v); $('#levels').append(b); }
+  let lv; try { lv = localStorage.level; } catch {}
+  grade(Object.hasOwn(RIVAL, lv || '') ? lv : 'easy');
   // размер карты: выбирает тот, кто создаёт игру
   const sizes = $('#sizes'), resize = n => { g.size = n; try { localStorage.size = n; } catch {} for (const b of sizes.children) b.setAttribute('aria-pressed', +b.dataset.n === n); g.changed(); };
   for (const { N, name } of SIZES) { const b = document.createElement('button'), t = document.createElement('b'), s = document.createElement('span'); b.type = 'button'; b.dataset.n = N; t.textContent = name; s.textContent = `${N}×${N}`; b.append(t, s); b.onclick = () => resize(N); sizes.append(b); }
